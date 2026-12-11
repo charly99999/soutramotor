@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ci.soutramotor.app",
+      "sha256_cert_fingerprints": [
+        "45:E6:76:74:48:6F:CB:B3:95:7D:F1:40:84:69:F6:75:63:2A:0E:40:48:4C:8D:D9:CE:A9:7B:27:6B:15:C4:F0"
+      ]
+    }
+  }
+]

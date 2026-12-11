@@ -1,0 +1,186 @@
+import type { LatLng } from '../types';
+
+// ─── Géographie SOUTRAMOTOR ───────────────────────────────────────────────────
+// 1) Dictionnaire intégré des communes / quartiers d'Abidjan et environs :
+//    permet de placer un point sur la carte dès que le client tape un lieu
+//    connu (« Angré », « Plateau », « Yopougon »…), sans appel réseau.
+// 2) Repli Nominatim (OpenStreetMap) si le dictionnaire ne connaît pas le lieu.
+// 3) Distance routière via OSRM, repli vol d'oiseau × 1,35.
+// 4) Prix automatique fixé par l'application (jamais choisi par le client).
+
+export interface Area {
+  name: string;
+  lat: number;
+  lng: number;
+  aliases?: string[];
+}
+
+export const AREAS: Area[] = [
+  { name: 'Plateau', lat: 5.3250, lng: -4.0186, aliases: ['Le Plateau', 'Abidjan Plateau'] },
+  { name: 'Cocody', lat: 5.3600, lng: -3.9950 },
+  { name: 'Angré', lat: 5.3955, lng: -3.9740, aliases: ['Angre', 'Cocody Angré'] },
+  { name: 'Riviera 1', lat: 5.3575, lng: -3.9765, aliases: ['Riviera I'] },
+  { name: 'Riviera 2', lat: 5.3625, lng: -3.9625, aliases: ['Riviera II', 'Riviera'] },
+  { name: 'Riviera 3', lat: 5.3685, lng: -3.9490, aliases: ['Riviera III'] },
+  { name: 'Riviera 4', lat: 5.3755, lng: -3.9375, aliases: ['Riviera IV'] },
+  { name: 'Deux-Plateaux', lat: 5.3715, lng: -4.0050, aliases: ['Deux Plateaux', '2 Plateaux', 'Les Deux Plateaux'] },
+  { name: "M'Badon", lat: 5.3785, lng: -3.9340, aliases: ['Mbadon', 'M Badon'] },
+  { name: 'Abatta', lat: 5.3870, lng: -3.9060 },
+  { name: 'Djorobité', lat: 5.3545, lng: -3.8660, aliases: ['Djorobite', 'Djorogobité', 'Djorogobite'] },
+  { name: 'Bingerville', lat: 5.3570, lng: -3.8890 },
+  { name: 'Yopougon', lat: 5.3300, lng: -4.0700, aliases: ['Yop'] },
+  { name: 'Abobo', lat: 5.4200, lng: -4.0200 },
+  { name: 'Adjamé', lat: 5.3515, lng: -4.0275, aliases: ['Adjame'] },
+  { name: 'Attécoubé', lat: 5.3395, lng: -4.0430, aliases: ['Attecoube'] },
+  { name: 'Williamsville', lat: 5.3655, lng: -4.0315 },
+  { name: 'Treichville', lat: 5.2995, lng: -4.0115 },
+  { name: 'Marcory', lat: 5.3000, lng: -3.9850 },
+  { name: 'Koumassi', lat: 5.2895, lng: -3.9545 },
+  { name: 'Port-Bouët', lat: 5.2595, lng: -3.9260, aliases: ['Port Bouet', 'Port-Bouet'] },
+  { name: 'Vridi', lat: 5.2775, lng: -4.0055 },
+  { name: 'Grand-Bassam', lat: 5.1960, lng: -3.7390, aliases: ['Bassam', 'Grand Bassam'] },
+  { name: 'Anyama', lat: 5.4930, lng: -4.0560 },
+  { name: 'Songon', lat: 5.3195, lng: -4.2200 },
+];
+
+/** Minuscules, sans accents, apostrophes/tirets → espaces. */
+export function normalizeText(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/['’-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Cherche un lieu dans le dictionnaire (insensible aux accents et à la casse,
+ * par inclusion). Un match exact gagne toujours ; sinon le nom le plus long
+ * contenu dans la saisie (ex. « Riviera 3 » avant « Riviera »).
+ */
+export function findArea(query: string): Area | null {
+  const q = normalizeText(query);
+  if (q.length < 3) return null;
+  let best: { area: Area; len: number } | null = null;
+  for (const area of AREAS) {
+    const keys = [area.name, ...(area.aliases ?? [])];
+    for (const key of keys) {
+      const nk = normalizeText(key);
+      if (nk === q) return area; // correspondance exacte : prioritaire
+      if (q.includes(nk)) {
+        if (!best || nk.length > best.len) best = { area, len: nk.length };
+      }
+    }
+  }
+  if (best) return best.area;
+  // La saisie est peut-être un préfixe (« riviera 3 » tapé en cours) :
+  // on accepte si un nom du dictionnaire commence par la saisie.
+  if (q.length >= 4) {
+    for (const area of AREAS) {
+      const keys = [area.name, ...(area.aliases ?? [])];
+      for (const key of keys) {
+        if (normalizeText(key).startsWith(q)) return area;
+      }
+    }
+  }
+  return null;
+}
+
+/** Quartier du dictionnaire le plus proche d'un point (rayon max en km). */
+export function nearestArea(pos: LatLng, maxKm = 3): Area | null {
+  let best: { area: Area; d: number } | null = null;
+  for (const area of AREAS) {
+    const d = haversineKm(pos, area);
+    if (!best || d < best.d) best = { area, d };
+  }
+  return best && best.d <= maxKm ? best.area : null;
+}
+
+/**
+ * Géocodage d'une adresse saisie : dictionnaire d'abord (instantané),
+ * sinon Nominatim limité à la Côte d'Ivoire.
+ */
+export async function geocodeAddress(query: string, city: string): Promise<LatLng | null> {
+  const area = findArea(query);
+  if (area) return { lat: area.lat, lng: area.lng };
+  try {
+    const url =
+      'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ci&q=' +
+      encodeURIComponent(`${query}, ${city}, Côte d'Ivoire`);
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) return null;
+    const data: unknown = await res.json();
+    if (Array.isArray(data) && data.length > 0) {
+      const lat = parseFloat(String((data[0] as { lat?: string }).lat));
+      const lng = parseFloat(String((data[0] as { lon?: string }).lon));
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    }
+  } catch {
+    // réseau indisponible : on laisse l'utilisateur placer le point à la main
+  }
+  return null;
+}
+
+/**
+ * Libellé lisible pour un point GPS / posé sur la carte :
+ * quartier du dictionnaire si proche, sinon géocodage inverse Nominatim,
+ * sinon le préfixe seul (ex. « Ma position actuelle »).
+ */
+export async function labelForPoint(pos: LatLng, prefix: string): Promise<string> {
+  const area = nearestArea(pos);
+  if (area) return `${prefix} (${area.name})`;
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.lat}&lon=${pos.lng}&zoom=14`;
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        address?: Record<string, string | undefined>;
+      };
+      const a = data.address ?? {};
+      const name = a.neighbourhood || a.suburb || a.city_district || a.quarter || a.village || a.town;
+      if (name) return `${prefix} (${name})`;
+    }
+  } catch {
+    // pas grave : le préfixe suffit
+  }
+  return prefix;
+}
+
+/** Distance à vol d'oiseau en km. */
+export function haversineKm(a: LatLng, b: LatLng): number {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const la1 = (a.lat * Math.PI) / 180;
+  const la2 = (b.lat * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(la1) * Math.cos(la2) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+/** Distance routière OSRM en km ; repli : vol d'oiseau × 1,35. */
+export async function roadDistanceKm(a: LatLng, b: LatLng): Promise<number> {
+  try {
+    const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
+    const res = await fetch(url);
+    if (res.ok) {
+      const data = (await res.json()) as { routes?: { distance?: number }[] };
+      const d = data.routes?.[0]?.distance;
+      if (typeof d === 'number' && d > 0) return d / 1000;
+    }
+  } catch {
+    // OSRM indisponible : repli ci-dessous
+  }
+  return haversineKm(a, b) * 1.35;
+}
+
+/**
+ * TARIF OFFICIEL SOUTRAMOTOR — fixé par l'application, jamais par le client :
+ * 600 F de prise en charge + 90 F/km, arrondi au 50 F supérieur, minimum 800 F.
+ * 100 % du prix revient au livreur (aucune commission).
+ */
+export function priceForDistance(distanceKm: number): number {
+  const raw = 600 + 90 * distanceKm;
+  const rounded = Math.ceil(raw / 50) * 50;
+  return Math.max(800, rounded);
+}

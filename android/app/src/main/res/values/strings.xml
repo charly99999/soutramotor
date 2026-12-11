@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SOUTRAMOTOR</string>
+    <string name="title_activity_main">SOUTRAMOTOR</string>
+    <string name="package_name">ci.soutramotor.app</string>
+    <string name="custom_url_scheme">ci.soutramotor.app</string>
+</resources>

@@ -1,0 +1,8 @@
+{
+	"appId": "ci.soutramotor.app",
+	"appName": "SOUTRAMOTOR",
+	"webDir": "dist",
+	"server": {
+		"url": "https://soutramotor.ai.studio"
+	}
+}

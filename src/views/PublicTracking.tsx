@@ -1,0 +1,282 @@
+import { useEffect, useRef, useState } from 'react';
+import { Bike, CheckCircle2, MapPin, Package, RefreshCw, XCircle } from 'lucide-react';
+import { requireSupabase } from '../lib/supabase';
+import { formatDateTime, isPositionStale, positionAgeLabel } from '../store';
+import type { DeliveryStatus, LatLng } from '../types';
+import { STATUS_LABELS } from '../types';
+import MapView from '../components/MapView';
+import { AddressLine, Logo, StatusBadge } from '../components/ui';
+
+// ─── Page publique de suivi partageable (lot V4) ─────────────────────────────
+// URL : /suivi/<token> — accessible SANS compte. Les données viennent de la
+// fonction RPC get_public_tracking (migration V4) qui ne renvoie que le
+// statut, les adresses, le prénom du livreur et sa position GPS pour CETTE
+// livraison. Aucune donnée privée n'est exposée. La position est rafraîchie
+// par interrogation régulière (les anonymes n'ont pas accès au temps réel).
+
+interface TrackingData {
+  found: boolean;
+  status?: DeliveryStatus;
+  city?: string;
+  pickup_label?: string;
+  dropoff_label?: string;
+  pickup_lat?: number;
+  pickup_lng?: number;
+  dropoff_lat?: number;
+  dropoff_lng?: number;
+  priority?: boolean;
+  courier_first_name?: string | null;
+  courier_lat?: number | null;
+  courier_lng?: number | null;
+  position_updated_at?: string | null;
+  created_at?: string;
+  delivered_at?: string | null;
+}
+
+const STEPS: { key: DeliveryStatus; label: string }[] = [
+  { key: 'en_attente', label: 'Demande publiée' },
+  { key: 'acceptee', label: 'Livreur assigné' },
+  { key: 'recuperee', label: 'Colis récupéré' },
+  { key: 'en_route', label: 'En route' },
+  { key: 'livree', label: 'Livrée' },
+];
+
+function stepIndex(status: DeliveryStatus): number {
+  const idx = STEPS.findIndex((s) => s.key === status);
+  return idx === -1 ? 0 : idx;
+}
+
+export default function PublicTracking({ token }: { token: string }) {
+  const [data, setData] = useState<TrackingData | null>(null);
+  const [error, setError] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const sb = requireSupabase();
+        const { data: result, error: rpcError } = await sb.rpc('get_public_tracking', {
+          p_token: token,
+        });
+        if (cancelled) return;
+        if (rpcError) {
+          setError(true);
+          return;
+        }
+        setData(result as TrackingData);
+        setError(false);
+        setUpdatedAt(new Date());
+      } catch {
+        if (!cancelled) setError(true);
+      }
+    };
+    void load();
+    // Rafraîchissement automatique tant que la livraison n'est pas terminée.
+    timerRef.current = window.setInterval(() => {
+      setData((current) => {
+        if (current?.status === 'livree' || current?.status === 'annulee') {
+          if (timerRef.current) window.clearInterval(timerRef.current);
+          return current;
+        }
+        void load();
+        return current;
+      });
+    }, 10000);
+    return () => {
+      cancelled = true;
+      if (timerRef.current) window.clearInterval(timerRef.current);
+    };
+  }, [token]);
+
+  const shell = (children: React.ReactNode) => (
+    <div className="min-h-screen bg-neutral-100">
+      <div className="max-w-md mx-auto bg-neutral-50 min-h-screen shadow-xl flex flex-col">
+        <header className="bg-neutral-950 px-4 py-3 sticky top-0 z-40">
+          <Logo light />
+        </header>
+        <main className="flex-1 px-4 py-4">{children}</main>
+        <footer className="px-4 pb-6">
+          <a
+            href="/"
+            className="block w-full bg-brand hover:bg-brand-dark text-white font-black py-3.5 rounded-2xl text-center transition"
+          >
+            📲 Ouvrir l’application SOUTRAMOTOR
+          </a>
+          <p className="text-center text-[11px] text-neutral-400 mt-3">
+            Livraison moto à Abidjan & dans toute la Côte d’Ivoire — 0 % de commission pour les livreurs.
+          </p>
+        </footer>
+      </div>
+    </div>
+  );
+
+  if (error) {
+    return shell(
+      <div className="text-center py-12">
+        <RefreshCw className="w-10 h-10 mx-auto text-neutral-300" />
+        <p className="mt-3 text-sm text-neutral-500">
+          Le suivi est momentanément indisponible (connexion). Réessayez dans quelques instants.
+        </p>
+      </div>,
+    );
+  }
+
+  if (!data) {
+    return shell(
+      <div className="text-center py-12">
+        <p className="text-neutral-500 text-sm font-semibold animate-pulse">Chargement du suivi…</p>
+      </div>,
+    );
+  }
+
+  if (!data.found || !data.status) {
+    return shell(
+      <div className="text-center py-12">
+        <XCircle className="w-10 h-10 mx-auto text-neutral-300" />
+        <h1 className="font-black text-neutral-900 mt-3">Lien de suivi introuvable</h1>
+        <p className="mt-2 text-sm text-neutral-500">
+          Ce lien de suivi n’existe pas ou n’est plus valable. Vérifiez le lien reçu, ou demandez à
+          l’expéditeur de vous le renvoyer.
+        </p>
+      </div>,
+    );
+  }
+
+  const status = data.status;
+  const pickup: LatLng = { lat: data.pickup_lat ?? 0, lng: data.pickup_lng ?? 0 };
+  const dropoff: LatLng = { lat: data.dropoff_lat ?? 0, lng: data.dropoff_lng ?? 0 };
+  const courierPos: LatLng | null =
+    data.courier_lat !== null && data.courier_lat !== undefined && data.courier_lng !== null && data.courier_lng !== undefined
+      ? { lat: data.courier_lat, lng: data.courier_lng }
+      : null;
+  const showCourier = courierPos !== null && ['acceptee', 'recuperee', 'en_route'].includes(status);
+  // Une position de plus de ~2 minutes n'est plus « en direct » : le
+  // livreur a pu couper son GPS ou perdre le réseau — on affiche alors
+  // l'ancienneté de la dernière position connue au lieu du badge vert.
+  const positionStale = isPositionStale(data.position_updated_at);
+  const currentStep = stepIndex(status);
+
+  return shell(
+    <div>
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="font-black text-xl text-neutral-900">Suivi de livraison</h1>
+          <p className="text-xs text-neutral-500">
+            {data.city} — demande du {formatDateTime(data.created_at ?? null)}
+          </p>
+        </div>
+        <StatusBadge status={status} />
+      </div>
+      {data.priority && status === 'en_attente' && (
+        <p className="text-xs font-bold text-brand-dark bg-brand-light border border-brand/30 rounded-xl px-3 py-2 mt-3">
+          ⚡ Livraison prioritaire : cette demande est proposée en premier aux livreurs.
+        </p>
+      )}
+
+      {/* Étapes */}
+      {status === 'annulee' ? (
+        <div className="bg-neutral-100 border border-neutral-200 rounded-2xl p-4 mt-4 text-center">
+          <XCircle className="w-8 h-8 mx-auto text-neutral-400" />
+          <p className="font-black text-neutral-700 mt-1">Cette demande a été annulée</p>
+        </div>
+      ) : (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
+          {STEPS.map((step, i) => {
+            const done = status === 'livree' ? true : i < currentStep;
+            const current = i === currentStep && status !== 'livree';
+            return (
+              <div key={step.key} className="flex items-start gap-3">
+                <div className="flex flex-col items-center">
+                  <span
+                    className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-black ${
+                      done || (status === 'livree' && i === STEPS.length - 1)
+                        ? 'bg-green-500 text-white'
+                        : current
+                          ? 'bg-brand text-white'
+                          : 'bg-neutral-200 text-neutral-500'
+                    }`}
+                  >
+                    {done || (status === 'livree' && i === STEPS.length - 1) ? '✓' : i + 1}
+                  </span>
+                  {i < STEPS.length - 1 && (
+                    <span className={`w-0.5 h-5 ${i < currentStep || status === 'livree' ? 'bg-green-400' : 'bg-neutral-200'}`} />
+                  )}
+                </div>
+                <span
+                  className={`text-sm pt-0.5 ${
+                    current ? 'font-black text-neutral-900' : done ? 'font-semibold text-neutral-700' : 'text-neutral-400'
+                  }`}
+                >
+                  {step.label}
+                  {current && status === 'en_attente' ? ' — recherche d’un livreur…' : ''}
+                </span>
+              </div>
+            );
+          })}
+          {status === 'livree' && (
+            <p className="text-sm text-green-700 font-semibold mt-2 flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> Colis livré le {formatDateTime(data.delivered_at ?? null)}.
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Carte */}
+      {status !== 'annulee' && (
+        <div className="mt-4">
+          <MapView
+            center={courierPos ?? pickup}
+            zoom={13}
+            markers={[
+              { id: 'p', pos: pickup, kind: 'pickup', label: `Retrait : ${data.pickup_label ?? ''}` },
+              { id: 'd', pos: dropoff, kind: 'dropoff', label: `Livraison : ${data.dropoff_label ?? ''}` },
+              ...(showCourier && courierPos
+                ? [{ id: 'c', pos: courierPos, kind: 'courier' as const, label: `Livreur${data.courier_first_name ? ` : ${data.courier_first_name}` : ''}` }]
+                : []),
+            ]}
+            route={[pickup, dropoff]}
+            fitRoute
+            height={300}
+          />
+          <p className="text-[11px] text-neutral-400 mt-1.5 flex items-center gap-1">
+            <RefreshCw className="w-3 h-3" />
+            {showCourier
+              ? `Position du livreur mise à jour automatiquement${data.position_updated_at ? ` (dernière : ${formatDateTime(data.position_updated_at)})` : ''}.`
+              : 'La position du livreur apparaîtra ici dès qu’une course sera en cours.'}
+            {updatedAt ? ` Page actualisée à ${updatedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}
+          </p>
+        </div>
+      )}
+
+      {/* Adresses + livreur */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 space-y-3 shadow-sm">
+        <AddressLine icon="pickup" label={data.pickup_label ?? ''} sub="Point de retrait" />
+        <AddressLine icon="dropoff" label={data.dropoff_label ?? ''} sub="Point de livraison" />
+      </div>
+      {data.courier_first_name && ['acceptee', 'recuperee', 'en_route', 'livree'].includes(status) && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-3 shadow-sm flex items-center gap-3">
+          <div className="bg-brand-light rounded-full p-3">
+            <Bike className="w-6 h-6 text-brand" />
+          </div>
+          <div>
+            <div className="font-black text-neutral-900">{data.courier_first_name}</div>
+            <div className="text-xs text-neutral-500 flex items-center gap-1">
+              <Package className="w-3.5 h-3.5" /> Votre livreur SOUTRAMOTOR — statut : {STATUS_LABELS[status]}
+            </div>
+          </div>
+          {showCourier && (positionStale ? (
+            <span className="ml-auto flex items-center gap-1 text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded-full px-2 py-1">
+              <MapPin className="w-3 h-3" /> Dernière position {positionAgeLabel(data.position_updated_at)}
+            </span>
+          ) : (
+            <span className="ml-auto flex items-center gap-1 text-[11px] font-bold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-1">
+              <MapPin className="w-3 h-3" /> En direct
+            </span>
+          ))}
+        </div>
+      )}
+    </div>,
+  );
+}

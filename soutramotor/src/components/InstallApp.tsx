@@ -1,0 +1,187 @@
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  CheckCircle2, Copy, Download, MessageCircle, Share2, Smartphone, X,
+} from 'lucide-react';
+import {
+  canPromptInstall, isNativeShell, isStandalone, promptInstall, subscribeInstall,
+} from '../lib/install';
+import { APP_VERSION, isNewerVersion } from '../lib/version';
+
+// ─── Télécharger / installer / partager l'application ─────────────────────────
+// SOUTRAMOTOR se distribue SANS Play Store :
+//   1. Installation PWA (icône sur l'écran d'accueil) via le bouton ci-dessous ;
+//   2. Fichier APK Android téléchargeable, transférable de téléphone à
+//      téléphone par Xender (voir DEPLOIEMENT.md pour sa génération).
+// Ce bloc est affiché sur l'écran d'accueil (connexion) et dans le pied de
+// page de l'application connectée.
+
+export const APK_URL = 'https://soutramotor.ai.studio/apk/soutramotor.apk';
+
+function appPublicUrl(): string {
+  return typeof window !== 'undefined' ? window.location.origin : '';
+}
+
+const SHARE_TEXT =
+  '🚀 SOUTRAMOTOR — la livraison moto en Côte d’Ivoire ! Envoyez vos colis en quelques minutes, suivi GPS et livreurs vérifiés. Téléchargez l’application ici :';
+
+export default function InstallAppSection() {
+  const promptAvailable = useSyncExternalStore(subscribeInstall, canPromptInstall, () => false);
+  const [installed] = useState(() => isStandalone() || isNativeShell());
+  const [showHelp, setShowHelp] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const onInstall = async () => {
+    if (promptAvailable) {
+      const outcome = await promptInstall();
+      if (outcome === 'dismissed') setShowHelp(true);
+    } else {
+      setShowHelp((v) => !v);
+    }
+  };
+
+  const shareUrl = appPublicUrl();
+  const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${SHARE_TEXT} ${shareUrl}`)}`;
+
+  const shareNative = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'SOUTRAMOTOR', text: SHARE_TEXT, url: shareUrl });
+        return;
+      }
+      throw new Error('no native share');
+    } catch {
+      try {
+        await navigator.clipboard.writeText(`${SHARE_TEXT} ${shareUrl}`);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2500);
+      } catch {
+        /* presse-papiers indisponible : l'utilisateur peut copier l'adresse du navigateur */
+      }
+    }
+  };
+
+  return (
+    <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+      <div className="flex items-center gap-2">
+        <Smartphone className="w-5 h-5 text-brand" />
+        <h3 className="font-black text-neutral-900 text-sm">L’application SOUTRAMOTOR</h3>
+      </div>
+
+      {installed ? (
+        <p className="flex items-center gap-1.5 text-sm text-green-700 font-semibold mt-3">
+          <CheckCircle2 className="w-4 h-4" /> Application installée sur ce téléphone ✅
+        </p>
+      ) : (
+        <>
+          <button
+            onClick={() => void onInstall()}
+            className="w-full mt-3 bg-brand hover:bg-brand-dark text-white font-black py-3 rounded-2xl text-sm transition"
+          >
+            📲 Installer / Télécharger l’application
+          </button>
+
+          {showHelp && (
+            <div className="mt-3 bg-brand-light border border-brand/20 rounded-xl px-3.5 py-3 text-[13px] text-neutral-700 leading-relaxed">
+              <p className="font-bold text-neutral-900 mb-1">Installation manuelle (30 secondes)</p>
+              <p>
+                <b>Sur Android (Chrome) :</b> touchez le menu <b>⋮</b> en haut à droite du navigateur,
+                puis <b>« Installer l’application »</b> ou <b>« Ajouter à l’écran d’accueil »</b>.
+              </p>
+              <p className="mt-1.5">
+                <b>Sur iPhone (Safari) :</b> touchez le bouton <b>Partager</b>, puis
+                <b> « Sur l’écran d’accueil »</b>.
+              </p>
+              <p className="mt-1.5">
+                L’icône SOUTRAMOTOR apparaîtra sur votre écran d’accueil, comme une vraie application —
+                sans passer par le Play Store.
+              </p>
+            </div>
+          )}
+
+          <a
+            href={APK_URL}
+            download
+            className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2"
+          >
+            <Download className="w-4 h-4" /> Télécharger l’APK Android
+          </a>
+          <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+            Le fichier APK s’installe directement sur Android, sans Play Store.
+            Vous pouvez le transférer à un autre téléphone par <b>Xender</b> (ou Bluetooth) :
+            à l’installation, autorisez les « sources inconnues » si le téléphone le demande.
+          </p>
+        </>
+      )}
+
+      {/* Partager l'application */}
+      <div className="border-t border-neutral-100 mt-4 pt-3">
+        <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-2">
+          Partager l’application
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <a
+            href={whatsappHref}
+            target="_blank"
+            rel="noreferrer"
+            className="py-2.5 rounded-xl bg-green-600 text-white text-xs font-black flex items-center justify-center gap-1.5"
+          >
+            <MessageCircle className="w-4 h-4" /> WhatsApp
+          </a>
+          <button
+            onClick={() => void shareNative()}
+            className="py-2.5 rounded-xl bg-neutral-100 text-neutral-700 text-xs font-black flex items-center justify-center gap-1.5"
+          >
+            {copied ? <Copy className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+            {copied ? 'Lien copié ✓' : 'Partager le lien'}
+          </button>
+        </div>
+        <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
+          Astuce : le fichier APK peut aussi passer de téléphone à téléphone par Xender —
+          pratique pour les livreurs sans connexion.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Bannière « nouvel APK disponible » (coquille native uniquement) ─────────
+// L'APK charge l'app hébergée : le contenu est toujours à jour tout seul.
+// Seule une nouvelle coquille justifie un nouvel APK ; dans ce cas,
+// /apk/version.json annonce la version et l'app propose le téléchargement.
+export function ApkUpdateBanner() {
+  const [update, setUpdate] = useState<{ version: string; url: string } | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!isNativeShell()) return;
+    let cancelled = false;
+    fetch('/apk/version.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { latestApkVersion?: string; apkUrl?: string } | null) => {
+        if (!cancelled && j?.latestApkVersion && isNewerVersion(j.latestApkVersion, APP_VERSION)) {
+          setUpdate({ version: j.latestApkVersion, url: j.apkUrl || APK_URL });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  if (!update || dismissed) return null;
+
+  return (
+    <div className="bg-brand text-white px-4 py-3 flex items-center gap-3">
+      <Download className="w-5 h-5 shrink-0" />
+      <p className="text-xs font-semibold flex-1 leading-snug">
+        Nouvelle version de l’application ({update.version}) disponible.
+        <a href={update.url} download className="underline font-black ml-1">
+          Télécharger le nouvel APK
+        </a>
+      </p>
+      <button onClick={() => setDismissed(true)} aria-label="Ignorer" className="p-1">
+        <X className="w-4 h-4" />
+      </button>
+    </div>
+  );
+}
