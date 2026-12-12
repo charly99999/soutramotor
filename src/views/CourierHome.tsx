@@ -44,6 +44,10 @@ export function CourierRegister() {
     if (!name.trim()) return setError('Votre nom complet est obligatoire.');
     if (!phone.trim()) return setError('Votre numéro de téléphone est obligatoire.');
     if (!plate.trim()) return setError('L’immatriculation de la moto est obligatoire.');
+    // Sécurité (décision Marc, 12 déc. 2026) : aucun livreur anonyme —
+    // photo ET pièce d'identité obligatoires avant de pouvoir rouler.
+    if (!photoUrl) return setError('Votre photo est obligatoire : ajoutez une photo de votre visage pour continuer.');
+    if (!idCardUrl) return setError('Votre pièce d’identité est obligatoire : ajoutez une photo de votre pièce (CNI, permis…) pour continuer.');
     setError('');
     setSaving(true);
     try {
@@ -92,7 +96,7 @@ export function CourierRegister() {
             ) : (
               <Camera className="w-6 h-6" />
             )}
-            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Votre photo'}</span>
+            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Votre photo (obligatoire)'}</span>
           </button>
           <button
             onClick={() => idRef.current?.click()}
@@ -103,7 +107,7 @@ export function CourierRegister() {
             ) : (
               <FileBadge className="w-6 h-6" />
             )}
-            <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité'}</span>
+            <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
           </button>
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl)} />
@@ -126,6 +130,68 @@ export function CourierRegister() {
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl transition">
         {saving ? 'Enregistrement…' : 'Créer mon compte livreur'}
+      </button>
+    </div>
+  );
+}
+
+// ─── Compléter le dossier (comptes existants sans photo/pièce) ───────────────
+// Depuis le 12 déc. 2026, photo + pièce d'identité sont obligatoires pour
+// rouler. Les livreurs déjà inscrits sans documents voient ce parcours de
+// complétion et ne peuvent pas passer en ligne tant qu'il n'est pas terminé.
+
+function CompleteCourierDocs() {
+  const { currentCourier, registerCourier } = useStore();
+  const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
+  const [idCardUrl, setIdCardUrl] = useState<string | null>(currentCourier?.idCardUrl ?? null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  if (!currentCourier) return null;
+
+  const submit = async () => {
+    if (saving) return;
+    if (!photoUrl) return setError('Votre photo est obligatoire : ajoutez une photo de votre visage.');
+    if (!idCardUrl) return setError('Votre pièce d’identité est obligatoire : ajoutez une photo de votre pièce (CNI, permis…).');
+    setError('');
+    setSaving(true);
+    try {
+      await registerCourier({
+        name: currentCourier.name, phone: currentCourier.phone, plate: currentCourier.plate,
+        city: currentCourier.city, zone: currentCourier.zone, photoUrl, idCardUrl,
+      });
+    } catch {
+      setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="mt-3 rounded-2xl p-4 bg-red-50 border-2 border-red-300">
+      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — photo et pièce d’identité obligatoires</p>
+      <p className="text-xs text-red-700 mt-1 leading-relaxed">
+        Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
+        Ajoutez votre photo et votre pièce d’identité : vous pourrez ensuite passer en ligne et recevoir des courses.
+      </p>
+      <div className="grid grid-cols-2 gap-3 mt-3">
+        <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+          {photoUrl ? <img src={photoUrl} alt="Votre photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+          <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Votre photo (obligatoire)'}</span>
+        </button>
+        <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+          {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
+          <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
+        </button>
+        <input ref={photoRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl)} />
+        <input ref={idRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl)} />
+      </div>
+      {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
+      <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
+        {saving ? 'Enregistrement…' : 'Valider mon dossier'}
       </button>
     </div>
   );
@@ -262,6 +328,15 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     }
   };
 
+  const docsComplete = Boolean(currentCourier.photoUrl && currentCourier.idCardUrl);
+  const goOnline = () => {
+    if (!docsComplete) {
+      alert('Dossier incomplet : ajoutez votre photo et votre pièce d’identité ci-dessus pour pouvoir passer en ligne.');
+      return;
+    }
+    store.setOnline(true);
+  };
+
   return (
     <div>
       {/* Carte + statut */}
@@ -287,6 +362,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           <span className="text-xs font-black text-neutral-800">{currentCourier.online ? 'EN LIGNE' : 'HORS LIGNE'}</span>
         </div>
       </div>
+
+      {!docsComplete && <CompleteCourierDocs />}
 
       {/* Badge abonnement */}
       <div className={`mt-3 rounded-2xl p-3.5 flex items-center gap-3 ${subActive ? 'bg-green-50 border border-green-200' : 'bg-amber-50 border border-amber-200'}`}>
@@ -324,7 +401,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       {/* Interrupteurs : en ligne + GPS */}
       <div className="grid grid-cols-2 gap-2 mt-3">
         <button
-          onClick={() => store.setOnline(!currentCourier.online)}
+          onClick={() => (currentCourier.online ? store.setOnline(false) : goOnline())}
           className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
         >
           {currentCourier.online ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
@@ -390,7 +467,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <div className="text-sm text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-3">
               <p>Vous êtes hors ligne : les demandes des clients partent aux livreurs <b>en ligne</b>. Passez en ligne pour les recevoir en temps réel.</p>
               <button
-                onClick={() => store.setOnline(true)}
+                onClick={goOnline}
                 className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
               >
                 Passer en ligne
@@ -745,7 +822,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
               {active ? 'Renouveler — paiement en ligne' : 'Paiement en ligne — activation immédiate'}
             </p>
             <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
-              Orange Money, MTN MoMo, Wave ou Moov : payez en ligne et votre
+              MTN Money ou Wave : payez en ligne et votre
               abonnement s'active tout seul en quelques secondes — sans
               attendre de validation.
             </p>

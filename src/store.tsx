@@ -936,6 +936,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setOnline(online) {
       const c = myCourierFromState();
       if (!c) return;
+      // Sécurité : pas de mise en ligne sans photo + pièce d'identité.
+      if (online && (!c.photoUrl || !c.idCardUrl)) return;
       setState((s) => ({
         ...s,
         couriers: s.couriers.map((x) => (x.id === c.id ? { ...x, online } : x)),
