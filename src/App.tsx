@@ -6,6 +6,8 @@ import type { Delivery } from './types';
 import { Logo } from './components/ui';
 import InstallAppSection, { ApkUpdateBanner } from './components/InstallApp';
 import LoginView from './views/LoginView';
+import LandingView, { type LandingIntent } from './views/LandingView';
+import { isNativeShell, isStandalone } from './lib/install';
 import ClientHome from './views/ClientHome';
 import CourierHome from './views/CourierHome';
 import AdminHome from './views/AdminHome';
@@ -39,6 +41,12 @@ function ConfigMissingScreen() {
 function Shell() {
   const { currentProfile, currentCourier, logout, authReady, loadError, refreshData } = useStore();
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
+  // Page de présentation publique : affichée aux visiteurs non connectés.
+  // L'app installée (PWA/APK) va directement à la connexion, comme avant.
+  const [landingIntent, setLandingIntent] = useState<LandingIntent | null>(null);
+  const [showLanding, setShowLanding] = useState(
+    () => !isStandalone() && !isNativeShell(),
+  );
 
   // Restauration de session en cours (retour sur l'app déjà connecté).
   if (!authReady) {
@@ -78,7 +86,22 @@ function Shell() {
     );
   }
 
-  if (!currentProfile) return <LoginView />;
+  if (!currentProfile) {
+    if (showLanding) {
+      return (
+        <LandingView
+          onEnter={(intent) => { setLandingIntent(intent); setShowLanding(false); }}
+        />
+      );
+    }
+    return (
+      <LoginView
+        initialMode={landingIntent?.mode}
+        initialRole={landingIntent?.role}
+        onBack={() => setShowLanding(true)}
+      />
+    );
+  }
 
   const openDelivery = (d: Delivery) => setSelectedDelivery(d);
 

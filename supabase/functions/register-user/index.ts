@@ -111,10 +111,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ── Ligne couriers de départ (livreur) ──────────────────────────────────
     // Plaque vide = profil livreur pas encore complété ; le formulaire
     // d'inscription livreur de l'app la remplira (upsert sur le même id).
+    // L'insert est VÉRIFIÉ : sans ligne couriers, le livreur serait bloqué
+    // partout (saspay-create-checkout le rejetterait en 403 « Compte
+    // livreur introuvable ») — en cas d'échec, rollback complet et erreur
+    // explicite, comme pour la ligne profiles ci-dessus.
     if (role === 'courier') {
-      await admin
+      const { error: courierError } = await admin
         .from('couriers')
         .insert({ id: userId, plate: '', city: 'Abidjan', zone: '' });
+      if (courierError) {
+        console.error('register-user: insertion couriers échouée', courierError);
+        await admin
+          .from('profiles')
+          .delete()
+          .eq('id', userId)
+          .then(undefined, () => undefined);
+        await admin.auth.admin.deleteUser(userId).catch(() => undefined);
+        return json({ error: 'La création du profil livreur a échoué. Réessayez.' }, 500);
+      }
     }
 
     return json({ success: true, user_id: userId });

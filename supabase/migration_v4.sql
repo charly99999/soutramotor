@@ -415,7 +415,7 @@ begin
     insert into public.subscriptions
       (courier_id, amount, status, starts_at, ends_at, validated_at)
     values
-      (p_courier, 1500, 'actif', now(), v_new_end, now());
+      (p_courier, 2000, 'actif', now(), v_new_end, now());
     return v_new_end;
   end if;
   v_base := greatest(coalesce(v_row.ends_at, now()), now());

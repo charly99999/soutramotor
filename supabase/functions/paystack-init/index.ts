@@ -1,5 +1,5 @@
 // ─── SOUTRAMOTOR — Edge Function « paystack-init » ───────────────────────────
-// Démarre le paiement en ligne de l'abonnement livreur (1 500 F) via
+// Démarre le paiement en ligne de l'abonnement livreur (2 000 F) via
 // Paystack. Appelée par l'application (bouton « Payer maintenant —
 // activation immédiate » de l'écran Abonnement) avec le JWT du livreur
 // connecté.
@@ -15,8 +15,8 @@
 //
 // Montant XOF chez Paystack (doc officielle, « Supported currency ») :
 // le XOF n'a pas de sous-unité, mais Paystack exige quand même de
-// multiplier par 100 → 1 500 F s'envoie `amount: 150000`, currency 'XOF',
-// et le webhook reçoit le même `amount: 150000` à vérifier.
+// multiplier par 100 → 2 000 F s'envoie `amount: 200000`, currency 'XOF',
+// et le webhook reçoit le même `amount: 200000` à vérifier.
 //
 // Réponse : { authorization_url, reference } — l'app redirige le livreur
 // vers l'URL hébergée Paystack (MTN MoMo / Wave / Orange Money / carte).
@@ -31,7 +31,7 @@ const corsHeaders = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
-const SUBSCRIPTION_PRICE_FCFA = 1500;
+const SUBSCRIPTION_PRICE_FCFA = 2000;
 const PAYSTACK_AMOUNT = SUBSCRIPTION_PRICE_FCFA * 100; // XOF : ×100 (voir en-tête)
 const DEFAULT_CALLBACK_URL = 'https://soutramotor.ai.studio/';
 
@@ -126,7 +126,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!initResponse.ok || !initData?.status || !initData.data?.authorization_url) {
       console.error('paystack-init: échec initialize', initResponse.status, initData?.message);
       return json(
-        { error: 'Le paiement en ligne est momentanément indisponible. Réessayez ou utilisez le transfert direct.' },
+        { error: 'Le paiement en ligne est momentanément indisponible. Réessayez dans un instant.' },
         502,
       );
     }

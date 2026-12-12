@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
+import { ArrowLeft, Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { useStore } from '../store';
 import { Logo } from '../components/ui';
 import InstallAppSection from '../components/InstallApp';
@@ -8,10 +8,18 @@ import InstallAppSection from '../components/InstallApp';
 // téléphone + mot de passe. Les comptes vivent dans Supabase Auth
 // (e-mail synthétique phone{numéro}@soutramotor.app — voir lib/supabase.ts) ;
 // l'inscription passe par l'Edge Function « register-user ».
-export default function LoginView() {
+export default function LoginView({
+  initialMode = 'login',
+  initialRole = 'client',
+  onBack,
+}: {
+  initialMode?: 'login' | 'signup';
+  initialRole?: 'client' | 'courier';
+  onBack?: () => void;
+} = {}) {
   const { signIn, signUp } = useStore();
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [role, setRole] = useState<'client' | 'courier'>('client');
+  const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
+  const [role, setRole] = useState<'client' | 'courier'>(initialRole);
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +47,14 @@ export default function LoginView() {
   return (
     <div className="min-h-screen bg-neutral-950 flex flex-col">
       <div className="px-6 pt-10 pb-6">
+        {onBack && (
+          <button
+            onClick={onBack}
+            className="flex items-center gap-1.5 text-neutral-400 hover:text-white text-sm font-bold mb-5 transition"
+          >
+            <ArrowLeft className="w-4 h-4" /> Retour à la présentation
+          </button>
+        )}
         <Logo light />
         <h1 className="text-white text-2xl font-black mt-8 leading-tight">
           Vos colis livrés en moto,<br />partout en <span className="text-brand">Côte d'Ivoire</span>.

@@ -11,7 +11,7 @@
 //    signée ou mal signée est rejetée (401) avant le moindre traitement.
 //
 // Traitement d'un « charge.success » valide :
-//   1. metadata.purpose = 'subscription', montant = 150000 (= 1 500 F ×
+//   1. metadata.purpose = 'subscription', montant = 200000 (= 2 000 F ×
 //      100, convention XOF de Paystack) et devise XOF — sinon ignoré.
 //   2. Idempotence : la référence Paystack est « réclamée » dans la table
 //      payment_events (référence UNIQUE, voir migration_paystack.sql).
@@ -28,7 +28,7 @@
 //      bonus ne fait JAMAIS échouer le paiement déjà activé.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
-const SUBSCRIPTION_PRICE_FCFA = 1500;
+const SUBSCRIPTION_PRICE_FCFA = 2000;
 const EXPECTED_AMOUNT = SUBSCRIPTION_PRICE_FCFA * 100; // XOF : ×100 (doc Paystack)
 const EXPECTED_CURRENCY = 'XOF';
 const THIRTY_DAYS_MS = 30 * 24 * 3600_000;

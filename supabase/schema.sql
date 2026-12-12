@@ -6,7 +6,7 @@
 -- derrière : comptes, base de données et temps réel. Voir DEPLOIEMENT.md.
 --
 -- Modèle économique : AUCUNE commission sur les livraisons.
--- Les livreurs moto paient un abonnement de 1 500 FCFA / mois.
+-- Les livreurs moto paient un abonnement de 2 000 FCFA / mois.
 -- 100 % du prix de chaque livraison revient au livreur.
 --
 -- Authentification : numéro de téléphone + mot de passe, SANS SMS.
@@ -90,7 +90,7 @@ create table if not exists public.courier_positions (
 create table if not exists public.subscriptions (
   id             uuid primary key default gen_random_uuid(),
   courier_id     uuid not null references public.couriers (id) on delete cascade,
-  amount         integer not null default 1500,
+  amount         integer not null default 2000,
   status         subscription_status not null default 'inactif',
   starts_at      timestamptz,
   ends_at        timestamptz,

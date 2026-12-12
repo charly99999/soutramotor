@@ -1,0 +1,350 @@
+import {
+  ArrowRight, BadgeCheck, Bike, Camera, ClipboardCheck, Coins, Download,
+  IdCard, KeyRound, MapPin, Navigation, Package, PhoneCall, ShieldCheck,
+  Smartphone, Star, Wallet, Zap,
+} from 'lucide-react';
+import { Logo } from '../components/ui';
+import InstallAppSection from '../components/InstallApp';
+
+// ─── Page de présentation publique SOUTRAMOTOR ────────────────────────────────
+// Affichée aux visiteurs NON connectés (www.soutramotor.com). Les utilisateurs
+// déjà connectés — et l'app installée (PWA/APK) — arrivent directement dans
+// l'application : voir App.tsx. Les boutons entrent dans le parcours existant
+// connexion / inscription (LoginView) avec le rôle présélectionné.
+
+export type LandingIntent = { mode: 'login' | 'signup'; role: 'client' | 'courier' };
+
+const VILLES = ['Abidjan', 'Bouaké', 'Yamoussoukro', 'San Pedro', 'Korhogo', 'Daloa'];
+
+function SectionTitle({ kicker, title }: { kicker: string; title: string }) {
+  return (
+    <div className="text-center px-2">
+      <div className="text-brand font-black text-xs tracking-[0.2em] uppercase">{kicker}</div>
+      <h2 className="text-neutral-950 font-black text-2xl leading-tight mt-1.5">{title}</h2>
+    </div>
+  );
+}
+
+function Step({ n, icon: Icon, title, text }: { n: number; icon: typeof Bike; title: string; text: string }) {
+  return (
+    <div className="flex gap-3.5 bg-white border border-neutral-200 rounded-3xl p-4 shadow-sm">
+      <div className="relative shrink-0">
+        <div className="bg-brand-light rounded-2xl p-3">
+          <Icon className="w-6 h-6 text-brand" />
+        </div>
+        <span className="absolute -top-1.5 -right-1.5 bg-neutral-950 text-white text-[11px] font-black w-5 h-5 rounded-full flex items-center justify-center">
+          {n}
+        </span>
+      </div>
+      <div className="min-w-0">
+        <div className="font-black text-neutral-950">{title}</div>
+        <p className="text-sm text-neutral-500 leading-relaxed mt-0.5">{text}</p>
+      </div>
+    </div>
+  );
+}
+
+export default function LandingView({ onEnter }: { onEnter: (intent: LandingIntent) => void }) {
+  const enterCourier = () => onEnter({ mode: 'signup', role: 'courier' });
+  const enterClient = () => onEnter({ mode: 'signup', role: 'client' });
+  const enterLogin = () => onEnter({ mode: 'login', role: 'client' });
+
+  return (
+    <div className="min-h-screen bg-neutral-50">
+      <div className="max-w-3xl mx-auto shadow-xl bg-white min-h-screen flex flex-col">
+        {/* ── Barre supérieure ── */}
+        <header className="bg-neutral-950 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+          <Logo light />
+          <button
+            onClick={enterLogin}
+            className="bg-white/10 hover:bg-white/20 text-white text-sm font-black px-4 py-2 rounded-full transition"
+          >
+            Se connecter
+          </button>
+        </header>
+
+        {/* ── Hero ── */}
+        <section className="bg-gradient-to-b from-[#FF7A1A] via-brand to-brand-dark text-white px-5 pt-8 pb-0 overflow-hidden">
+          <div className="text-center">
+            <span className="inline-flex items-center gap-1.5 bg-neutral-950/25 text-white text-xs font-black px-3 py-1.5 rounded-full">
+              <Zap className="w-3.5 h-3.5" /> 0 % DE COMMISSION POUR LES LIVREURS
+            </span>
+            <h1 className="font-black text-[42px] leading-[1.02] tracking-tight mt-4">
+              SOUTRAMOTOR<br />EST LÀ !
+            </h1>
+            <p className="font-bold text-lg mt-2 text-white/95">
+              Livraison moto en Côte d’Ivoire 🇨🇮
+            </p>
+            <p className="text-white/85 text-sm leading-relaxed mt-2 max-w-md mx-auto">
+              Envoyez vos colis en quelques minutes, suivez le livreur en direct,
+              et pour les livreurs : gardez <b className="text-white">100 % de vos gains</b>.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 mt-6 max-w-md mx-auto">
+            <button
+              onClick={enterCourier}
+              className="bg-neutral-950 hover:bg-neutral-900 text-white font-black py-4 px-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+            >
+              <Bike className="w-5 h-5 text-brand" /> Je suis livreur
+            </button>
+            <button
+              onClick={enterClient}
+              className="bg-white hover:bg-brand-light text-neutral-950 font-black py-4 px-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+            >
+              <Package className="w-5 h-5 text-brand" /> Envoyer un colis
+            </button>
+          </div>
+          <button onClick={enterLogin} className="block mx-auto mt-3.5 text-white/90 text-sm font-bold underline underline-offset-4">
+            J’ai déjà un compte, je me connecte
+          </button>
+
+          <img
+            src="/mascotte.webp"
+            alt="La mascotte SOUTRAMOTOR : l’éléphant orange et sa moto"
+            className="w-full max-w-lg mx-auto mt-4 rounded-t-3xl"
+            width={900}
+            height={685}
+            loading="eager"
+          />
+        </section>
+
+        {/* ── Bandeau confiance ── */}
+        <section className="bg-neutral-950 text-white px-5 py-4">
+          <div className="grid grid-cols-3 gap-2 text-center max-w-lg mx-auto">
+            {[
+              { icon: Coins, label: '0 % de commission' },
+              { icon: Navigation, label: 'Suivi GPS en direct' },
+              { icon: ShieldCheck, label: 'Livreurs vérifiés' },
+            ].map(({ icon: Icon, label }) => (
+              <div key={label}>
+                <Icon className="w-5 h-5 mx-auto text-brand" />
+                <div className="text-[11px] font-bold mt-1 leading-tight">{label}</div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* ── Arguments livreurs ── */}
+        <section className="px-5 py-10">
+          <SectionTitle kicker="Pour les livreurs" title="Ton argent t’appartient. En entier." />
+          <div className="bg-neutral-950 rounded-[2rem] px-5 py-7 mt-6 text-center text-white">
+            <div className="font-black text-[64px] leading-none text-brand">0&nbsp;%</div>
+            <div className="font-black tracking-[0.25em] text-sm mt-1">DE COMMISSION</div>
+            <p className="text-neutral-300 text-sm leading-relaxed mt-4 max-w-md mx-auto">
+              Pas de pourcentage pris sur tes courses, jamais. Tu paies un simple
+              abonnement de <b className="text-white">2 000 F par mois</b> et
+              <b className="text-white"> 100 % du prix de chaque livraison est pour toi</b>.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 min-[520px]:grid-cols-3 gap-2.5 mt-3">
+            <div className="bg-brand-light border border-brand/20 rounded-3xl p-4 text-center">
+              <Wallet className="w-6 h-6 mx-auto text-brand" />
+              <div className="font-black text-neutral-950 mt-2">2 000 F / mois</div>
+              <p className="text-xs text-neutral-500 leading-relaxed mt-1">
+                Un seul abonnement, payé par <b>MTN Money</b> ou <b>Wave</b>. Activation immédiate.
+              </p>
+            </div>
+            <div className="bg-brand-light border border-brand/20 rounded-3xl p-4 text-center">
+              <Coins className="w-6 h-6 mx-auto text-brand" />
+              <div className="font-black text-neutral-950 mt-2">Minimum 800 F</div>
+              <p className="text-xs text-neutral-500 leading-relaxed mt-1">
+                Prix calculé automatiquement selon la distance. Aucune course au rabais.
+              </p>
+            </div>
+            <div className="bg-brand-light border border-brand/20 rounded-3xl p-4 text-center">
+              <Zap className="w-6 h-6 mx-auto text-brand" />
+              <div className="font-black text-neutral-950 mt-2">Tu es ton patron</div>
+              <p className="text-xs text-neutral-500 leading-relaxed mt-1">
+                Tu te mets en ligne quand tu veux, tu acceptes les courses que tu veux.
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={enterCourier}
+            className="w-full max-w-md mx-auto mt-5 bg-brand hover:bg-brand-dark text-white font-black py-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+          >
+            Je m’inscris comme livreur <ArrowRight className="w-5 h-5" />
+          </button>
+        </section>
+
+        {/* ── Comment ça marche : livreur ── */}
+        <section className="px-5 pb-10">
+          <SectionTitle kicker="Livreur" title="Comment ça marche" />
+          <div className="space-y-2.5 mt-6 max-w-xl mx-auto">
+            <Step
+              n={1}
+              icon={Smartphone}
+              title="Inscris-toi en 2 minutes"
+              text="Numéro de téléphone et mot de passe, puis ton profil livreur : moto, plaque, photo et pièce d’identité. Active ton abonnement de 2 000 F par MTN Money ou Wave."
+            />
+            <Step
+              n={2}
+              icon={Navigation}
+              title="Passe en ligne et reçois des courses"
+              text="Les demandes des clients de ton secteur arrivent directement sur ton téléphone, avec le prix déjà calculé. Tu acceptes, tu appelles le client, tu récupères le colis."
+            />
+            <Step
+              n={3}
+              icon={KeyRound}
+              title="Livre, saisis le code, encaisse"
+              text="À la remise, le destinataire te donne son code de confirmation. Tu le saisis, la livraison est validée — et tout l’argent reste dans ta poche."
+            />
+          </div>
+        </section>
+
+        {/* ── Comment ça marche : client ── */}
+        <section className="bg-neutral-950 px-5 py-10">
+          <div className="text-center px-2">
+            <div className="text-brand font-black text-xs tracking-[0.2em] uppercase">Pour les clients</div>
+            <h2 className="text-white font-black text-2xl leading-tight mt-1.5">
+              Ton colis livré en moto, en toute confiance
+            </h2>
+            <p className="text-neutral-400 text-sm leading-relaxed mt-2.5 max-w-md mx-auto">
+              Prix affiché avant de commander, livreur suivi en direct sur la carte,
+              et un code secret pour valider la remise.
+            </p>
+          </div>
+          <div className="space-y-2.5 mt-6 max-w-xl mx-auto">
+            <Step
+              n={1}
+              icon={Package}
+              title="Décris ta livraison"
+              text="Point de retrait, destination, colis : le prix est calculé automatiquement selon la distance. Tu valides, la demande part aux livreurs en ligne de ton secteur."
+            />
+            <Step
+              n={2}
+              icon={PhoneCall}
+              title="Un livreur vérifié accepte"
+              text="Tu vois son nom, sa plaque, sa zone et ses notes. Il t’appelle, récupère le colis, et tu le suis en direct sur la carte, minute par minute."
+            />
+            <Step
+              n={3}
+              icon={ClipboardCheck}
+              title="Code de confirmation à la remise"
+              text="Le destinataire donne son code au livreur : impossible de valider sans lui. Photo de preuve du colis remis, puis tu notes ton livreur."
+            />
+          </div>
+          <button
+            onClick={enterClient}
+            className="w-full max-w-md mx-auto mt-6 bg-brand hover:bg-brand-dark text-white font-black py-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+          >
+            Envoyer un colis maintenant <ArrowRight className="w-5 h-5" />
+          </button>
+        </section>
+
+        {/* ── Sécurité ── */}
+        <section className="px-5 py-10">
+          <SectionTitle kicker="Sécurité" title="Aucun livreur n’est anonyme" />
+          <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
+            Chaque livreur SOUTRAMOTOR est identifié avant sa première course.
+            En cas de problème, on sait exactement qui a pris ton colis.
+          </p>
+          <div className="grid grid-cols-2 min-[520px]:grid-cols-4 gap-2.5 mt-6 max-w-xl mx-auto text-center">
+            {[
+              { icon: Camera, label: 'Photo du livreur' },
+              { icon: IdCard, label: 'Pièce d’identité' },
+              { icon: Bike, label: 'Plaque de la moto' },
+              { icon: Star, label: 'Notes des clients' },
+            ].map(({ icon: Icon, label }) => (
+              <div key={label} className="bg-white border border-neutral-200 rounded-3xl py-4 px-2 shadow-sm">
+                <Icon className="w-6 h-6 mx-auto text-brand" />
+                <div className="text-xs font-black text-neutral-800 mt-2 leading-tight">{label}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex items-start gap-2.5 bg-brand-light border border-brand/20 rounded-3xl p-4 mt-3 max-w-xl mx-auto">
+            <BadgeCheck className="w-5 h-5 text-brand shrink-0 mt-0.5" />
+            <p className="text-sm text-neutral-600 leading-relaxed">
+              <b className="text-neutral-900">Badge « vérifié »</b> sur le profil du livreur,
+              suivi GPS en direct et code de confirmation : ton colis est suivi du retrait jusqu’à la remise.
+            </p>
+          </div>
+        </section>
+
+        {/* ── Villes ── */}
+        <section className="px-5 pb-10">
+          <SectionTitle kicker="Couverture" title="Partout en Côte d’Ivoire" />
+          <div className="flex flex-wrap justify-center gap-2 mt-6 max-w-xl mx-auto">
+            {VILLES.map((ville) => (
+              <span
+                key={ville}
+                className="inline-flex items-center gap-1.5 bg-neutral-950 text-white font-black text-sm px-4 py-2.5 rounded-full"
+              >
+                <MapPin className="w-4 h-4 text-brand" /> {ville}
+              </span>
+            ))}
+            <span className="inline-flex items-center gap-1.5 bg-brand-light border border-brand/30 text-brand-dark font-black text-sm px-4 py-2.5 rounded-full">
+              + toutes les villes du pays
+            </span>
+          </div>
+          <p className="text-center text-sm text-neutral-500 leading-relaxed mt-4 max-w-md mx-auto">
+            La plateforme couvre le pays, pas seulement la capitale.
+            Où que tu sois en Côte d’Ivoire, tu peux envoyer et livrer.
+          </p>
+        </section>
+
+        {/* ── Installation ── */}
+        <section className="px-5 pb-10">
+          <SectionTitle kicker="Sans Play Store" title="Installation directe, en 30 secondes" />
+          <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
+            Pas besoin du Play Store : installe l’application depuis cette page,
+            ou télécharge le fichier APK et partage-le de téléphone à téléphone par Xender.
+          </p>
+          <div className="max-w-xl mx-auto mt-6">
+            <InstallAppSection />
+          </div>
+          <p className="flex items-center justify-center gap-1.5 text-xs text-neutral-400 font-semibold mt-3">
+            <Download className="w-3.5 h-3.5" /> Android, iPhone et iPad — directement depuis le navigateur
+          </p>
+        </section>
+
+        {/* ── Signature ── */}
+        <section className="bg-gradient-to-b from-brand to-brand-dark text-white px-5 py-12 text-center">
+          <img
+            src="/mascotte.webp"
+            alt=""
+            aria-hidden="true"
+            className="w-40 mx-auto rounded-3xl shadow-xl"
+            width={900}
+            height={685}
+            loading="lazy"
+          />
+          <h2 className="font-black text-3xl leading-tight mt-6">
+            Votre abonnement.<br />Vos courses. Vos revenus.
+          </h2>
+          <p className="font-black text-xl mt-2 text-neutral-950">Rien à partager.</p>
+          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 mt-7 max-w-md mx-auto">
+            <button
+              onClick={enterCourier}
+              className="bg-neutral-950 hover:bg-neutral-900 text-white font-black py-4 px-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+            >
+              <Bike className="w-5 h-5 text-brand" /> Je suis livreur
+            </button>
+            <button
+              onClick={enterClient}
+              className="bg-white hover:bg-brand-light text-neutral-950 font-black py-4 px-4 rounded-2xl text-base flex items-center justify-center gap-2 shadow-lg active:scale-[0.98] transition"
+            >
+              <Package className="w-5 h-5 text-brand" /> Envoyer un colis
+            </button>
+          </div>
+        </section>
+
+        <footer className="bg-neutral-950 px-5 py-7 text-center">
+          <div className="flex justify-center">
+            <Logo light />
+          </div>
+          <p className="text-neutral-400 text-xs leading-relaxed mt-4 max-w-md mx-auto">
+            SOUTRAMOTOR — Livraison moto en Côte d’Ivoire.
+            Abonnement livreur 2 000 F/mois, 0 % de commission, paiement MTN Money et Wave.
+          </p>
+          <button onClick={enterLogin} className="mt-3 text-brand text-sm font-black underline underline-offset-4">
+            Se connecter à mon compte
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
