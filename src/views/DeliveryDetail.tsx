@@ -4,6 +4,7 @@ import { useStore, courierDisplayPosition, formatPrice, formatDateTime, isPositi
 import type { Delivery } from '../types';
 import { CITIES } from '../data';
 import MapView from '../components/MapView';
+import EtaEstimate from '../components/EtaEstimate';
 import { AddressLine, Stars, StatusBadge } from '../components/ui';
 
 const REPORT_CATEGORIES = [
@@ -199,6 +200,26 @@ export default function DeliveryDetail({ deliveryId, back }: { deliveryId: strin
         fitRoute
         height={300}
       />
+      {/* Temps estimé d'arrivée — estimation honnête depuis la position
+          GPS réelle du livreur (jamais la position de repli de la carte).
+          Rien n'est affiché si le GPS est absent ou périmé. */}
+      {delivery.status === 'acceptee' && (
+        <EtaEstimate
+          courierPos={courier?.position ?? null}
+          positionUpdatedAt={courier?.positionUpdatedAt}
+          target={delivery.pickup}
+          label="Le livreur arrive"
+          showStaleMessage
+        />
+      )}
+      {(delivery.status === 'recuperee' || delivery.status === 'en_route') && (
+        <EtaEstimate
+          courierPos={courier?.position ?? null}
+          positionUpdatedAt={courier?.positionUpdatedAt}
+          target={delivery.dropoff}
+          label="Livraison"
+        />
+      )}
       {delivery.status === 'en_route' && (
         <div className="mt-2">
           <div className="h-2 bg-neutral-100 rounded-full overflow-hidden">

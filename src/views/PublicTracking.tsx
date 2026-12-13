@@ -5,6 +5,7 @@ import { formatDateTime, isPositionStale, positionAgeLabel } from '../store';
 import type { DeliveryStatus, LatLng } from '../types';
 import { STATUS_LABELS } from '../types';
 import MapView from '../components/MapView';
+import EtaEstimate from '../components/EtaEstimate';
 import { AddressLine, Logo, StatusBadge } from '../components/ui';
 
 // ─── Page publique de suivi partageable (lot V4) ─────────────────────────────
@@ -247,6 +248,24 @@ export default function PublicTracking({ token }: { token: string }) {
               : 'La position du livreur apparaîtra ici dès qu’une course sera en cours.'}
             {updatedAt ? ` Page actualisée à ${updatedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}
           </p>
+          {/* Temps estimé — même règle honnête que dans l'application :
+              position GPS réelle et fraîche uniquement, sinon rien. */}
+          {status === 'acceptee' && (
+            <EtaEstimate
+              courierPos={courierPos}
+              positionUpdatedAt={data.position_updated_at}
+              target={pickup}
+              label="Le livreur arrive"
+            />
+          )}
+          {(status === 'recuperee' || status === 'en_route') && (
+            <EtaEstimate
+              courierPos={courierPos}
+              positionUpdatedAt={data.position_updated_at}
+              target={dropoff}
+              label="Livraison"
+            />
+          )}
         </div>
       )}
 

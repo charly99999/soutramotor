@@ -200,18 +200,100 @@ export function haversineKm(a: LatLng, b: LatLng): number {
 
 /** Distance routière OSRM en km ; repli : vol d'oiseau × 1,35. */
 export async function roadDistanceKm(a: LatLng, b: LatLng): Promise<number> {
+  return (await roadRoute(a, b)).distanceKm;
+}
+
+// ─── Temps estimé d'arrivée (ETA) — estimation honnête, jamais du trafic
+// en temps réel ─────────────────────────────────────────────────────────────
+// Principe (exigence de Marc : tout ce qui est affiché doit être vrai) :
+// 1) Durée routière réelle OSRM (routes[0].duration) entre la position GPS
+//    RÉELLE du livreur et sa cible (retrait ou destination).
+// 2) Coefficient « heure de pointe » d'Abidjan appliqué à cette durée.
+//    Ce n'est PAS une mesure du trafic en direct (aucun service payant) :
+//    c'est un allongement prudent et documenté aux heures où Abidjan
+//    sature. La moto se faufile entre les voitures, donc le coefficient
+//    reste modéré : ×1,25 en pointe franche (7h-9h, 17h-20h), ×1,10 en
+//    semi-pointe (6h-7h, 9h-10h, 16h-17h, 20h-21h), ×1,00 sinon.
+// 3) Repli si OSRM est injoignable : distance estimée (vol d'oiseau ×1,35)
+//    parcourue à 25 km/h, vitesse moyenne prudente d'une moto en ville
+//    (feux, ralentissements, arrêts courts inclus). Marqué « estimation ».
+// 4) Aucun ETA n'est calculé ni affiché si la position GPS du livreur est
+//    absente ou périmée (> ~2 min) : l'écran dit alors honnêtement que le
+//    livreur ne transmet plus sa position, au lieu d'inventer un temps.
+
+export interface RoadRoute {
+  distanceKm: number;
+  /** Durée routière de base en minutes, AVANT coefficient de pointe. */
+  durationMin: number;
+  source: 'osrm' | 'estimation';
+}
+
+/** Vitesse moyenne prudente d'une moto en ville, pour le repli sans OSRM. */
+export const FALLBACK_URBAN_SPEED_KMH = 25;
+
+/** Itinéraire routier OSRM : distance ET durée réelles. Repli honnête. */
+export async function roadRoute(a: LatLng, b: LatLng): Promise<RoadRoute> {
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
     const res = await fetch(url);
     if (res.ok) {
-      const data = (await res.json()) as { routes?: { distance?: number }[] };
-      const d = data.routes?.[0]?.distance;
-      if (typeof d === 'number' && d > 0) return d / 1000;
+      const data = (await res.json()) as {
+        routes?: { distance?: number; duration?: number }[];
+      };
+      const route = data.routes?.[0];
+      if (
+        route &&
+        typeof route.distance === 'number' && route.distance > 0 &&
+        typeof route.duration === 'number' && route.duration > 0
+      ) {
+        return {
+          distanceKm: route.distance / 1000,
+          durationMin: route.duration / 60,
+          source: 'osrm',
+        };
+      }
     }
   } catch {
     // OSRM indisponible : repli ci-dessous
   }
-  return haversineKm(a, b) * 1.35;
+  const distanceKm = haversineKm(a, b) * 1.35;
+  return {
+    distanceKm,
+    durationMin: (distanceKm / FALLBACK_URBAN_SPEED_KMH) * 60,
+    source: 'estimation',
+  };
+}
+
+/** Heure locale d'Abidjan (0-23), quel que soit le fuseau du téléphone. */
+export function abidjanHour(date: Date = new Date()): number {
+  const h = new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Africa/Abidjan',
+    hour: 'numeric',
+    hour12: false,
+  }).format(date);
+  return parseInt(h, 10) % 24;
+}
+
+/**
+ * Coefficient d'allongement aux heures de pointe d'Abidjan (voir en-tête).
+ * Estimation prudente pour une moto — jamais présenté comme du trafic
+ * mesuré en temps réel.
+ */
+export function trafficCoefficient(date: Date = new Date()): number {
+  const h = abidjanHour(date);
+  if ((h >= 7 && h < 9) || (h >= 17 && h < 20)) return 1.25; // pointe franche
+  if ((h >= 6 && h < 7) || (h >= 9 && h < 10) || (h >= 16 && h < 17) || (h >= 20 && h < 21)) {
+    return 1.1; // semi-pointe
+  }
+  return 1.0;
+}
+
+/**
+ * ETA en minutes entières (minimum 1) : durée routière × coefficient de
+ * pointe, arrondie. À afficher avec « environ ».
+ */
+export function etaMinutes(route: RoadRoute, date: Date = new Date()): number {
+  return Math.max(1, Math.round(route.durationMin * trafficCoefficient(date)));
 }
 
 /**
