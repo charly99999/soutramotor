@@ -147,6 +147,7 @@ interface DeliveryRow {
   restitution_reason?: string | null;
   restitution_confirmed_at?: string | null;
   restitution_closed_at?: string | null;
+  pickup_confirmed_at?: string | null;
 }
 interface RatingRow {
   id: string; delivery_id: string; courier_id: string; client_id: string;
@@ -190,11 +191,11 @@ const COURIER_COLS_LEGACY =
 const SUBSCRIPTION_COLS =
   'id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at';
 const DELIVERY_COLS =
-  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at';
+  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at, pickup_confirmed_at';
 const DELIVERY_COLS_LEGACY = DELIVERY_COLS
   .replace('pending_since, ', '')
   .replace('speed, dispatch_wave, dispatch_open, ', '')
-  .replace(', stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at', '');
+  .replace(', stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at, pickup_confirmed_at', '');
 const RATING_COLS = 'id, delivery_id, courier_id, client_id, stars, comment, created_at';
 const ADDRESS_COLS = 'id, client_id, label, address_text, lat, lng, created_at';
 const SUPPORT_COLS = 'id, reporter_id, delivery_id, category, message, status, created_at';
@@ -390,6 +391,7 @@ function mapDelivery(
     restitutionReason: r.restitution_reason ?? null,
     restitutionConfirmedAt: r.restitution_confirmed_at ?? null,
     restitutionClosedAt: r.restitution_closed_at ?? null,
+    pickupConfirmedAt: r.pickup_confirmed_at ?? null,
   };
 }
 
@@ -580,7 +582,14 @@ interface Store {
   getMyOffers: () => Promise<DeliveryOffer[] | null>;
   /** État réel de la recherche d'un livreur (compteurs serveur) ou null. */
   getDispatchStatus: (id: string) => Promise<DispatchStatus | null>;
-  advanceDelivery: (id: string) => Promise<boolean>;
+  /** null = avancement confirmé ; sinon raison honnête (preuve de récupération…). */
+  advanceDelivery: (id: string) => Promise<string | null>;
+  /** Le client confirme que le livreur a récupéré le colis (preuve). */
+  clientConfirmPickup: (id: string) => Promise<string | null>;
+  /** Le client confirme avoir récupéré son colis restitué : clôture. */
+  clientConfirmRestitution: (id: string) => Promise<string | null>;
+  /** Déverrouillage admin du code (au-delà de la limite client). */
+  adminUnlockCode: (id: string, reason: string) => Promise<string | null>;
   completeDelivery: (id: string, code: string) => Promise<CompleteResult>;
   courierCancelRun: (id: string) => Promise<string | null>;
   /** Colis récupéré mais course interrompue : demande de restitution. */
@@ -711,7 +720,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         msg.includes('pending_since') || msg.includes('speed') ||
         msg.includes('dispatch_wave') || msg.includes('dispatch_open') ||
         msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at') || msg.includes('restitution_reason') ||
-        msg.includes('restitution_confirmed_at') || msg.includes('restitution_closed_at'))
+        msg.includes('restitution_confirmed_at') || msg.includes('restitution_closed_at') || msg.includes('pickup_confirmed_at'))
     ) {
       res = await withServerTimeout(build(DELIVERY_COLS_LEGACY), 20_000).catch(() => ({ data: null, error: new Error('timeout') }));
     }
@@ -1917,7 +1926,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           clientConfirmed: false, closedByAdmin: false, adminCloseReason: null,
           trackingToken: codesRef.current.get(id)?.token ?? null,
           priority: false, cancelledByCourierId: null, cancelledByCourierAt: null,
-          stuckSince: null, restitutionRequestedAt: null, restitutionReason: null,
+          stuckSince: null, restitutionRequestedAt: null, restitutionReason: null, pickupConfirmedAt: null,
           restitutionConfirmedAt: null, restitutionClosedAt: null,
         };
         setState((s) => ({ ...s, deliveries: [delivery, ...s.deliveries.filter((d) => d.id !== id)] }));
@@ -1996,9 +2005,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async clientConfirmDelivery(id) {
-      // C13 : jamais avant la récupération du colis (acceptee refusé).
+      // Confirmation de réception : uniquement en_route. Dès recuperee,
+      // le colis vient d'être pris : confirmer la réception à ce stade
+      // clôturerait une livraison non faite (pression du livreur).
       const d0 = stateRef.current.deliveries.find((d) => d.id === id);
-      if (d0 && !['recuperee', 'en_route'].includes(d0.status)) return false;
+      if (d0 && d0.status !== 'en_route') return false;
       return guard(`confirm:${id}`, false, async () => {
         const { data, error } = await withServerTimeout(sb.rpc('client_confirm_delivery', { p_delivery_id: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
@@ -2425,6 +2436,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
               return fail('detour_too_big', 'Ce colis t’éloignerait trop de ta course en cours : il n’est pas regroupable avec ton trajet actuel.');
             case 'expired':
               return fail('expired', 'Cette demande a expiré (plus de 15 minutes sans livreur) : elle n’est plus proposée.');
+            case 'restitution_in_progress':
+              return fail('not_eligible', 'Tu as un colis en restitution à rapporter avant de prendre une nouvelle course. Termine la restitution en cours.');
+            case 'previously_cancelled':
+              return fail('not_offered', 'Tu avais annulé ou refusé cette demande : elle ne peut plus t’être attribuée. Elle reste proposée aux autres livreurs.');
             case 'own_delivery':
               return fail('own_delivery', 'C’est ta propre demande : tu ne peux pas l’accepter comme livreur.');
             case 'not_found':
@@ -2491,54 +2506,70 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async advanceDelivery(id) {
-      return guard(`advance:${id}`, false, async () => {
-        const d0 = stateRef.current.deliveries.find((d) => d.id === id);
-        if (!d0) return false;
-        // Transition valide uniquement (double tap gardé par le statut
-        // conditionné côté serveur + la garde anti double-clic).
-        // NOTE : aucune RPC d'avancement n'existe côté serveur ; le
-        // trigger protect_delivery_columns autorise explicitement ces
-        // deux transitions directes du livreur assigné (acceptee ->
-        // recuperee, recuperee -> en_route) et refuse toutes les
-        // autres. Sans elles, aucune livraison ne peut aboutir
-        // (complete_delivery exige en_route). À remplacer par une RPC
-        // advance_delivery dès qu'elle existera côté SQL.
-        // picked_up_at est posé par le SERVEUR (now()) : l'app ne l'envoie
-        // jamais, sinon l'heure du téléphone fausse les délais admin.
-        const patch =
-          d0.status === 'acceptee'
-            ? { status: 'recuperee' as const }
-            : d0.status === 'recuperee'
-              ? { status: 'en_route' as const }
-              : null;
-        if (!patch) return false;
-        const { data, error } = await withServerTimeout(sb.from('deliveries').update(patch)
-          .eq('id', id).eq('status', d0.status).select('id'))
+      return guard(`advance:${id}`, 'Opération déjà en cours…', async () => {
+        // RPC advance_delivery (rang 16) : acceptee -> recuperee exige une
+        // PREUVE de récupération (GPS frais du livreur à ≤ 750 m du retrait
+        // OU confirmation du client), recuperee -> en_route libre. Avant,
+        // un UPDATE direct sans preuve piégeait le client (plus d'annulation
+        // possible, colis jamais pris).
+        const { data, error } = await withServerTimeout(sb.rpc('advance_delivery', { p_delivery_id: id }))
           .catch(() => ({ data: null, error: new Error('timeout') }));
-        if (error || !data?.length) {
+        if (error) {
           await refresh();
-          return false;
+          return 'Le changement de statut n’a pas été confirmé par le serveur (connexion). Vérifie le statut affiché avant de retoucher le bouton.';
         }
-        setState((s) => ({
-          ...s,
-          deliveries: s.deliveries.map((d) =>
-            d.id === id
-              ? {
-                  ...d,
-                  status: patch.status,
-                  progress: patch.status === 'en_route'
-                    ? progressFor('en_route', d.pickup, d.dropoff,
-                        myCourierFromState() && !isPositionStale(myCourierFromState()!.positionUpdatedAt)
-                          ? myCourierFromState()!.position
-                          : null)
-                    : null,
-                  pickedUpAt: d.pickedUpAt, // valeur serveur relue au refresh ci-dessous
-                }
-              : d,
-          ),
-        }));
-        await refresh(); // relire picked_up_at posé par le serveur
-        return true;
+        const result = String(data);
+        await refresh();
+        switch (result) {
+          case 'ok': return null;
+          case 'pickup_proof_required':
+            return 'Récupération non prouvée : ton GPS doit être actif et proche du point de retrait (750 m), ou le client doit confirmer la récupération depuis son application. Rapproche-toi du retrait, vérifie ton GPS, puis réessaie.';
+          case 'not_assigned': return 'Cette course ne t’est plus assignée.';
+          case 'bad_status': return 'Le statut de la course a changé entre-temps : la page a été actualisée.';
+          case 'not_found': return 'Cette course n’existe plus.';
+          default: return 'Le changement de statut n’a pas été confirmé par le serveur : vérifie le statut affiché.';
+        }
+      });
+    },
+
+    async clientConfirmPickup(id) {
+      return guard(`pickup-confirm:${id}`, 'Opération déjà en cours…', async () => {
+        const { data, error } = await withServerTimeout(sb.rpc('client_confirm_pickup', { p_delivery_id: id }))
+          .catch(() => ({ data: null, error: new Error('timeout') }));
+        if (error) return 'La confirmation n’a pas abouti (connexion). Réessaie.';
+        const result = String(data);
+        if (result === 'ok' || result === 'already_confirmed') { await refresh(); return null; }
+        if (result === 'bad_status') return 'La récupération ne peut plus être confirmée à ce stade.';
+        return 'La confirmation n’a pas abouti. Réessaie.';
+      });
+    },
+
+    async clientConfirmRestitution(id) {
+      return guard(`restitution-client:${id}`, 'Opération déjà en cours…', async () => {
+        const { data, error } = await withServerTimeout(sb.rpc('client_confirm_restitution', { p_delivery_id: id }))
+          .catch(() => ({ data: null, error: new Error('timeout') }));
+        if (error) return 'La confirmation n’a pas abouti (connexion). Réessaie.';
+        const result = String(data);
+        if (result === 'ok') { await refresh(); return null; }
+        if (result === 'bad_status') return 'Cette course n’est pas en restitution : confirmation impossible à ce stade.';
+        if (result === 'not_owner') return 'Cette demande ne t’appartient pas.';
+        return 'La confirmation n’a pas abouti. Réessaie.';
+      });
+    },
+
+    async adminUnlockCode(id, reason) {
+      return guard(`admin-unlock:${id}`, 'Opération déjà en cours…', async () => {
+        const { data, error } = await withServerTimeout(sb.rpc('admin_unlock_confirmation_code', {
+          p_delivery_id: id, p_reason: reason.trim(),
+        })).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (error) return 'Le déverrouillage n’a pas abouti (connexion). Réessaie.';
+        const result = String(data);
+        if (result === 'ok') { await refresh(); return null; }
+        if (result === 'reason_required') return 'Le motif de déverrouillage est obligatoire.';
+        if (result === 'not_admin') return 'Déverrouillage réservé à l’administration.';
+        if (result === 'not_locked') return 'La saisie du code n’est pas bloquée sur cette course.';
+        if (result === 'already_closed') return 'Cette course est déjà terminée.';
+        return 'Le déverrouillage n’a pas abouti. Réessaie.';
       });
     },
 

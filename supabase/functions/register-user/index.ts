@@ -42,6 +42,9 @@ import { clientIpFromHeaders, normalizeCiPhone } from './logic.ts';
 const ALLOWED_ORIGINS = new Set([
   'https://www.soutramotor.com',
   'https://soutramotor.com',
+  // Origine réelle de l'APK (capacitor server.url) : sans elle, les
+  // appels navigateur depuis l'app installée étaient bloqués par CORS.
+  'https://soutramotor.ai.studio',
 ]);
 
 function corsHeaders(req: Request): Record<string, string> {

@@ -59,13 +59,21 @@
 // gemini-2.5-flash est fermé aux nouveaux projets → 404 systématique).
 // verify_jwt = true (supabase/config.toml) + JWT relu ici via getUser.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { compareNames, decideVerification, type AiObservation } from './logic.ts';
+import {
+  compareNames,
+  decideVerification,
+  parseAiObservation,
+  type AiObservation,
+} from './logic.ts';
 
 // CORS restreint au domaine officiel (l'app installée charge le web
 // soutramotor.com ; aucun autre site ne peut appeler depuis un navigateur).
 const ALLOWED_ORIGINS = new Set([
   'https://www.soutramotor.com',
   'https://soutramotor.com',
+  // Origine réelle de l'APK (capacitor server.url) : sans elle, les
+  // appels navigateur depuis l'app installée étaient bloqués par CORS.
+  'https://soutramotor.ai.studio',
 ]);
 
 function corsHeaders(req: Request): Record<string, string> {
@@ -338,24 +346,12 @@ async function askGemini(
   } catch {
     throw new GeminiError('Gemini : réponse illisible', null, true);
   }
-  return {
-    photoFacePresent: Boolean(o.photoFacePresent),
-    photoReadable: Boolean(o.photoReadable),
-    idFacePresent: Boolean(o.idFacePresent),
-    idReadable: Boolean(o.idReadable),
-    idBackReadable: Boolean(o.idBackReadable),
-    idBackCoherent: Boolean(o.idBackCoherent),
-    documentType: ['cni', 'permis', 'autre', 'inconnu'].includes(o.documentType as string)
-      ? o.documentType as AiObservation['documentType'] : 'inconnu',
-    faceMatchScore: Math.max(0, Math.min(100, Number(o.faceMatchScore) || 0)),
-    nameMatch: ['exact', 'partiel', 'different', 'illisible'].includes(o.nameMatch as string)
-      ? o.nameMatch as AiObservation['nameMatch'] : 'illisible',
-    nameRead: String(o.nameRead ?? '').slice(0, 120),
-    platePlausible: Boolean(o.platePlausible),
-    reasons: Array.isArray(o.reasons)
-      ? o.reasons.slice(0, 3).map((r: unknown) => String(r).slice(0, 200))
-      : [],
-  };
+  const parsed = parseAiObservation(o);
+  if (!parsed) {
+    throw new GeminiError('Gemini : réponse mal typée', null, true);
+  }
+  return parsed;
+
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {

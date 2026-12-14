@@ -15,7 +15,11 @@ type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
 
 /** Départ et destination confondus (même point à 50 m près ou même libellé). */
 function samePlace(a: LatLng | null, b: LatLng | null, labelA: string, labelB: string): boolean {
-  if (isSamePoint(a, b)) return true; // 200 m, aligné sur le serveur
+  // Deux points placés : seule la distance tranche (200 m, aligné serveur).
+  // Avant, deux libellés identiques (« Point indiqué sur la carte » des
+  // deux côtés, « Ma position actuelle »…) bloquaient une course valide
+  // entre deux points éloignés.
+  if (a && b) return isSamePoint(a, b);
   const la = normalizeText(labelA); const lb = normalizeText(labelB);
   return la.length >= 3 && la === lb;
 }
@@ -418,6 +422,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const submitLock = useRef(false);
 
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
+  // Génération anti-course : un libellé async (labelForPoint) ne s'applique
+  // que si rien n'a changé entre-temps (saisie, autre point, ville…).
+  const labelGen = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const autoLocated = useRef(false);
 
   const applyShared = (loc: SharedLocation) => {
@@ -454,7 +461,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     } catch { /* partage annulé */ }
   };
 
-  const price = distanceKm !== null && pickup && dropoff && !distanceLoading
+  // Hors ville / trop loin : aucun prix affiché avant le refus (avant, le
+  // prix s'affichait puis l'envoi était refusé).
+  const distErr = pickup && dropoff ? deliveryDistanceError(cityName, pickup, dropoff) : null;
+  const price = distanceKm !== null && pickup && dropoff && !distanceLoading && !distErr
     ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
     : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
@@ -463,6 +473,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   // jamais d’ancien prix envoyé avec une nouvelle adresse.
   const onLabelChange = (kind: 'pickup' | 'dropoff', value: string) => {
     setPicking(kind);
+    labelGen.current[kind] += 1;
     programmaticLabel.current[kind] = '';
     setDistanceKm(null);
     setGeoNote((n) => ({ ...n, [kind]: '' }));
@@ -473,6 +484,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (name === cityName) return;
     setCityName(name);
     setPickup(null); setDropoff(null); setDistanceKm(null);
+    labelGen.current = { pickup: labelGen.current.pickup + 1, dropoff: labelGen.current.dropoff + 1 };
     programmaticLabel.current = { pickup: '', dropoff: '' };
     setGeoError({ pickup: '', dropoff: '' });
     setGeoNote({ pickup: '', dropoff: '' });
@@ -490,7 +502,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         const pos = { lat: geo.coords.latitude, lng: geo.coords.longitude };
         setPickup(pos);
         setLocating(false);
+        const gen = ++labelGen.current.pickup;
         void labelForPoint(pos, 'Ma position actuelle').then((label) => {
+          if (labelGen.current.pickup !== gen) return; // saisie/point changé entre-temps
           programmaticLabel.current.pickup = label;
           setPickupLabel(label);
         });
@@ -586,8 +600,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     const kind = picking;
     if (kind === 'pickup') { setPickup(pos); setPicking('dropoff'); }
     else setDropoff(pos);
-    // Libellé toujours aligné sur le point touché.
+    // Libellé toujours aligné sur le point touché (anti-course par génération).
+    const gen = ++labelGen.current[kind];
     void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+      if (labelGen.current[kind] !== gen) return;
       programmaticLabel.current[kind] = label;
       if (kind === 'pickup') setPickupLabel(label);
       else setDropoffLabel(label);
@@ -603,7 +619,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(recipientMode !== null && !recipientPhone.trim() ? ['le téléphone du destinataire'] : []),
   ];
   const canSubmit =
-    missing.length === 0 && price !== null && !sending && !distanceLoading && !geocoding && !identical;
+    missing.length === 0 && price !== null && !sending && !distanceLoading && !geocoding && !identical && !distErr;
 
   const submit = async () => {
     if (sending || submitLock.current) return;
@@ -767,7 +783,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
             else setDropoff(pos);
             // Libellé aligné sur le marqueur déplacé (pas de divergence
             // silencieuse entre l'adresse écrite et le point envoyé).
+            const gen = ++labelGen.current[kind];
             void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+              if (labelGen.current[kind] !== gen) return;
               programmaticLabel.current[kind] = label;
               if (kind === 'pickup') setPickupLabel(label);
               else setDropoffLabel(label);
@@ -801,7 +819,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
       />
 
       <SpeedChoice
-        distanceKm={distanceKm}
+        distanceKm={distErr ? null : distanceKm}
         pickup={pickup}
         dropoff={dropoff}
         speed={speed}
@@ -809,6 +827,11 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         calculating={distanceLoading || Boolean(geocoding)}
       />
 
+      {distErr && (
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+          {distErr} Aucun prix n’est calculé tant que les points ne sont pas dans la ville choisie.
+        </p>
+      )}
       {identical && pickup && dropoff && (
         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
           Le départ et la destination sont au même endroit : corrige l’une des deux adresses pour envoyer ta demande.
@@ -873,10 +896,14 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
   // Libellés posés par le code (GPS, carte) : à ne pas re-géocoder en boucle.
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
+  // Génération anti-course : un libellé async (labelForPoint) ne s'applique
+  // que si rien n'a changé entre-temps (saisie, autre point, ville…).
+  const labelGen = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const autoLocated = useRef(false);
   const focusNonce = useRef(0);
 
-  const price = distanceKm !== null && pickup && dropoff && !distanceLoading
+  const distErr = pickup && dropoff ? deliveryDistanceError(cityName, pickup, dropoff) : null;
+  const price = distanceKm !== null && pickup && dropoff && !distanceLoading && !distErr
     ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
     : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
@@ -886,6 +913,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   // efface les points (ils appartenaient à l’ancienne ville).
   const onLabelChange = (kind: 'pickup' | 'dropoff', value: string) => {
     setPicking(kind);
+    labelGen.current[kind] += 1;
     programmaticLabel.current[kind] = '';
     setDistanceKm(null);
     if (kind === 'pickup') { setPickup(null); setPickupLabel(value); }
@@ -895,6 +923,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (name === cityName) return;
     setCityName(name);
     setPickup(null); setDropoff(null); setDistanceKm(null);
+    labelGen.current = { pickup: labelGen.current.pickup + 1, dropoff: labelGen.current.dropoff + 1 };
     programmaticLabel.current = { pickup: '', dropoff: '' };
     setPickupHint(IDLE_HINT); setDropoffHint(IDLE_HINT);
     setPicking('pickup');
@@ -919,7 +948,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         focusOn(pos);
         setLocating(false);
         setPickupHint({ kind: 'found', text: '✓ Point de retrait placé sur ta position.' });
+        const gen = ++labelGen.current.pickup;
         void labelForPoint(pos, 'Ma position actuelle').then((label) => {
+          if (labelGen.current.pickup !== gen) return;
           programmaticLabel.current.pickup = label;
           setPickupLabel(label);
         });
@@ -1082,16 +1113,18 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
   // Point posé au toucher sur la carte : on remplit le libellé si vide.
   const placeByTap = (kind: 'pickup' | 'dropoff', pos: LatLng) => {
-    const currentLabel = kind === 'pickup' ? pickupLabel : dropoffLabel;
     if (kind === 'pickup') setPickup(pos);
     else setDropoff(pos);
-    if (!currentLabel.trim()) {
-      void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
-        programmaticLabel.current[kind] = label;
-        if (kind === 'pickup') setPickupLabel(label);
-        else setDropoffLabel(label);
-      });
-    }
+    // Libellé TOUJOURS réaligné sur le point touché : avant, un ancien
+    // libellé non vide restait avec le nouveau point (divergence
+    // libellé/point envoyée au livreur).
+    const gen = ++labelGen.current[kind];
+    void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+      if (labelGen.current[kind] !== gen) return;
+      programmaticLabel.current[kind] = label;
+      if (kind === 'pickup') setPickupLabel(label);
+      else setDropoffLabel(label);
+    });
     (kind === 'pickup' ? setPickupHint : setDropoffHint)({
       kind: 'found',
       text: '✓ Point placé sur la carte. Vous pouvez le glisser pour l’ajuster.',
@@ -1107,7 +1140,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(recipientMode !== null && !recipientPhone.trim() ? ['le téléphone du destinataire'] : []),
   ];
   const canSubmit =
-    missing.length === 0 && price !== null && !sending && !distanceLoading && !searching && !identical;
+    missing.length === 0 && price !== null && !sending && !distanceLoading && !searching && !identical && !distErr;
 
   const submit = async () => {
     if (sending || submitLock.current) return;
@@ -1235,7 +1268,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
             else setDropoff(pos);
             // Libellé aligné sur le marqueur déplacé (pas de divergence
             // silencieuse entre l'adresse écrite et le point envoyé).
+            const gen = ++labelGen.current[kind];
             void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+              if (labelGen.current[kind] !== gen) return;
               programmaticLabel.current[kind] = label;
               if (kind === 'pickup') setPickupLabel(label);
               else setDropoffLabel(label);
@@ -1301,7 +1336,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       </div>
 
       <SpeedChoice
-        distanceKm={distanceKm}
+        distanceKm={distErr ? null : distanceKm}
         pickup={pickup}
         dropoff={dropoff}
         speed={speed}
@@ -1309,6 +1344,11 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         calculating={distanceLoading || searching}
       />
 
+      {distErr && (
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+          {distErr} Aucun prix n’est calculé tant que les points ne sont pas dans la ville choisie.
+        </p>
+      )}
       {identical && pickup && dropoff && (
         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
           Le départ et la destination sont au même endroit : corrige l’une des deux adresses pour publier ta demande.

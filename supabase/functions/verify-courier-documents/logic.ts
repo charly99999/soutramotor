@@ -162,3 +162,70 @@ export function decideVerification(
   reasons.push('Dossier transmis à l’administration pour décision.');
   return { decision: 'a_verifier_admin', score, reasons };
 }
+
+// ── Parsing STRICT de la réponse Gemini (audit post-GPS) ────────────────────
+// Avant : Boolean(o.photoFacePresent) — Boolean("false") vaut true, un
+// modèle répondant en chaînes validait donc un dossier sans visage.
+// Maintenant : seuls les vrais booléens JSON sont acceptés (chaînes
+// "true"/"false" explicitement parsées), score nombre fini borné,
+// enums exacts. Tout champ requis de mauvais type ⇒ null = réponse
+// illisible/technique : claim libéré, aucune décision sur données douteuses.
+function strictBool(v: unknown): boolean | null {
+  if (typeof v === 'boolean') return v;
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  return null;
+}
+
+export function parseAiObservation(o: unknown): AiObservation | null {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
+  const r = o as Record<string, unknown>;
+  const photoFacePresent = strictBool(r.photoFacePresent);
+  const photoReadable = strictBool(r.photoReadable);
+  const idFacePresent = strictBool(r.idFacePresent);
+  const idReadable = strictBool(r.idReadable);
+  const idBackReadable = strictBool(r.idBackReadable);
+  const idBackCoherent = strictBool(r.idBackCoherent);
+  const platePlausible = strictBool(r.platePlausible);
+  if (
+    photoFacePresent === null || photoReadable === null ||
+    idFacePresent === null || idReadable === null ||
+    idBackReadable === null || idBackCoherent === null ||
+    platePlausible === null
+  ) return null;
+  const scoreRaw = typeof r.faceMatchScore === 'number'
+    ? r.faceMatchScore
+    : typeof r.faceMatchScore === 'string' && r.faceMatchScore.trim() !== ''
+      ? Number(r.faceMatchScore)
+      : NaN;
+  if (!Number.isFinite(scoreRaw)) return null;
+  const documentType = ['cni', 'permis', 'autre', 'inconnu'].includes(
+      r.documentType as string,
+    )
+    ? r.documentType as AiObservation['documentType']
+    : null;
+  if (documentType === null) return null;
+  const nameMatch = ['exact', 'partiel', 'different', 'illisible'].includes(
+      r.nameMatch as string,
+    )
+    ? r.nameMatch as AiObservation['nameMatch']
+    : null;
+  if (nameMatch === null) return null;
+  if (r.nameRead !== undefined && typeof r.nameRead !== 'string') return null;
+  return {
+    photoFacePresent,
+    photoReadable,
+    idFacePresent,
+    idReadable,
+    idBackReadable,
+    idBackCoherent,
+    documentType,
+    faceMatchScore: Math.max(0, Math.min(100, scoreRaw)),
+    nameMatch,
+    nameRead: typeof r.nameRead === 'string' ? r.nameRead.slice(0, 120) : '',
+    platePlausible,
+    reasons: Array.isArray(r.reasons)
+      ? r.reasons.slice(0, 3).map((x: unknown) => String(x).slice(0, 200))
+      : [],
+  };
+}

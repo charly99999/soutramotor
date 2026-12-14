@@ -5,7 +5,7 @@ import {
 import {
   canPromptInstall, isIosDevice, isNativeShell, isStandalone, promptInstall, subscribeInstall,
 } from '../lib/install';
-import { APP_VERSION, isNewerVersion } from '../lib/version';
+import { isNewerVersion, shellVersion } from '../lib/version';
 
 // ─── Télécharger / installer / partager l'application ─────────────────────────
 // SOUTRAMOTOR se distribue SANS Play Store :
@@ -221,7 +221,7 @@ export function ApkUpdateBanner() {
     fetch('/apk/version.json', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { latestApkVersion?: string; apkUrl?: string } | null) => {
-        if (!cancelled && j?.latestApkVersion && isNewerVersion(j.latestApkVersion, APP_VERSION)) {
+        if (!cancelled && j?.latestApkVersion && isNewerVersion(j.latestApkVersion, shellVersion())) {
           setUpdate({ version: j.latestApkVersion, url: j.apkUrl || APK_URL });
         }
       })

@@ -5,7 +5,27 @@
 // publiée dans /apk/version.json et propose le nouvel APK à télécharger.
 // → À incrémenter uniquement lors d'une nouvelle génération d'APK
 //   (voir DEPLOIEMENT.md, section « Mises à jour de l'APK »).
-export const APP_VERSION = '1.2';
+export const APP_VERSION = '1.3';
+
+/**
+ * Version de la COQUILLE native réellement installée : posée par l'APK
+ * lui-même (?shell=x.y dans capacitor.config.ts / MainActivity), jamais
+ * par le web — sinon l'ancien APK chargeant le nouveau web croirait être
+ * à jour et la bannière de mise à jour ne s'afficherait jamais. Ancien
+ * APK sans paramètre = 1.2 (dernière coquille sans ?shell=).
+ */
+export function shellVersion(): string {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('shell');
+    if (fromUrl && /^\d+(\.\d+)*$/.test(fromUrl)) {
+      sessionStorage.setItem('soutra-shell-version', fromUrl);
+      return fromUrl;
+    }
+    return sessionStorage.getItem('soutra-shell-version') ?? '1.2';
+  } catch {
+    return '1.2';
+  }
+}
 
 /** Compare deux versions « x.y.z » : retourne true si `a` est plus récente que `b`. */
 export function isNewerVersion(a: string, b: string): boolean {

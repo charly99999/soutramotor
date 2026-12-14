@@ -86,8 +86,9 @@
 // Prérequis : chaîne complète jusqu'à migration_audit_final_2026-12-14.sql.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 import {
-  applyRefundToSubscription,
   DETERMINISTIC_MARK_REASONS,
+  isValidApiBase,
+  normalizeRef,
   refundDaysToRemove,
   validateSuccessEvent,
 } from './logic.ts';
@@ -330,10 +331,15 @@ async function reconcilePendingSession(
   // Une seule lecture bornée (récentes d'abord) : pas de pagination par
   // offset, qui sauterait des lignes quand les sessions mortes sont
   // marquées pendant le scan.
+  // Rotation (rang 16) : jamais vérifiées d'abord, puis vérifications
+  // les plus anciennes. Chaque retry examine le lot suivant au lieu de
+  // rescanner les mêmes 400 sessions récentes ; les sessions anciennes
+  // au-delà du plafond deviennent atteignables.
   const { data: rows, error } = await admin
     .from('saspay_sessions')
     .select(SESSION_COLUMNS)
     .in('status', statuses)
+    .order('reconcile_checked_at', { ascending: true, nullsFirst: true })
     .order('created_at', { ascending: false })
     .limit(RECONCILE_MAX_SESSIONS);
   if (error) throw error;
@@ -350,6 +356,15 @@ async function reconcilePendingSession(
     const statuses = await Promise.all(
       batch.map((row) => fetchSessionStatus(apiBase, secret, row.session_id)),
     );
+    // Marquer le lot comme examiné (rotation) avant traitement.
+    const { error: checkedErr } = await admin
+      .from('saspay_sessions')
+      .update({ reconcile_checked_at: new Date().toISOString() })
+      .in('session_id', batch.map((row) => row.session_id));
+    if (checkedErr) {
+      console.error('saspay-webhook: reconcile_checked_at non posé', checkedErr);
+      transient = true;
+    }
     for (let j = 0; j < batch.length; j++) {
       const st = statuses[j];
       if (st.kind === 'transient_error') {
@@ -358,11 +373,18 @@ async function reconcilePendingSession(
       }
       if (st.kind === 'not_found') {
         if (batch[j].status === 'pending') {
-          await admin.rpc('saspay_mark_session_terminal', {
-            p_session_id: batch[j].session_id,
-            p_saspay_status: 'NOT_FOUND',
-            p_source: 'webhook_reconcile',
-          }).then(undefined, () => undefined);
+          const { error: termErr } = await admin.rpc(
+            'saspay_mark_session_terminal',
+            {
+              p_session_id: batch[j].session_id,
+              p_saspay_status: 'NOT_FOUND',
+              p_source: 'webhook_reconcile',
+            },
+          );
+          if (termErr) {
+            console.error('saspay-webhook: session NOT_FOUND non marquée', batch[j].session_id, termErr);
+            transient = true;
+          }
         }
         continue;
       }
@@ -379,11 +401,18 @@ async function reconcilePendingSession(
         batch[j].status === 'pending'
       ) {
         // Trace durable du statut terminal vérifié chez SasPay.
-        await admin.rpc('saspay_mark_session_terminal', {
-          p_session_id: batch[j].session_id,
-          p_saspay_status: st.status,
-          p_source: 'webhook_reconcile',
-        }).then(undefined, () => undefined);
+        const { error: termErr } = await admin.rpc(
+          'saspay_mark_session_terminal',
+          {
+            p_session_id: batch[j].session_id,
+            p_saspay_status: st.status,
+            p_source: 'webhook_reconcile',
+          },
+        );
+        if (termErr) {
+          console.error('saspay-webhook: session terminale non marquée', batch[j].session_id, st.status, termErr);
+          transient = true;
+        }
       }
     }
   }
@@ -402,6 +431,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ error: 'Configuration serveur incomplète (secrets manquants).' }, 500);
   }
   const apiBase = (Deno.env.get('SASPAY_API_BASE') ?? DEFAULT_API_BASE).replace(/\/+$/, '');
+  if (!isValidApiBase(apiBase)) {
+    console.error('saspay-webhook: SASPAY_API_BASE invalide, refus');
+    return json({ error: 'Configuration serveur invalide.' }, 500);
+  }
 
   // ── 1. Corps borné, puis signature : âge du timestamp PUIS HMAC brut ──────
   const rawBody = await readBodyCapped(req);
@@ -442,9 +475,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const event = typeof payload.event === 'string' ? payload.event : '';
   const eventLower = event.toLowerCase();
   const data = payload.data ?? {};
-  const transactionId = typeof data.id === 'string' ? data.id.slice(0, 200) : '';
-  const transactionReference =
-    typeof data.reference === 'string' ? data.reference.slice(0, 200) : '';
+  const transactionId = normalizeRef(data.id).slice(0, 200);
+  const transactionReference = normalizeRef(data.reference).slice(0, 200);
   const amountNumber =
     typeof data.amount === 'number'
       ? data.amount
@@ -467,21 +499,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
   await purgeWebhookJournal(admin);
 
   // Journal saspay_events SANS payload complet : champs support seulement.
+  // RPC saspay_journal_event (rang 16) : l'outcome FINAL remplace
+  // l'outcome initial (unmatched/failed → processed/refunded) sans
+  // écraser la preuve brute du premier événement.
   const journal = async (
     outcome: string,
     extra: { sessionId?: string | null; courierId?: string | null } = {},
   ): Promise<void> => {
-    const row = {
-      event: (event || 'unknown').slice(0, 100),
-      transaction_id: transactionId || null,
-      transaction_reference: transactionReference || null,
-      session_id: extra.sessionId ?? null,
-      courier_id: extra.courierId ?? null,
-      amount: Number.isFinite(amountNumber) ? amountNumber : null,
-      currency: currencyUpper || null,
-      network: typeof data.network === 'string' ? data.network.slice(0, 50) : null,
-      outcome,
-      raw: {
+    const { error } = await admin.rpc('saspay_journal_event', {
+      p_event: (event || 'unknown').slice(0, 100),
+      p_transaction_id: transactionId || null,
+      p_transaction_reference: transactionReference || null,
+      p_session_id: extra.sessionId ?? null,
+      p_courier: extra.courierId ?? null,
+      p_amount: Number.isFinite(amountNumber) ? amountNumber : null,
+      p_currency: currencyUpper || null,
+      p_network: typeof data.network === 'string' ? data.network.slice(0, 50) : null,
+      p_outcome: outcome,
+      p_raw: {
         event: (event || 'unknown').slice(0, 100),
         data: {
           id: transactionId || null,
@@ -493,17 +528,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           network: typeof data.network === 'string' ? data.network.slice(0, 50) : null,
         },
       },
-      updated_at: new Date().toISOString(),
-    };
-    // Insertion seule : un événement ultérieur (remboursement, rejeu)
-    // n'écrase jamais la preuve du premier événement journalisé.
-    const { error } = transactionReference
-      ? await admin.from('saspay_events')
-        .upsert(row, {
-          onConflict: 'transaction_reference',
-          ignoreDuplicates: true,
-        })
-      : await admin.from('saspay_events').insert(row);
+    });
     if (error) console.error('saspay-webhook: journal non écrit', outcome, error);
   };
 
@@ -665,54 +690,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
         console.error('saspay-webhook: remboursement sans livreur', refundKey);
         return json({ error: 'Remboursement non rapproché, nouvel essai attendu.' }, 500);
       }
-      // Retrait proportionnel des jours remboursés (30 j pour 2 000 F,
-      // plafond 366). Montant absent/illisible : remboursement intégral
-      // d'un abonnement standard supposé. Crédit différé retiré
-      // d'abord (logic.ts). Ordre d'écriture : session, abonnement,
-      // livreur (ordre canonique des verrous, migration rang 14).
+      // Retrait ATOMIQUE et idempotent (rang 16, saspay_apply_refund) :
+      // clé d'idempotence + session + abonnement + hors-ligne dans une
+      // seule transaction. Un échec/rejeu ne retire jamais deux fois.
       const daysToRemove = refundDaysToRemove(amountNumber);
-      const now = new Date();
-      if (session) {
-        const { error: sessErr } = await admin.from('saspay_sessions')
-          .update({ status: 'refunded', updated_at: now.toISOString() })
-          .eq('session_id', session.session_id);
-        if (sessErr) throw sessErr;
-      }
-      const { data: subs, error: subsErr } = await admin
-        .from('subscriptions')
-        .select(
-          'id, status, ends_at, frozen_since, suspension_frozen_since, deferred_days',
-        )
-        .eq('courier_id', courierId)
-        .in('status', ['actif', 'suspendu'])
-        .order('ends_at', { ascending: false });
-      if (subsErr) throw subsErr;
-      let deactivated = false;
-      for (const sub of subs ?? []) {
-        const effectiveEnd = new Date(sub.ends_at).getTime() +
-          Math.max(0, sub.deferred_days ?? 0) * 24 * 3600_000;
-        if (effectiveEnd <= now.getTime()) continue;
-        const applied = applyRefundToSubscription(sub, daysToRemove, now);
-        const { error: updErr } = await admin
-          .from('subscriptions')
-          .update({
-            ends_at: applied.ends_at,
-            deferred_days: applied.deferred_days,
-            status: applied.status,
-            frozen_since: applied.frozen_since,
-            suspension_frozen_since: applied.suspension_frozen_since,
-          })
-          .eq('id', sub.id);
-        if (updErr) throw updErr;
-        deactivated = applied.deactivated;
-        break; // une seule ligne courante porte les jours
-      }
-      if (deactivated) {
-        await admin.from('couriers')
-          .update({ online: false })
-          .eq('id', courierId)
-          .then(undefined, () => undefined);
-      }
+      const { data: refundResult, error: refundErr } = await admin.rpc(
+        'saspay_apply_refund',
+        {
+          p_refund_key: refundKey,
+          p_session_id: session?.session_id ?? null,
+          p_courier: courierId,
+          p_days: daysToRemove,
+        },
+      );
+      if (refundErr) throw refundErr;
+      const refund = (refundResult ?? {}) as {
+        applied?: boolean;
+        duplicate?: boolean;
+        deactivated?: boolean;
+      };
+      const deactivated = refund.deactivated === true;
       await journal('refunded', {
         sessionId: session?.session_id ?? null,
         courierId,
@@ -790,7 +787,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   try {
     // Nettoyage des vieilles sessions (best-effort, ne bloque jamais).
-    await admin.rpc('cleanup_saspay_sessions').then(undefined, () => undefined);
+    const { error: cleanupErr } = await admin.rpc('cleanup_saspay_sessions');
+    if (cleanupErr) {
+      console.error('saspay-webhook: cleanup_saspay_sessions en échec', cleanupErr);
+    }
 
     // ── 6. Résolution session → livreur ─────────────────────────────────────
     // L'activation atomique exige une SESSION : c'est elle que
@@ -804,34 +804,27 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // Référence déjà activée (session purgée depuis, par exemple) :
       // doublon avéré, rien à réactiver. Le bonus parrainage est
       // retenté (idempotent) au cas où un crash l'aurait sauté.
-      await admin
-        .rpc('apply_referral_bonus', { p_referred: courierId })
-        .then(undefined, (err: unknown) => {
-          console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, err);
-        });
+      const { error: bonusErr } = await admin
+        .rpc('apply_referral_bonus', { p_referred: courierId });
+      if (bonusErr) {
+        console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, bonusErr);
+      }
       await journal('processed', { courierId });
       await completeEvent(eventId, 'processed');
       return json({ received: true, activated: false, duplicate: true });
     }
 
     if (!session) {
-      // Pending d'abord, puis expired/cancelled : un paiement signé
-      // prouvé active même si la session avait été marquée terminale
-      // localement (paiement encaissé après expiration locale).
-      let reconciled = await reconcilePendingSession(
+      // Un seul scan rotatif pending+expired+cancelled (rang 16) : un
+      // paiement signé prouvé active même si la session avait été
+      // marquée terminale localement. Avant, deux scans successifs
+      // plafonnés à 400 rendaient les sessions anciennes inatteignables.
+      const reconciled = await reconcilePendingSession(
         admin, apiBase, saspaySecret, transactionId, transactionReference,
-        ['pending'],
+        ['pending', 'expired', 'cancelled'],
       );
       session = reconciled.session;
       transient = reconciled.transient;
-      if (!session) {
-        reconciled = await reconcilePendingSession(
-          admin, apiBase, saspaySecret, transactionId,
-          transactionReference, ['expired', 'cancelled'],
-        );
-        session = reconciled.session;
-        transient = transient || reconciled.transient;
-      }
       if (session && courierId && session.courier_id !== courierId) {
         // La session payée n'appartient pas au livreur des metadata :
         // incohérence déterministe, aucune activation, pas de retry.
@@ -1011,11 +1004,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ── 9. Parrainage : +7 jours au parrain si le filleul a bien payé ───────
     // Idempotent côté SQL : retenté aussi sur doublon, au cas où un
     // crash aurait eu lieu entre activation et bonus.
-    await admin
-      .rpc('apply_referral_bonus', { p_referred: courierId })
-      .then(undefined, (err: unknown) => {
-        console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, err);
-      });
+    const { error: bonusErr } = await admin
+      .rpc('apply_referral_bonus', { p_referred: courierId });
+    if (bonusErr) {
+      console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, bonusErr);
+    }
 
     await journal('processed', {
       sessionId: session.session_id,

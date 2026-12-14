@@ -11,7 +11,7 @@
 > (régressions mesurées en simulation, audit complet n°2 du 14 déc. 2026 —
 > voir plus bas). Aucun message d'erreur ne le signalera.
 
-## Ordre canonique (15 fichiers)
+## Ordre canonique (16 fichiers)
 
 | # | Fichier | Rôle | Notes d'ordre |
 |---|---------|------|---------------|
@@ -31,6 +31,8 @@
 | 14 | `migration_audit_final_2026-12-14.sql` | Audit final : preuve SasPay exacte (2 000 F = montant session, sessions expired/cancelled acceptées sur paiement signé, refunded refusée, trace terminale durable, verrou checkout atomique), crédit différé au-delà du plafond 400 jours (aucun jour payé perdu), refus admin non contournable (historique, levée admin seule, empreinte vue), nom modifié = revalidation, état d'abonnement source unique `get_my_subscription_state`, ville canonique, rate-limit inscription durable, dispatch ouvert seulement après 3 vagues, promo 8 caractères min, GPS borné, plancher prix ×1,0 réaffirmé (10 km = 1 500 F). | Vérifie les prérequis 1→13 avant tout et n'enregistre le rang 14 qu'en fin de fichier : déploiement en chunks interrompu = réappliquer ce fichier depuis le début (idempotent), jamais un ancien. Redéployer les 4 Edge Functions et republier l'app dans la même fenêtre. Chunks : `supabase/deploiement-audit-final-chunks/` (concaténation identique au fichier, vérifiée par empreinte dans le manifeste du dossier). |
 
 | 15 | `migration_rang15_2026-12-14.sql` | Correctifs bloquants audit final (soir du 14 déc.) : **C2** helpers purs (`soutra_strip_accents`, `soutra_normalize_name`…) accordés à `authenticated` — sans eux, les triggers security invoker de ville canonique faisaient échouer l'insert direct `deliveries` (création de course) en permission denied ; **C1** confiance d'écriture non posable par l'appelant — `soutra_is_trusted()` security invoker sur `current_user` (hors `anon`/`authenticated`), GUC `soutra.trusted` ignoré (il survivait à la RPC dans la même transaction, p. ex. GraphQL fonction + mutation : `is_admin`, prix et code modifiables), garde des helpers d'éligibilité explicite (soi/admin/service_role/sans JWT) et variantes internes `*_internal` révoquées aux rôles API pour le dispatch ; pg_graphql fermé à `anon`/`authenticated` si présent (révocation, pas de DROP EXTENSION). | Toujours en dernier. Vérifie les prérequis 1→14 avant tout et n'enregistre le rang 15 qu'en fin de fichier : déploiement en chunks interrompu = réappliquer ce fichier depuis le début (idempotent), jamais un ancien (réapplication du n°14 après le n°15 refusée par sa garde, mesuré). Contrat RPC inchangé : aucune republication d'app ni redéploiement d'Edge Function. Après application : confirmer pg_graphql fermé/désactivé au Dashboard (Database → Extensions, API Settings) — l'app n'utilise que PostgREST. Chunks : `supabase/deploiement-rang15-chunks/` (concaténation identique au fichier, vérifiée par empreinte dans le manifeste du dossier). |
+
+| 16 | `migration_rang16_2026-12-14.sql` | Audit post-GPS : dispatch (vague vide non brûlée, top-up après refus/offline, ouverture après 120 s, ville/GPS cohérents), requeue réelle + exclusion définitive de l'annulant (`previously_cancelled`), avancement avec preuve de récupération (GPS ≤ 750 m ou confirmation client), confirmation réception seulement `en_route`, restitution confirmable par le client, déverrouillage code admin tracé, contacts fenêtrés 24 h, création encadrée (ville connue, rayon 55 km, distance 60 km, prix multiple de 50 entre plancher et plafond haversine ×2,2, affiché = stocké), preuve photo/adresses bornées, promo illimitée bornée par expiration, quota inscription CGNAT (IP 300/h, inconnue sans bucket), annuaire fermé, remboursement SasPay atomique idempotent, journal webhook à outcome final, checkout paid borné, throttle global. | Toujours en dernier. Vérifie les prérequis 1→15 et n'enregistre le rang 16 qu'en fin de fichier. **Même fenêtre obligatoire** : redéployer les 4 Edge Functions, republier l'app, publier l'APK 1.3 (intents sur l'origine ai.studio). Chunks : `supabase/deploiement-rang16-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 
 ## Hors chaîne — ne jamais appliquer dans un déploiement
 
@@ -74,7 +76,7 @@ puis un fichier rejoué hors ordre :
 
 ### Base neuve (nouveau projet Supabase)
 
-1. Appliquer les fichiers **1 → 15 dans l'ordre**, un par un, dans
+1. Appliquer les fichiers **1 → 16 dans l'ordre**, un par un, dans
    Supabase Dashboard → SQL Editor, en vérifiant le succès de chacun
    avant de passer au suivant. Ne pas coller plusieurs fichiers dans une
    seule exécution.

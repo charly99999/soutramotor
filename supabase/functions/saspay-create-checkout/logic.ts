@@ -19,11 +19,15 @@ export function isValidCheckoutUrl(
   }
   if (u.protocol !== 'https:') return false;
   const host = u.hostname.toLowerCase();
+  // Hôtes extra : match EXACT seulement, hôte plausible (≥ 2 labels).
+  // Avant, l'expansion sous-domaines + une valeur trop large (« com »)
+  // ouvrait n'importe quel domaine. Les sous-domaines légitimes doivent
+  // être listés explicitement.
   const extra = extraHosts
     .map((h) => h.trim().toLowerCase())
-    .filter(Boolean);
+    .filter((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h));
   if (extra.length > 0) {
-    return extra.some((h) => host === h || host.endsWith(`.${h}`));
+    return extra.includes(host);
   }
   return host === 'saspay.me' || host.endsWith('.saspay.me');
 }
@@ -53,7 +57,7 @@ export function validatePaidProof(
   proof: SaspayStatusProof,
 ): { ok: true; reference: string } | { ok: false; reason: string } {
   if (proof.status !== 'PAID') return { ok: false, reason: 'not_paid' };
-  const reference = (proof.transactionReference ?? '').trim();
+  const reference = normalizeRef(proof.transactionReference);
   if (!reference) return { ok: false, reason: 'missing_reference' };
   if (session.amount !== SUBSCRIPTION_PRICE_FCFA) {
     return { ok: false, reason: 'session_amount_mismatch' };
@@ -117,4 +121,29 @@ export function decidePendingAction(
   const reuse = outcomes.find((o) => o.kind === 'pending_reusable');
   if (reuse) return { action: 'reuse', reuse };
   return { action: 'create' };
+}
+
+/** Référence SasPay normalisée : string/number acceptés, jamais de crash. */
+export function normalizeRef(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
+/**
+ * Base API SasPay valide : HTTPS + saspay.me ou sous-domaine *.saspay.me.
+ * Une env mal posée ne doit jamais envoyer le secret SasPay vers un
+ * hôte arbitraire.
+ */
+export function isValidApiBase(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 2048) return false;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:') return false;
+  const host = u.hostname.toLowerCase();
+  return host === 'saspay.me' || host.endsWith('.saspay.me');
 }

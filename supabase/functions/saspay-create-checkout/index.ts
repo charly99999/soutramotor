@@ -81,7 +81,9 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import {
   decidePendingAction,
+  isValidApiBase,
   isValidCheckoutUrl as isValidCheckoutUrlLogic,
+  normalizeRef,
   validatePaidProof,
   type PendingOutcome,
 } from './logic.ts';
@@ -89,6 +91,9 @@ import {
 const ALLOWED_ORIGINS = new Set([
   'https://www.soutramotor.com',
   'https://soutramotor.com',
+  // Origine réelle de l'APK (capacitor server.url) : sans elle, les
+  // appels navigateur depuis l'app installée étaient bloqués par CORS.
+  'https://soutramotor.ai.studio',
 ]);
 
 function corsHeaders(req: Request): Record<string, string> {
@@ -187,8 +192,8 @@ async function fetchSaspaySessionStatus(
         : null;
     return {
       status: status.trim().toUpperCase(),
-      transactionReference: envelope?.data?.transaction_reference ?? null,
-      transactionId: envelope?.data?.transaction_id ?? null,
+      transactionReference: normalizeRef(envelope?.data?.transaction_reference) || null,
+      transactionId: normalizeRef(envelope?.data?.transaction_id) || null,
       amount: amount !== null && Number.isFinite(amount) ? amount : null,
       currency: envelope?.data?.currency ?? null,
     };
@@ -250,6 +255,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json(req, { error: 'Configuration serveur incomplète (secrets manquants).' }, 500);
     }
     const apiBase = (Deno.env.get('SASPAY_API_BASE') ?? DEFAULT_API_BASE).replace(/\/+$/, '');
+    if (!isValidApiBase(apiBase)) {
+      // Secret jamais envoyé vers un hôte arbitraire (env mal posée).
+      console.error('saspay-create-checkout: SASPAY_API_BASE invalide, refus');
+      return unavailable();
+    }
 
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
     if (!token) return json(req, { error: 'Connexion requise.' }, 401);
@@ -348,13 +358,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
         );
         return false;
       }
-      await admin
-        .rpc('apply_referral_bonus', { p_referred: user.id })
-        .then(undefined, (err: unknown) => {
-          console.error(
-            'saspay-create-checkout: bonus parrainage non appliqué', err,
-          );
-        });
+      const { error: bonusErr } = await admin
+        .rpc('apply_referral_bonus', { p_referred: user.id });
+      if (bonusErr) {
+        console.error(
+          'saspay-create-checkout: bonus parrainage non appliqué', bonusErr,
+        );
+      }
       return true;
     };
 
@@ -457,58 +467,35 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     // Sessions déjà 'paid' en base mais jamais activées (webhook manqué) :
     // les activer ici plutôt que de vendre un deuxième abonnement.
-    const { data: paidRows, error: paidRowsErr } = await admin
-      .from('saspay_sessions')
-      .select('session_id, transaction_reference, transaction_id, amount, currency')
-      .eq('courier_id', user.id)
-      .eq('status', 'paid')
-      .order('paid_at', { ascending: false, nullsFirst: false });
+    // Lecture BORNÉE côté SQL (rang 16, limite 20) : avant, tout
+    // l'historique paid était lu et comparé en mémoire, et une
+    // référence numérique crashait sur .trim().
+    const { data: paidRows, error: paidRowsErr } = await admin.rpc(
+      'saspay_unactivated_paid_sessions',
+      { p_courier: user.id },
+    );
     if (paidRowsErr || !Array.isArray(paidRows)) {
       console.error(
         'saspay-create-checkout: sessions paid illisibles', paidRowsErr,
       );
       return unavailable();
     }
-    if (paidRows.length > 0) {
-      const refs = paidRows
-        .flatMap((row) => [row.transaction_reference, row.transaction_id,
-          row.session_id])
-        .filter((ref) => typeof ref === 'string' && ref.trim() !== '');
-      const { data: activations, error: actErr } = await admin
-        .from('payment_activations')
-        .select('payment_ref')
-        .eq('courier_id', user.id)
-        .in('payment_ref', refs);
-      if (actErr || !Array.isArray(activations)) {
+    for (const paid of paidRows) {
+      const reference = normalizeRef(paid.transaction_reference);
+      if (!reference ||
+          Number(paid.amount) !== SUBSCRIPTION_PRICE_FCFA ||
+          normalizeRef(paid.currency).toUpperCase() !== SASPAY_CURRENCY) {
         console.error(
-          'saspay-create-checkout: activations illisibles', actErr,
+          'saspay-create-checkout: session paid sans preuve complète',
+          paid.session_id,
         );
-        return unavailable();
+        outcomes.push({ kind: 'reconciliation_error' });
+        continue;
       }
-      const activatedRefs = new Set(
-        activations.map((row) => row.payment_ref),
-      );
-      for (const paid of paidRows) {
-        const knownRefs = [paid.transaction_reference, paid.transaction_id,
-          paid.session_id]
-          .filter((ref) => typeof ref === 'string' && ref.trim() !== '');
-        if (knownRefs.some((ref) => activatedRefs.has(ref))) continue;
-        const reference = (paid.transaction_reference ?? '').trim();
-        if (!reference ||
-            Number(paid.amount) !== SUBSCRIPTION_PRICE_FCFA ||
-            (paid.currency ?? '').trim().toUpperCase() !== SASPAY_CURRENCY) {
-          console.error(
-            'saspay-create-checkout: session paid sans preuve complète',
-            paid.session_id,
-          );
-          outcomes.push({ kind: 'reconciliation_error' });
-          continue;
-        }
-        const marked = await markPaidAndBonus(paid.session_id, reference);
-        outcomes.push({
-          kind: marked ? 'paid_marked' : 'reconciliation_error',
-        });
-      }
+      const marked = await markPaidAndBonus(paid.session_id, reference);
+      outcomes.push({
+        kind: marked ? 'paid_marked' : 'reconciliation_error',
+      });
     }
 
     const decision = decidePendingAction(outcomes);
@@ -678,11 +665,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const winner = rivals[0];
     if (winner.session_id !== sessionData.id) {
-      await admin.rpc('saspay_mark_session_terminal', {
+      const { error: dupErr } = await admin.rpc('saspay_mark_session_terminal', {
         p_session_id: sessionData.id,
         p_saspay_status: 'CANCELLED',
         p_source: 'checkout_duplicate_never_delivered',
-      }).then(undefined, () => undefined);
+      });
+      if (dupErr) {
+        console.error(
+          'saspay-create-checkout: session doublon non marquée cancelled',
+          sessionData.id, dupErr,
+        );
+      }
       if (isValidCheckoutUrl(winner.checkout_url)) {
         return json(req, {
           status: 'checkout_reused',
@@ -708,9 +701,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
   } finally {
     if (lockedUid) inFlight.delete(lockedUid);
     if (admin && lockSessionId) {
-      await admin.rpc('saspay_release_checkout_claim', {
-        p_lock_id: lockSessionId,
-      }).then(undefined, () => undefined);
+      const { error: relErr } = await admin.rpc(
+        'saspay_release_checkout_claim',
+        { p_lock_id: lockSessionId },
+      );
+      if (relErr) {
+        console.error(
+          'saspay-create-checkout: verrou checkout non libéré', relErr,
+        );
+      }
     }
   }
 });

@@ -97,3 +97,28 @@ export function applyRefundToSubscription(
     deactivated: !stillActive,
   };
 }
+
+/** Référence SasPay normalisée : string/number acceptés, jamais de crash. */
+export function normalizeRef(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(raw);
+  return '';
+}
+
+/**
+ * Base API SasPay valide : HTTPS + saspay.me ou sous-domaine *.saspay.me.
+ * Une env mal posée ne doit jamais envoyer le secret SasPay vers un
+ * hôte arbitraire.
+ */
+export function isValidApiBase(raw: unknown): raw is string {
+  if (typeof raw !== 'string' || raw.length > 2048) return false;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:') return false;
+  const host = u.hostname.toLowerCase();
+  return host === 'saspay.me' || host.endsWith('.saspay.me');
+}

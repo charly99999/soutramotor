@@ -222,6 +222,8 @@ export interface Delivery {
   restitutionConfirmedAt: string | null;
   /** Clôture admin de la restitution (RPC admin_close_restitution). */
   restitutionClosedAt: string | null;
+  /** Le client a confirmé la récupération du colis par le livreur. */
+  pickupConfirmedAt: string | null;
 }
 
 export interface Rating {

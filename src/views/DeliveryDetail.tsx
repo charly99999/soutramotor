@@ -601,11 +601,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     setAdvanceBusy(true);
     setAdvanceError('');
     try {
-      const ok = await withTimeout(Promise.resolve(store.advanceDelivery(delivery.id)), 15_000);
+      const err = await withTimeout(Promise.resolve(store.advanceDelivery(delivery.id)), 15_000);
       await refreshAll();
-      if (ok === false) {
-        setAdvanceError('Le changement de statut n’a pas été confirmé par le serveur : vérifie le statut affiché avant de retoucher le bouton.');
-      }
+      if (err) setAdvanceError(err);
     } catch {
       setAdvanceError('Le changement de statut n’a pas abouti (connexion). Vérifie le statut affiché avant de retoucher le bouton.');
     } finally {
@@ -827,6 +825,29 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               l’application, puis l’administration vérifie et clôture la restitution.
             </p>
           )}
+          {isClient && (
+            <>
+              <p className="text-xs text-red-700 mt-2 leading-relaxed">
+                Tu as récupéré ton colis ? Confirme-le ici : la course sera clôturée immédiatement,
+                sans attendre l’administration.
+              </p>
+              <button
+                onClick={() => void (async () => {
+                  if (!window.confirm('Tu confirmes avoir récupéré ton colis ? La course sera clôturée.')) return;
+                  setConfirmRestitutionBusy(true);
+                  try {
+                    const err = await store.clientConfirmRestitution(delivery.id);
+                    if (err) setConfirmRestitutionMsg(err);
+                    else { setConfirmRestitutionMsg('✅ Restitution confirmée : course clôturée.'); await refreshAll(); }
+                  } finally { setConfirmRestitutionBusy(false); }
+                })()}
+                disabled={confirmRestitutionBusy}
+                className="w-full mt-2 bg-green-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
+              >
+                {confirmRestitutionBusy ? 'Confirmation…' : '✅ J’ai récupéré mon colis'}
+              </button>
+            </>
+          )}
           {confirmRestitutionMsg && (
             <p className="text-xs font-semibold text-red-800 mt-2 leading-relaxed">{confirmRestitutionMsg}</p>
           )}
@@ -1029,8 +1050,35 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
+      {/* Preuve de récupération : le client confirme que le livreur a pris
+          le colis (alternative au GPS du livreur proche du retrait). */}
+      {isClient && delivery.status === 'acceptee' && !delivery.pickupConfirmedAt && (
+        <div className="bg-white border-2 border-neutral-900 rounded-2xl p-4 mt-4">
+          <p className="text-sm text-neutral-600">
+            Le livreur vient de récupérer ton colis ? Confirme-le ici : cela prouve la récupération
+            et lui permet de passer la course en « récupérée ».
+          </p>
+          <button
+            onClick={() => void (async () => {
+              if (!window.confirm('Tu confirmes que le livreur a bien récupéré le colis ?')) return;
+              const err = await store.clientConfirmPickup(delivery.id);
+              if (err) setConfirmError(err); else await refreshAll();
+            })()}
+            className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-xl"
+          >
+            📦 Le livreur a récupéré mon colis
+          </button>
+          {confirmError && <p className="text-red-600 text-xs font-semibold mt-2">{confirmError}</p>}
+        </div>
+      )}
+      {isClient && delivery.status === 'acceptee' && delivery.pickupConfirmedAt && (
+        <p className="text-xs font-semibold text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-4">
+          ✅ Récupération confirmée par toi le {formatDateTime(delivery.pickupConfirmedAt)} : le livreur peut passer la course en « récupérée ».
+        </p>
+      )}
+
       {/* Confirmation de réception par le client (contournement du code) */}
-      {isClient && ['recuperee', 'en_route'].includes(delivery.status) && (
+      {isClient && delivery.status === 'en_route' && (
         <div className="bg-white border-2 border-green-600 rounded-2xl p-4 mt-4">
           <p className="text-sm text-neutral-600">
             Le colis est arrivé mais le code pose problème ? Tu peux clôturer la livraison toi-même :

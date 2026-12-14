@@ -83,3 +83,25 @@ Deno.test('checkout_url : domaine SasPay https uniquement', () => {
   assert(!isValidCheckoutUrl('https://saspay.me.evil.com/abc'), 'evil');
   assert(!isValidCheckoutUrl(null), 'null');
 });
+
+import { isValidApiBase, normalizeRef } from './logic.ts';
+Deno.test('référence numérique : normalisée, jamais de crash', () => {
+  assert(normalizeRef(123456) === '123456', 'nombre');
+  assert(normalizeRef('  ABC  ') === 'ABC', 'chaîne');
+  assert(normalizeRef(null) === '' && normalizeRef(undefined) === '', 'absente');
+  assert(normalizeRef({}) === '', 'objet');
+});
+Deno.test('API base : https saspay.me uniquement', () => {
+  assert(isValidApiBase('https://api.saspay.me/api/v1'), 'officielle');
+  assert(!isValidApiBase('https://evil.example.com/api'), 'hôte arbitraire');
+  assert(!isValidApiBase('http://api.saspay.me/api/v1'), 'http refusé');
+  assert(!isValidApiBase('https://saspay.me.evil.com/'), 'suffixe piégé');
+});
+Deno.test('checkout hosts extra : exact seulement, pas d’expansion', () => {
+  assert(isValidCheckoutUrl('https://pay.exemple.ci/x', ['pay.exemple.ci']),
+    'exact accepté');
+  assert(!isValidCheckoutUrl('https://evil.pay.exemple.ci/x', ['pay.exemple.ci']),
+    'sous-domaine non listé refusé');
+  assert(!isValidCheckoutUrl('https://nimporte.com/x', ['com']),
+    '« com » n’ouvre pas tout');
+});

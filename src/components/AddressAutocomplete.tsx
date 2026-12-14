@@ -32,8 +32,9 @@ export default function AddressAutocomplete({
 
   const handleChange = (v: string) => {
     setNote('');
-    // Lien / coordonnées collés : application immédiate du point exact.
-    if (v.length > 12 && (v.includes('http') || v.startsWith('geo:') || /^-?\d+\.\d+\s*,/.test(v.trim()))) {
+    // Lien / coordonnées collés (même noyés dans un texte WhatsApp :
+    // « 📍 Voici ma position : https://… ») : point exact appliqué.
+    if (v.length > 12 && (v.includes('http') || v.includes('geo:') || /-?\d+\.\d{3,}\s*,\s*-?\d+\.\d{3,}/.test(v))) {
       const loc = parseSharedLocationText(v);
       if (loc) {
         setOpen(false); setSuggestions([]);
@@ -43,12 +44,16 @@ export default function AddressAutocomplete({
       }
       if (isShortMapsLink(v)) {
         setNote('Lien court Google Maps non lisible ici : ouvre-le dans Google Maps, puis partage la localisation ou copie les coordonnées. Tu peux aussi taper le quartier.');
+      } else if (v.length > maxLength) {
+        setNote('Ce texte collé ne contient pas de localisation lisible : tape le quartier ou colle un lien Google Maps complet.');
       }
     }
-    onChange(v);
+    // Le champ accepte un collage long (lien) sans le tronquer avant
+    // analyse ; seule l'adresse retenue est bornée à maxLength.
+    onChange(v.slice(0, maxLength));
     if (timer.current) clearTimeout(timer.current);
     abort.current?.abort();
-    if (v.trim().length < 3 || v === justSelected.current) { setSuggestions([]); setOpen(false); return; }
+    if (v.trim().length < 3 || v.length > maxLength || v === justSelected.current) { setSuggestions([]); setOpen(false); return; }
     setLoading(true);
     timer.current = window.setTimeout(() => {
       const ctrl = new AbortController();
@@ -73,7 +78,7 @@ export default function AddressAutocomplete({
   return (
     <div className="relative">
       <input
-        value={value} maxLength={maxLength}
+        value={value} maxLength={2000}
         onChange={(e) => handleChange(e.target.value)}
         onFocus={() => { if (suggestions.length) setOpen(true); }}
         onBlur={() => window.setTimeout(() => setOpen(false), 200)}

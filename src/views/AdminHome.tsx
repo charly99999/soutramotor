@@ -1028,6 +1028,20 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                 {d.closed_by_admin && <div className="text-xs text-neutral-500 mt-2">Clôturée manuellement par l’admin — motif : {d.admin_close_reason ?? '—'}</div>}
                 {d.client_confirmed && <div className="text-xs text-green-700 font-semibold mt-2">Réception confirmée par le client lui-même.</div>}
 
+                {(d.code_attempts ?? 0) >= 5 && !['livree', 'annulee'].includes(d.status) && (
+                  <button
+                    onClick={() => void run(`admin-unlock-${d.id}`, async () => {
+                      const reason = window.prompt('Motif du déverrouillage admin du code (obligatoire, tracé) :');
+                      if (!reason?.trim()) return;
+                      const err = await store.adminUnlockCode(d.id, reason.trim());
+                      if (err) fail(err);
+                      else { ok('Saisie du code déverrouillée par l’administration.'); setReloadTick((t) => t + 1); await refreshStore(); }
+                    })}
+                    disabled={busy[`admin-unlock-${d.id}`]}
+                    className="mt-3 w-full py-2 rounded-xl bg-red-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                    {busy[`admin-unlock-${d.id}`] ? 'Déverrouillage…' : '🔓 Déverrouiller la saisie du code (admin)'}
+                  </button>
+                )}
                 {isRestitutionCase(d) && (
                   closingId === d.id ? (
                     <div className="mt-3 bg-neutral-50 border border-neutral-200 rounded-xl p-3">

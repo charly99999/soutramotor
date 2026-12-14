@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { LogOut, MapPinOff, RefreshCw, ServerOff, WifiOff } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { isSupabaseConfigured } from './lib/supabase';
@@ -80,6 +80,73 @@ function PasswordRecoveryForm() {
         </button>
       </div>
       {msg && <p className="text-xs font-bold text-amber-900 mt-2">{msg}</p>}
+    </div>
+  );
+}
+
+// Offres de dispatch visibles PARTOUT (audit post-GPS) : avant, le polling
+// n'existait que dans CourierHome — un livreur dans le détail d'une course
+// ne voyait pas l'offre de 30 s et la perdait. Bandeau global quand une
+// offre active existe hors de l'écran livreur ; l'acceptation se fait dans
+// CourierHome (un seul endroit pour décider, pas de double logique).
+function GlobalOfferBanner({ visible, onOpen }: { visible: boolean; onOpen: () => void }) {
+  const { currentProfile, currentCourier, getMyOffers, state } = useStore();
+  const [count, setCount] = useState(0);
+  const [bestPrice, setBestPrice] = useState<number | null>(null);
+  const active = visible && currentProfile?.role === 'courier' && Boolean(currentCourier?.online);
+  const getRef = useRef(getMyOffers);
+  getRef.current = getMyOffers;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    if (!active) { setCount(0); return; }
+    let cancelled = false;
+    const poll = async () => {
+      const offers = await getRef.current().catch(() => null);
+      if (cancelled || !offers) return;
+      setCount(offers.length);
+      const prices = offers
+        .map((o) => stateRef.current.deliveries.find((d) => d.id === o.deliveryId)?.price)
+        .filter((v): v is number => typeof v === 'number');
+      setBestPrice(prices.length ? Math.max(...prices) : null);
+    };
+    void poll();
+    const t = window.setInterval(() => void poll(), 5000);
+    return () => { cancelled = true; window.clearInterval(t); };
+  }, [active]);
+  if (!active || count === 0) return null;
+  return (
+    <button onClick={onOpen} className="w-full bg-green-600 text-white px-4 py-3 text-left animate-pulse">
+      <span className="block text-sm font-black">
+        🏍️ {count} offre{count > 1 ? 's' : ''} de course pour toi{bestPrice ? ` — jusqu’à ${bestPrice.toLocaleString('fr-FR')} F` : ''} !
+      </span>
+      <span className="block text-xs font-semibold">Chaque offre expire en 30 s : touche ici pour la voir et l’accepter.</span>
+    </button>
+  );
+}
+
+// GPS perdu = inéligibilité silencieuse (audit post-GPS) : le serveur
+// n'offre plus rien si last_seen_at a plus de 2 min, mais l'écran disait
+// toujours « EN LIGNE ». Bandeau rouge dès 90 s sans position fraîche.
+function GpsStaleBanner() {
+  const { currentProfile, currentCourier } = useStore();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 15000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (currentProfile?.role !== 'courier' || !currentCourier?.online) return null;
+  const updated = currentCourier.positionUpdatedAt ? Date.parse(currentCourier.positionUpdatedAt) : NaN;
+  const ageMs = Number.isFinite(updated) ? Date.now() - updated : Infinity;
+  if (ageMs < 90_000) return null;
+  return (
+    <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
+      <MapPinOff className="w-4 h-4 shrink-0" />
+      <span className="flex-1 text-xs font-semibold leading-snug">
+        ⚠️ GPS perdu : tu es affiché en ligne mais tu ne reçois plus d’offres tant que ta position
+        n’est pas transmise. Vérifie la localisation du téléphone, sors à l’air libre, puis attends
+        le retour du GPS.
+      </span>
     </div>
   );
 }
@@ -179,6 +246,8 @@ function Shell() {
         </header>
 
         <ApkUpdateBanner />
+        <GlobalOfferBanner visible={selectedDelivery !== null} onOpen={() => setSelectedDelivery(null)} />
+        <GpsStaleBanner />
 
         {/* Bandeau d'échec de rechargement (données déjà affichées, mais
             leur actualisation a échoué) : l'utilisateur le voit au

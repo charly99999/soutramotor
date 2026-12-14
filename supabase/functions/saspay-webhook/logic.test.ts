@@ -91,3 +91,12 @@ Deno.test('remboursement total désactive et purge les gels', () => {
   assert(r.deactivated && r.status === 'inactif', JSON.stringify(r));
   assert(r.frozen_since === null, 'gel purgé');
 });
+
+import { isValidApiBase, normalizeRef } from './logic.ts';
+Deno.test('webhook : référence numérique + API base stricte', () => {
+  assert(normalizeRef(98765) === '98765', 'nombre');
+  assert(normalizeRef(null) === '', 'absente');
+  assert(isValidApiBase('https://api.saspay.me/api/v1'), 'officielle');
+  assert(!isValidApiBase('https://evil.example.com/'), 'hôte arbitraire');
+  assert(!isValidApiBase('http://api.saspay.me/'), 'http refusé');
+});

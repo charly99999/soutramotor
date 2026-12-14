@@ -238,15 +238,21 @@ export async function geocodeAddressDetailed(
   // doit JAMAIS répondre pour une autre ville (« Bouaké + Angré » donnait
   // les coordonnées d'Abidjan, dispatchées aux livreurs de Bouaké).
   if (normalizeText(city) === 'abidjan') {
+    // Dictionnaire = correspondance EXACTE seulement. Avant, une saisie
+    // contenant un quartier (« Angré 8e tranche, rue des Jardins ») ou un
+    // préfixe en cours de frappe était écrasée par le centre du quartier
+    // et le libellé réécrit (« … (centre de Angré — point à préciser) »),
+    // ce qui cassait la saisie et l'autocomplétion. Une adresse détaillée
+    // part maintenant chez Nominatim ; le libellé de l'utilisateur n'est
+    // JAMAIS réécrit (l'écran signale le point approximatif à côté).
     const area = findArea(query);
-    if (area) {
-      const base = query.trim();
-      const already = normalizeText(base).includes('centre de');
+    if (area && [area.name, ...(area.aliases ?? [])]
+      .some((k) => normalizeText(k) === normalizeText(query))) {
       return {
         point: { lat: area.lat, lng: area.lng },
         kind: 'area_center',
         areaName: area.name,
-        label: already ? base : `${base} (centre de ${area.name} — point à préciser)`,
+        label: query.trim(),
       };
     }
   }

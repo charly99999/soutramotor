@@ -86,3 +86,18 @@ Deno.test('plaque honnête : format seulement, jamais « vérifiée »', () => {
   assert(text.includes('non photographiée'), text);
   assert(!/plaque (?:plausible|vérifiée) : validé/.test(text), text);
 });
+
+import { parseAiObservation } from './logic.ts';
+Deno.test('parsing strict : Boolean("false") ne valide plus rien', () => {
+  const base = { ...parfait, reasons: [] };
+  assert(parseAiObservation(base)?.photoFacePresent === true, 'booléen vrai');
+  assert(parseAiObservation({ ...base, photoFacePresent: 'false' })
+    ?.photoFacePresent === false, 'chaîne false parsée false');
+  assert(parseAiObservation({ ...base, photoFacePresent: 'oui' }) === null,
+    'type invalide = réponse illisible');
+  assert(parseAiObservation({ ...base, faceMatchScore: 'abc' }) === null,
+    'score non numérique rejeté');
+  assert(parseAiObservation({ ...base, documentType: 'passeport' }) === null,
+    'enum inconnu rejeté');
+  assert(parseAiObservation(null) === null, 'null rejeté');
+});

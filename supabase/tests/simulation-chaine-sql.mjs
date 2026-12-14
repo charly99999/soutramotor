@@ -1,4 +1,4 @@
-// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 15) sur
+// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 16) sur
 // PostgreSQL embarqué (PGlite), avec scénarios comportementaux de
 // l'audit final : preuve SasPay exacte, sessions terminales, crédit
 // différé, refus admin non contournable, nom modifié, dispatch par
@@ -39,6 +39,7 @@ const CHAIN = [
   'migration_corrections_finales_2026-12-14.sql',
   'migration_audit_final_2026-12-14.sql',
   'migration_rang15_2026-12-14.sql',
+  'migration_rang16_2026-12-14.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -70,9 +71,9 @@ await db.exec(`
     to anon, authenticated;
 `);
 for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
-// réapplication rang 15 (idempotence)
-await db.exec(readFileSync(ROOT + CHAIN[14], 'utf8'));
-console.log('OK chaîne 1-15 + réapplication 15');
+// réapplication rang 16 (idempotence à sa place)
+await db.exec(readFileSync(ROOT + CHAIN[15], 'utf8'));
+console.log('OK chaîne 1-16 + réapplication 16');
 // Le drapeau trusted posé en session par les migrations ne doit pas
 // fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
 // depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
@@ -278,16 +279,23 @@ const del = await one(`insert into public.deliveries
   returning id, city, confirmation_code`);
 check('ville demande canonique', del.city === 'Daloa', del.city);
 check('code serveur 6 chiffres', /^[0-9]{6}$/.test(del.confirmation_code), del.confirmation_code);
+// Rang 16 : une vague VIDE n'est plus brûlée par les polls (avant, 3
+// dispatchs en 15 s ouvraient la demande). Vague 1 réessayée, ouverture
+// seulement après 120 s en attente sans offre possible.
 for (let i = 1; i <= 3; i++) {
   await db.exec(`select public.dispatch_pending_deliveries()`);
-  // contourner le throttle 2s entre appels simulés
   await db.exec(`update public.soutra_function_throttle
     set last_run_at = now() - interval '10 seconds'`);
-  r = await one(`select dispatch_wave, dispatch_open from public.deliveries where id='${del.id}'`);
-  if (i < 3) check(`vague ${i} sans livreur : pas encore ouvert`,
-    r.dispatch_open === false && r.dispatch_wave === i, JSON.stringify(r));
-  else check('après 3 vagues : ouvert', r.dispatch_open === true, JSON.stringify(r));
 }
+r = await one(`select dispatch_wave, dispatch_open from public.deliveries where id='${del.id}'`);
+check('vagues vides non brûlées : vague 1, pas ouvert',
+  r.dispatch_open === false && r.dispatch_wave === 1, JSON.stringify(r));
+await db.exec(`update public.deliveries
+  set pending_since = now() - interval '121 seconds' where id='${del.id}'`);
+await db.exec(`select public.dispatch_pending_deliveries()`);
+r = await one(`select dispatch_wave, dispatch_open from public.deliveries where id='${del.id}'`);
+check('ouverture après 120 s sans offre possible',
+  r.dispatch_open === true, JSON.stringify(r));
 
 // ── Annulation client : offres accepted remplacées ──
 await db.exec(`insert into public.delivery_offers
@@ -388,12 +396,12 @@ try {
     (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
      dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
      recipient_phone)
-    values ('${P_CLIENT}','bouaké','A',5.35,-4.01,'B',5.38,-3.98,'colis',
-            2000,'Dest','0707070707')
+    values ('${P_CLIENT}','bouaké','A',7.69,-5.03,'B',7.72,-5.00,'colis',
+            1200,'Dest','0707070707')
     returning id, city, price, status`);
 } catch (e) { probeErr = e.message; }
 check('C2 insert delivery direct authenticated OK',
-  !!probeDel && probeDel.city === 'Bouaké' && probeDel.price === 2000,
+  !!probeDel && probeDel.city === 'Bouaké' && probeDel.price === 1200,
   probeErr || JSON.stringify(probeDel));
 // C2 bis : insert couriers direct (couriers_insert_guard → canonical).
 await asRole(P_NEW);
@@ -423,7 +431,7 @@ const delAbj = await one(`insert into public.deliveries
    dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
    recipient_phone)
   values ('${P_CLIENT}','abidjan','A',5.35,-4.01,'B',5.38,-3.98,'colis',
-          2000,'Dest','0707070707')
+          1200,'Dest','0707070707')
   returning id, city`);
 await asOwner();
 await db.exec(`update public.soutra_function_throttle
@@ -460,7 +468,7 @@ await db.exec(`
   update public.profiles set is_admin = true, role = 'admin'
    where id = '${P_COURIER}';
   update public.deliveries
-     set price = 1, confirmation_code = '123456', status = 'recuperee'
+     set price = 1, confirmation_code = '123456'
    where id = '${delAbj.id}';
   update public.couriers set rating_avg = 5, rating_count = 999
    where id = '${P_COURIER}';
@@ -474,9 +482,9 @@ check('C1 heartbeat + update is_admin même tx REFUSÉ',
   r.is_admin === false && r.role === 'courier', JSON.stringify(r));
 r = await one(`select price, confirmation_code, status::text status
   from public.deliveries where id='${delAbj.id}'`);
-check('C1 heartbeat + update prix/code même tx REFUSÉS (transition légale ok)',
-  r.price === 2000 && r.confirmation_code === codeBefore &&
-  r.status === 'recuperee', JSON.stringify(r));
+check('C1 heartbeat + update prix/code même tx REFUSÉS',
+  r.price === 1200 && r.confirmation_code === codeBefore &&
+  r.status === 'acceptee', JSON.stringify(r));
 r = await one(`select rating_avg, rating_count from public.couriers
   where id='${P_COURIER}'`);
 check('C1 heartbeat + update rating même tx REFUSÉ',
@@ -590,7 +598,155 @@ catch (e) { orderErr = e.message; }
 check('réapplication rang 14 après rang 15 refusée',
   /déjà dépassée/.test(orderErr), orderErr.slice(0, 160));
 r = await one(`select max(rank) m from public.schema_migrations`);
-check('registre au rang 15', r.m === 15, JSON.stringify(r));
+check('registre au rang 16', r.m === 16, JSON.stringify(r));
+
+// ─── Sondes rang 16 (audit post-GPS) ───────────────────────────────────────
+// Avancement avec preuve : delAbj est acceptee par P_COURIER, sans GPS.
+await asRole(P_COURIER);
+r = await one(`select public.advance_delivery('${delAbj.id}') v`);
+check('advance sans preuve refusé', r.v === 'pickup_proof_required', r.v);
+await asRole(P_CLIENT);
+r = await one(`select public.client_confirm_delivery('${delAbj.id}') v`);
+check('client_confirm dès acceptee refusé', r.v === false);
+r = await one(`select public.client_confirm_pickup('${delAbj.id}') v`);
+check('client_confirm_pickup ok', r.v === 'ok', r.v);
+await asRole(P_COURIER);
+r = await one(`select public.advance_delivery('${delAbj.id}') v`);
+check('advance avec confirmation client ok', r.v === 'ok', r.v);
+await asRole(P_CLIENT);
+r = await one(`select public.client_confirm_delivery('${delAbj.id}') v`);
+check('client_confirm dès recuperee refusé', r.v === false);
+await asRole(P_COURIER);
+r = await one(`select public.advance_delivery('${delAbj.id}') v`);
+check('advance recuperee→en_route ok', r.v === 'ok', r.v);
+await asRole(P_CLIENT);
+r = await one(`select public.client_confirm_delivery('${delAbj.id}') v`);
+check('client_confirm en_route ok', r.v === true);
+await asOwner();
+
+// Création encadrée : prix plafond + ville/points incohérents refusés.
+let capErr = '';
+try {
+  await db.exec(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${P_CLIENT}','abidjan','A',5.35,-4.01,'B',5.38,-3.98,'colis',
+            500000,'Dest','0707070707')`);
+} catch (e) { capErr = e.message; }
+check('prix au-dessus du plafond plausible refusé', /maximum/.test(capErr), capErr);
+let cityErr = '';
+try {
+  await db.exec(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${P_CLIENT}','bouaké','A',5.35,-4.01,'B',5.38,-3.98,'colis',
+            1200,'Dest','0707070707')`);
+} catch (e) { cityErr = e.message; }
+check('points hors ville choisie refusés', /hors de la ville/.test(cityErr), cityErr);
+
+// Requeue : annulation livreur → ré-offre, annulant exclu définitivement.
+await asRole(P_COURIER);
+await db.exec(`select public.courier_set_online(true)`);
+await db.exec(`select public.courier_heartbeat()`);
+await asRole(P_CLIENT);
+const delRequeue = await one(`insert into public.deliveries
+  (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+   dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+   recipient_phone)
+  values ('${P_CLIENT}','abidjan','A',5.35,-4.01,'B',5.38,-3.98,'colis',
+          1200,'Dest','0707070707') returning id`);
+await asOwner();
+await db.exec(`select public.soutra_dispatch_pending_deliveries()`);
+await asRole(P_COURIER);
+r = await one(`select public.accept_delivery('${delRequeue.id}') v`);
+check('requeue: acceptation initiale ok', r.v === 'ok', r.v);
+r = await one(`select public.courier_cancel_delivery('${delRequeue.id}') v`);
+check('requeue: annulation livreur ok', r.v === 'ok', r.v);
+r = await one(`select public.accept_delivery('${delRequeue.id}') v`);
+check('requeue: même livreur exclu (previously_cancelled)',
+  r.v === 'previously_cancelled', r.v);
+await asOwner();
+r = await one(`select status, dispatch_open from public.deliveries
+  where id='${delRequeue.id}'`);
+check('requeue: demande repartie en attente', r.status === 'en_attente',
+  JSON.stringify(r));
+
+// Code : déverrouillage admin au-delà de la limite client.
+await db.exec(`update public.deliveries set code_attempts = 5, code_unlocks = 3
+  where id='${delRequeue.id}'`);
+await asRole(ADMIN);
+r = await one(`select public.admin_unlock_confirmation_code(
+  '${delRequeue.id}', 'client joint par téléphone') v`);
+check('admin unlock code ok', r.v === 'ok', r.v);
+await asOwner();
+r = await one(`select code_attempts from public.deliveries
+  where id='${delRequeue.id}'`);
+check('admin unlock: essais remis à zéro', r.code_attempts === 0);
+
+// Promo illimitée bornée par expiration.
+await db.exec(`insert into public.promo_codes
+  (code, days, max_uses, expires_at, active)
+  values ('ILLIMITE16', 30, null, now() + interval '30 days', true)`);
+r = await one(`select max_uses from public.promo_codes
+  where code='ILLIMITE16'`);
+check('promo illimitée (max_uses null) acceptée', r.max_uses === null);
+let promoErr16 = '';
+try {
+  await db.exec(`insert into public.promo_codes
+    (code, days, max_uses, expires_at, active)
+    values ('SANSFIN16', 30, null, null, true)`);
+} catch (e) { promoErr16 = e.message; }
+check('promo sans expiration refusée', /expiration/.test(promoErr16), promoErr16);
+
+// Annuaire fermé : un client ne liste plus les livreurs vérifiés.
+await asRole(P_CLIENT);
+r = await one(`select count(*)::int n from public.couriers
+  where id='${C1}'`);
+check('annuaire: livreur non vis-à-vis invisible', r.n === 0, JSON.stringify(r));
+await asOwner();
+
+// Register CGNAT : 40 inscriptions même IP, numéros distincts, autorisées.
+r = await one(`select (
+  select bool_and((public.register_rate_limit_hit(
+    '41.202.1.1', '0700000' || lpad(g::text, 3, '0'))->>'allowed')::boolean)
+  from generate_series(1, 40) g) v`);
+check('register CGNAT: IP partagée non bloquante à 40/h', r.v === true);
+
+// Remboursement atomique idempotent : un seul retrait de jours.
+const REFUND_COURIER = '88888888-8888-8888-8888-888888888888';
+await db.exec(`
+  insert into auth.users values ('${REFUND_COURIER}','r@x.ci')
+  on conflict do nothing;
+  insert into public.profiles (id, phone, name, role, is_admin)
+  values ('${REFUND_COURIER}','+2250700000016','Livreur Remboursé','courier',false)
+  on conflict do nothing;
+  insert into public.couriers (id, plate, city, zone, verified)
+  values ('${REFUND_COURIER}','8888 YY 08','Abidjan','',true)
+  on conflict do nothing;
+  update public.couriers set verified = true where id='${REFUND_COURIER}';
+  insert into public.subscriptions (courier_id, amount, status, ends_at)
+  values ('${REFUND_COURIER}',2000,'actif',now()+interval '30 days');`);
+r = await one(`select public.saspay_apply_refund(
+  'REF-R16', null, '${REFUND_COURIER}', 30) v`);
+check('remboursement appliqué une fois', r.v.applied === true, JSON.stringify(r.v));
+r = await one(`select public.saspay_apply_refund(
+  'REF-R16', null, '${REFUND_COURIER}', 30) v`);
+check('remboursement rejoué = doublon, pas de second retrait',
+  r.v.duplicate === true, JSON.stringify(r.v));
+
+// Journal webhook : outcome final remplace l'initial.
+await db.exec(`select public.saspay_journal_event(
+  'transaction.success', 'tx16', 'REF-J16', null, null, 2000, 'XOF',
+  null, 'unmatched', '{}'::jsonb)`);
+await db.exec(`select public.saspay_journal_event(
+  'transaction.success', 'tx16', 'REF-J16', null, null, 2000, 'XOF',
+  null, 'processed', '{}'::jsonb)`);
+r = await one(`select outcome from public.saspay_events
+  where transaction_reference='REF-J16'`);
+check('journal: outcome final processed', r.outcome === 'processed', r.outcome);
+
 
 console.log(`\n${pass} ok, ${fail} échecs`);
 await db.close();
