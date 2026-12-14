@@ -188,7 +188,7 @@ export function CourierRegister() {
 
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl transition">
-        {saving ? 'Enregistrement…' : 'Créer mon compte livreur'}
+        {saving ? 'Enregistrement et vérification automatique en cours…' : 'Créer mon compte livreur'}
       </button>
     </div>
   );
@@ -260,7 +260,7 @@ function CompleteCourierDocs() {
       </div>
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
-        {saving ? 'Enregistrement…' : 'Valider mon dossier'}
+        {saving ? 'Enregistrement et vérification automatique en cours…' : 'Valider mon dossier'}
       </button>
     </div>
   );
@@ -491,6 +491,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState('');
+  const aiAutoTriedRef = useRef<string | null>(null);
   // Offres de dispatch (vagues de 30 s) : polling 5 s quand en ligne.
   const [offers, setOffers] = useState<DeliveryOffer[]>([]);
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
@@ -705,6 +706,52 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
     (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
   );
+  // Validation IA 100 % automatique (Marc, 14 déc.) : le livreur n'a
+  // RIEN à lancer, aucun bouton. Si le dossier est complet, en attente
+  // et jamais vérifié, la vérification part dès l'ouverture de l'espace
+  // livreur. Échec technique = relances automatiques bornées
+  // (3 essais espacés, une seule série par session ; limite serveur
+  // 5/24 h en filet), puis message honnête « administration ».
+  const needsAutoAi = Boolean(
+    docsComplete && !currentCourier.verified && !currentCourier.suspended &&
+    !currentCourier.verificationRefusedAt &&
+    currentCourier.verificationStatus === 'en_attente' &&
+    !currentCourier.verificationCheckedAt,
+  );
+  useEffect(() => {
+    if (!needsAutoAi) return;
+    if (aiAutoTriedRef.current === currentCourier.id) return;
+    aiAutoTriedRef.current = currentCourier.id;
+    let cancelled = false;
+    const timers: number[] = [];
+    const attempt = (n: number) => {
+      if (cancelled) return;
+      setAiBusy(true);
+      setAiMsg('🤖 Vérification automatique en cours…');
+      store.requestAiVerification()
+        .then((msg) => {
+          if (cancelled) return;
+          if (/indisponible/i.test(msg) && n < 3) {
+            timers.push(window.setTimeout(() => attempt(n + 1), n === 1 ? 5_000 : 15_000));
+            return;
+          }
+          setAiMsg(msg);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (n < 3) {
+            timers.push(window.setTimeout(() => attempt(n + 1), n === 1 ? 5_000 : 15_000));
+            return;
+          }
+          setAiMsg('Vérification automatique indisponible pour le moment : ton dossier est transmis à l’administration SOUTRAMOTOR.');
+        })
+        .finally(() => { if (!cancelled) setAiBusy(false); });
+    };
+    attempt(1);
+    return () => { cancelled = true; timers.forEach((x) => window.clearTimeout(x)); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsAutoAi, currentCourier.id]);
+
   const gpsDenied = gpsStatus === 'denied';
   const gpsReal =
     gpsStatus === 'ok' &&
@@ -798,7 +845,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
             {currentCourier.verificationStatus === 'a_renvoyer' ? (
               <>🤖 Tes documents ne sont pas lisibles : renvoie une <b>photo nette de ton visage</b> et
-              de ta <b>pièce d’identité</b> dans ton profil, puis relance la vérification automatique.</>
+              de ta <b>pièce d’identité</b> dans ton profil, la vérification repartira automatiquement dès l’envoi.</>
             ) : currentCourier.verificationStatus === 'a_verifier_admin' ? (
               <>Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR.
               Tu pourras payer ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
@@ -808,16 +855,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
             )}
             {aiMsg && <p className="mt-1.5 font-semibold">{aiMsg}</p>}
-            <button
-              disabled={aiBusy}
-              onClick={async () => {
-                setAiBusy(true); setAiMsg('🤖 Vérification automatique en cours…');
-                try { setAiMsg(await store.requestAiVerification()); }
-                finally { setAiBusy(false); }
-              }}
-              className="mt-2 w-full py-2 rounded-xl bg-brand disabled:bg-neutral-300 text-white text-xs font-black">
-              {aiBusy ? 'Vérification en cours…' : '🤖 Lancer la vérification automatique'}
-            </button>
+            {aiBusy && !aiMsg && <p className="mt-1.5 font-semibold">🤖 Vérification automatique en cours…</p>}
           </div>
         )
       )}

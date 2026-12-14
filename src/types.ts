@@ -113,6 +113,8 @@ export interface Courier {
   verificationStatus: string;
   verificationMethod: 'ia' | 'admin' | null;
   verificationScore: number | null;
+  /** Dernière vérification (IA ou admin) ; null = jamais vérifié. */
+  verificationCheckedAt: string | null;
   /** Refus explicite de l'admin (null = en attente ou jamais refusé). */
   verificationRefusedAt: string | null;
   /** Suspension portée par le livreur (pas seulement l'abonnement). */

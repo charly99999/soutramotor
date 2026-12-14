@@ -75,3 +75,35 @@ Aucune Edge Function nouvelle, aucun secret, aucun coût.
   vibration + écran restent.
 - Pas de supplément de pointe, pas de livreur favori, pas de fonds de
   garantie : non promis, non affichés.
+
+## Ajout 14 déc. 13h28 — correctif inscription + pièce RECTO/VERSO
+
+Cause du blocage inscription livreur (prouvée en simulation PGlite, chaîne
+complète des migrations) : l'app faisait un UPSERT
+`INSERT ... ON CONFLICT DO UPDATE SET photo_url = EXCLUDED.photo_url`.
+PostgreSQL exige le SELECT sur les colonnes lues via EXCLUDED ; or
+photo_url/id_card_url sont illisibles en direct (corrections §2) →
+« permission denied for table couriers », masqué en « problème de
+connexion ». Toute inscription échouait depuis la version 12h14, quelle
+que soit la taille des photos.
+
+Correctif + recto/verso (demande Marc 13h28) :
+- `supabase/migration_piece_recto_verso.sql` : colonne id_card_back_url
+  illisible en direct, dossier complet = photo + recto + verso + plaque,
+  get_courier_documents retourne les 3 images, changement d'une face =
+  revalidation, RPC `submit_courier_dossier` (security definer, code
+  parrain généré serveur). **À appliquer après la migration dispatch,
+  avant de republier l'app.**
+- App : 3 images obligatoires (photo, recto, verso) à l'inscription, au
+  dossier à compléter et dans « devenir livreur » ; compression des
+  photos avant envoi (1600 px, JPEG 0,85) ; repli UPDATE simple si la RPC
+  n'est pas encore appliquée ; admin voit recto + verso, validation
+  bloquée sans verso.
+- Edge Function verify-courier-documents : reçoit les 3 images, verso
+  illisible = renvoi guidé, verso incohérent = file admin, jamais de
+  refus automatique. **Redéployer index.ts + logic.ts.**
+- Livreurs existants sans verso : dossier à compléter honnêtement
+  (passage en ligne / acceptation bloqués jusqu'à l'ajout du verso).
+- Tests : simulation base complète (RPC OK, dossier complet, verso
+  illisible en direct), tsc OK, build OK, 12/12 tests logique IA,
+  19/19 dispatch. ZIP dispatch reconstruit (76 fichiers, racine).

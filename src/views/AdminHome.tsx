@@ -179,7 +179,8 @@ export default function AdminHome() {
     if (!supabase) return;
     const head = async (table: string, build?: (q: Row) => Row): Promise<number | null> => {
       try {
-        let q: Row = supabase!.from(table).select('id', { count: 'exact', head: true });
+        const idCol = table === 'saspay_sessions' ? 'session_id' : 'id';
+        let q: Row = supabase!.from(table).select(idCol, { count: 'exact', head: true });
         if (build) q = build(q);
         const { count, error } = await q;
         return error ? null : count;
@@ -694,7 +695,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
 const DELIVERY_COLS =
   'id, client_id, courier_id, city, pickup_label, dropoff_label, parcel_description, price, recipient_name, status, created_at, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at';
-const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_since, restitution_requested_at, restitution_reason`;
+const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_flagged_at, restitution_requested_at`;
 
 function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx & { mode: 'all' | 'stuck' }) {
   const store = useStore();

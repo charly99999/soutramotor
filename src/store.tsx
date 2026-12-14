@@ -85,6 +85,7 @@ interface CourierRow {
   verification_status?: string | null;
   verification_method?: string | null;
   verification_score?: number | null;
+  verification_checked_at?: string | null;
   rating_avg: number | string; rating_count: number; created_at: string;
   referral_code: string | null; cancellations_count: number;
 }
@@ -156,7 +157,7 @@ interface ContactCacheEntry { contact: DeliveryContact; at: number }
 // Colonnes explicites — jamais de select('*') sur les tables sensibles.
 const PROFILE_COLS = 'id, name, role, is_admin, created_at';
 const COURIER_COLS =
-  'id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, rating_avg, rating_count, created_at, referral_code, cancellations_count';
+  'id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, verification_checked_at, rating_avg, rating_count, created_at, referral_code, cancellations_count';
 const COURIER_COLS_LEGACY =
   'id, plate, city, zone, verified, online, rating_avg, rating_count, created_at, referral_code, cancellations_count';
 const SUBSCRIPTION_COLS =
@@ -210,6 +211,7 @@ function mapCourier(
     verificationStatus: r.verification_status ?? (r.verified ? 'valide_admin' : 'en_attente'),
     verificationMethod: (r.verification_method === 'ia' || r.verification_method === 'admin') ? r.verification_method : null,
     verificationScore: r.verification_score ?? null,
+    verificationCheckedAt: r.verification_checked_at ?? null,
     suspended: r.suspended ?? false,
     verificationRefusedAt: r.verification_refused_at ?? null,
     online: r.online,
@@ -561,13 +563,29 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // ── Requêtes avec repli colonnes (migration pas encore appliquée) ─────────
   // Si pending_since / suspended / last_seen_at n'existent pas encore, on
   // réessaie sans ces colonnes au lieu de casser tout le chargement.
+  // Repli aussi sur « permission denied » / cache schéma PostgREST :
+  // PostgreSQL ne nomme PAS la colonne refusée (« permission denied for
+  // table couriers »), donc un repli conditionné au nom de colonne ne se
+  // déclenche jamais et le bandeau d'erreur reste permanent (bug Mario
+  // 14 déc. 13h49). Les colonnes legacy sont toutes non sensibles.
+  const needsColumnFallback = (error: unknown): boolean => {
+    const e = error as { message?: string; code?: string } | null;
+    const msg = String(e?.message ?? '').toLowerCase();
+    return Boolean(error) && (
+      msg.includes('permission denied') ||
+      msg.includes('schema cache') ||
+      msg.includes('does not exist') ||
+      e?.code === '42501' || e?.code === '42703' || e?.code === 'PGRST204'
+    );
+  };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const queryDeliveries = async (build: (cols: string) => PromiseLike<any>): Promise<{ rows: DeliveryRow[]; error: unknown }> => {
     let res = await build(DELIVERY_COLS);
     const msg = String(res.error?.message ?? '');
     if (
       res.error &&
-      (msg.includes('pending_since') || msg.includes('speed') ||
+      (needsColumnFallback(res.error) ||
+        msg.includes('pending_since') || msg.includes('speed') ||
         msg.includes('dispatch_wave') || msg.includes('dispatch_open') ||
         msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at'))
     ) {
@@ -579,7 +597,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const queryCouriers = async (build: (cols: string) => PromiseLike<any>): Promise<{ rows: CourierRow[]; error: unknown }> => {
     let res = await build(COURIER_COLS);
     const msg = String(res.error?.message ?? '');
-    if (res.error && (msg.includes('suspended') || msg.includes('last_seen_at') || msg.includes('verification_refused_at') || msg.includes('verification_status'))) {
+    if (res.error && (needsColumnFallback(res.error) || msg.includes('suspended') || msg.includes('last_seen_at') || msg.includes('verification_refused_at') || msg.includes('verification_status') || msg.includes('verification_checked_at'))) {
       res = await build(COURIER_COLS_LEGACY);
     }
     return { rows: (res.data as CourierRow[] | null) ?? [], error: res.error ?? null };
@@ -725,7 +743,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       let subscriptions: Subscription[] = [];
       let deliveries: Delivery[] = [];
       let ratings: Rating[] = [];
-      let mainLoadFailed = false;
+      const loadFailures: string[] = [];
+      const noteFailure = (label: string, error: unknown) => {
+        if (!error) return;
+        const e = error as { message?: string; code?: string };
+        loadFailures.push(`${label}${e.code ? ` (${e.code})` : ''}`);
+        // Diagnostic honnête en console, jamais de donnée sensible.
+        console.warn('[SOUTRAMOTOR] chargement:', label, e.code ?? '', e.message ?? '');
+      };
       let addresses: SavedAddress[] = [];
       let supportReports: SupportReport[] = [];
       let businessRequests: BusinessRequest[] = [];
@@ -769,7 +794,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           sb.from('subscriptions').select(SUBSCRIPTION_COLS).order('created_at', { ascending: false }).limit(1000),
           queryDeliveries((cols) => sb.from('deliveries').select(cols).order('created_at', { ascending: false }).limit(300)),
         ]);
-        if (pRes.error || cQ.error || sRes.error || dQ.error) mainLoadFailed = true;
+        noteFailure('profils', pRes.error); noteFailure('livreurs', cQ.error); noteFailure('abonnements', sRes.error); noteFailure('livraisons', dQ.error);
         if (pRes.data) {
           addProfiles(pRes.data as ProfileRow[]);
           profiles = [...profilesById.values()];
@@ -800,7 +825,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           queryCouriers((cols) => sb.from('couriers').select(cols).eq('id', userId).maybeSingle().then((r) => ({ data: r.data ? [r.data] : [], error: r.error }))),
           sb.from('subscriptions').select(SUBSCRIPTION_COLS).eq('courier_id', userId).order('created_at', { ascending: false }),
         ]);
-        if (myCourierQ.error || mySubRes.error) mainLoadFailed = true;
+        noteFailure('profil livreur', myCourierQ.error); noteFailure('abonnement', mySubRes.error);
         const current = pickCurrentSubscription((mySubRes.data as SubscriptionRow[] | null) ?? []);
         subscriptions = current ? [current] : [];
 
@@ -823,7 +848,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                 : q),
             queryCouriers((cols) => sb.from('couriers').select(cols).eq('city', courierRow.city).limit(200)),
           ]);
-          if (mineQ.error || activeQ.error || pendingQ.error) mainLoadFailed = true;
+          noteFailure('mes courses', mineQ.error); noteFailure('courses actives', activeQ.error); noteFailure('demandes', pendingQ.error);
           historyOffsetRef.current = mineQ.rows.length;
           setHasMoreDeliveries(mineQ.rows.length >= 100);
           deliveryRows = dedupRows([...activeQ.rows, ...mineQ.rows, ...pendingQ.rows])
@@ -850,7 +875,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           queryDeliveries((cols) => sb.from('deliveries').select(cols).eq('client_id', userId)
             .in('status', ['en_attente', ...ACTIVE_STATUSES]).order('created_at', { ascending: false }).limit(20)),
         ]);
-        if (historyQ.error || activeQ.error) mainLoadFailed = true;
+        noteFailure('historique', historyQ.error); noteFailure('courses actives', activeQ.error);
         historyOffsetRef.current = historyQ.rows.length;
         setHasMoreDeliveries(historyQ.rows.length >= 100);
         const deliveryRows = dedupRows([...activeQ.rows, ...historyQ.rows])
@@ -896,7 +921,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             id: r.courier_id, name: contact.courierName ?? 'Livreur',
             phone: contact.courierPhone ?? '', plate: contact.courierPlate ?? '',
             city: r.city, zone: '', photoUrl: null, idCardUrl: null, idCardBackUrl: null,
-            hasPhoto: null, hasIdCard: null, hasIdCardBack: null, verified: false, verificationStatus: 'en_attente', verificationMethod: null, verificationScore: null, suspended: false, verificationRefusedAt: null,
+            hasPhoto: null, hasIdCard: null, hasIdCardBack: null, verified: false, verificationStatus: 'en_attente', verificationMethod: null, verificationScore: null, verificationCheckedAt: null, suspended: false, verificationRefusedAt: null,
             online: false, lastSeenAt: null,
             position: pos ? { lat: pos.lat, lng: pos.lng } : null,
             positionUpdatedAt: pos?.updatedAt ?? null,
@@ -921,8 +946,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         addresses, supportReports, businessRequests, referrals, promoCodes,
         session: { profileId: me.id, role },
       });
-      if (mainLoadFailed) {
-        setLoadError('Certaines données n’ont pas pu être chargées (connexion ?). Touchez « Réessayer » pour recharger.');
+      if (loadFailures.length) {
+        setLoadError(`Certaines données n’ont pas pu être chargées : ${[...new Set(loadFailures)].join(', ')}. Touchez « Réessayer » pour recharger.`);
       }
       subscribeRealtime();
     })();
