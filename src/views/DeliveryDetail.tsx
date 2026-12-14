@@ -130,6 +130,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [restitutionReason, setRestitutionReason] = useState('');
   const [restitutionBusy, setRestitutionBusy] = useState(false);
   const [restitutionMsg, setRestitutionMsg] = useState('');
+  const [confirmRestitutionBusy, setConfirmRestitutionBusy] = useState(false);
+  const [confirmRestitutionMsg, setConfirmRestitutionMsg] = useState('');
   const actionLock = useRef(false);
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
@@ -253,12 +255,20 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const isMyRun = currentProfile.role === 'courier' && delivery.courierId === currentProfile.id;
   const city = CITIES.find((c) => c.name === delivery.city) ?? CITIES[0];
   const statusStr = delivery.status as string;
-  const isRestitution = ['restitution', 'en_restitution', 'a_restituer'].includes(statusStr);
+  // Restitution : statut a_restituer, ou ancien parcours (motif posé
+  // avant la migration, statut encore recuperee/en_route) que les RPC
+  // courier_confirm_restitution / admin_close_restitution acceptent.
+  const isRestitution =
+    ['restitution', 'en_restitution', 'a_restituer'].includes(statusStr) ||
+    (Boolean(delivery.restitutionRequestedAt) &&
+      ['recuperee', 'en_route'].includes(delivery.status) &&
+      !delivery.restitutionClosedAt);
   // Marqueur livreur : position GPS RÉELLE uniquement, avec son âge.
   // Jamais de marqueur par défaut au point de retrait.
   const courierPos = courier?.position ?? null;
   const showCourierMarker =
-    Boolean(courierPos) && ['acceptee', 'recuperee', 'en_route'].includes(delivery.status);
+    Boolean(courierPos) &&
+    (['acceptee', 'recuperee', 'en_route'].includes(delivery.status) || isRestitution);
   const showCourier = ['acceptee', 'recuperee', 'en_route', 'livree'].includes(delivery.status) || isRestitution;
   const clientName = contact?.clientName || delivery.clientName;
   const clientPhone = contact?.clientPhone || delivery.clientPhone;
@@ -526,6 +536,32 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     }
   };
 
+  // Le livreur confirme avoir rapporté le colis (RPC
+  // courier_confirm_restitution via le store). Ne clôture pas la
+  // course : l'administration vérifie puis clôture.
+  const confirmRestitution = async () => {
+    if (confirmRestitutionBusy) return;
+    if (!window.confirm('Tu confirmes avoir rapporté le colis ? L’administration vérifiera puis clôturera la restitution.')) return;
+    setConfirmRestitutionBusy(true);
+    setConfirmRestitutionMsg('');
+    try {
+      const err = await withTimeout(
+        Promise.resolve(store.confirmRestitution(delivery.id)),
+        15_000,
+      );
+      if (err) {
+        setConfirmRestitutionMsg(err);
+      } else {
+        setConfirmRestitutionMsg('✅ Confirmation enregistrée : l’administration est alertée et clôturera la restitution après vérification.');
+        await refreshAll();
+      }
+    } catch {
+      setConfirmRestitutionMsg('La confirmation n’a pas abouti (connexion). Réessaie dans un instant.');
+    } finally {
+      setConfirmRestitutionBusy(false);
+    }
+  };
+
   // Avancement gardé : un seul toucher, statut attendu, erreur visible.
   const advance = async (expected: string) => {
     if (advanceBusy || actionLock.current) return;
@@ -679,7 +715,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           label="Livraison"
         />
       )}
-      {['acceptee', 'recuperee', 'en_route'].includes(delivery.status) && !courierPos && (
+      {(['acceptee', 'recuperee', 'en_route'].includes(delivery.status) || isRestitution) && !courierPos && (
         <p className="text-[11px] text-neutral-500 mt-2">
           Position GPS du livreur pas encore reçue : aucun marqueur n’est affiché sur la carte
           tant qu’il n’a pas transmis sa vraie position.
@@ -715,10 +751,35 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           {delivery.restitutionReason && (
             <p className="text-xs text-red-800 mt-1.5"><b>Motif signalé :</b> {delivery.restitutionReason}</p>
           )}
-          <p className="text-xs text-red-700 mt-1.5">
-            Fin de parcours : une fois le colis rendu, l’administration clôture cette course
-            (restitution) ou confirme la livraison. Rien d’autre à faire dans l’application.
-          </p>
+          {delivery.restitutionConfirmedAt ? (
+            <p className="text-xs font-semibold text-red-800 mt-1.5">
+              ✅ Le livreur a confirmé avoir rapporté le colis le {formatDateTime(delivery.restitutionConfirmedAt)}.
+              L’administration vérifie et clôture la restitution : la course reste ouverte jusque-là.
+            </p>
+          ) : isMyRun ? (
+            <>
+              <p className="text-xs text-red-700 mt-1.5">
+                Rapporte le colis selon les instructions du client ou de l’administration,
+                puis confirme ci-dessous. La confirmation ne clôture pas la course :
+                l’administration vérifie et clôture la restitution.
+              </p>
+              <button
+                onClick={() => void confirmRestitution()}
+                disabled={confirmRestitutionBusy}
+                className="w-full mt-3 bg-red-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
+              >
+                {confirmRestitutionBusy ? 'Confirmation…' : '📦 J’ai rapporté le colis'}
+              </button>
+            </>
+          ) : (
+            <p className="text-xs text-red-700 mt-1.5">
+              Fin de parcours : une fois le colis rapporté, le livreur le confirme dans
+              l’application, puis l’administration vérifie et clôture la restitution.
+            </p>
+          )}
+          {confirmRestitutionMsg && (
+            <p className="text-xs font-semibold text-red-800 mt-2 leading-relaxed">{confirmRestitutionMsg}</p>
+          )}
           <SupportWhatsAppButton className="mt-3" message="Bonjour SOUTRAMOTOR, je vous écris au sujet d’une restitution de colis en cours." />
         </div>
       )}
@@ -1381,7 +1442,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               </p>
             </div>
           )}
-          {['recuperee', 'en_route'].includes(delivery.status) && (
+          {['recuperee', 'en_route'].includes(delivery.status) && !delivery.restitutionRequestedAt && (
             <div className="bg-white border-2 border-red-200 rounded-2xl p-4">
               <p className="font-black text-neutral-900 text-sm">Un problème avec ce colis ?</p>
               <p className="text-xs text-neutral-500 mt-1 leading-relaxed">

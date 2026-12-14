@@ -196,7 +196,7 @@ export default function PublicTracking({ token }: { token: string }) {
     data.courier_lat !== null && data.courier_lat !== undefined && data.courier_lng !== null && data.courier_lng !== undefined
       ? { lat: data.courier_lat, lng: data.courier_lng }
       : null;
-  const showCourier = courierPos !== null && ['acceptee', 'recuperee', 'en_route'].includes(status);
+  const showCourier = courierPos !== null && (['acceptee', 'recuperee', 'en_route'].includes(status) || status === 'a_restituer');
   // Une position de plus de ~2 minutes n'est plus « en direct » : le
   // livreur a pu couper son GPS ou perdre le réseau — on affiche alors
   // l'ancienneté de la dernière position connue au lieu du badge vert.
@@ -237,7 +237,7 @@ export default function PublicTracking({ token }: { token: string }) {
       )}
 
       {/* Étapes */}
-      {status === 'annulee' ? (
+      {status === 'a_restituer' ? null : status === 'annulee' ? (
         <div className="bg-neutral-100 border border-neutral-200 rounded-2xl p-4 mt-4 text-center">
           <XCircle className="w-8 h-8 mx-auto text-neutral-400" />
           <p className="font-black text-neutral-700 mt-1">Cette demande a été annulée</p>
@@ -311,7 +311,7 @@ export default function PublicTracking({ token }: { token: string }) {
             {showCourier
               ? positionStale
                 ? `Dernière position connue du livreur : ${positionAgeLabel(data.position_updated_at)} — il ne transmet plus sa position pour le moment.`
-                : `Position GPS du livreur mise à jour automatiquement${data.position_updated_at ? ` (dernière : ${formatDateTime(data.position_updated_at)})` : ''}.`
+                : `Position GPS du livreur en direct (dernière transmission : ${positionAgeLabel(data.position_updated_at)}).`
               : 'La position du livreur apparaîtra ici quand un livreur aura accepté et partagera son GPS.'}
             {updatedAt ? ` Page actualisée à ${updatedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}
           </p>
@@ -341,7 +341,7 @@ export default function PublicTracking({ token }: { token: string }) {
         <AddressLine icon="pickup" label={data.pickup_label ?? ''} sub="Point de retrait" />
         <AddressLine icon="dropoff" label={data.dropoff_label ?? ''} sub="Point de livraison" />
       </div>
-      {data.courier_first_name && ['acceptee', 'recuperee', 'en_route', 'livree'].includes(status) && (
+      {data.courier_first_name && (['acceptee', 'recuperee', 'en_route', 'livree'].includes(status) || status === 'a_restituer') && (
         <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-3 shadow-sm flex items-center gap-3">
           <div className="bg-brand-light rounded-full p-3">
             <Bike className="w-6 h-6 text-brand" />
@@ -358,7 +358,7 @@ export default function PublicTracking({ token }: { token: string }) {
             </span>
           ) : (
             <span className="ml-auto flex items-center gap-1 text-[11px] font-bold text-green-700 bg-green-50 border border-green-200 rounded-full px-2 py-1">
-              <MapPin className="w-3 h-3" /> En direct
+              <MapPin className="w-3 h-3" /> En direct ({positionAgeLabel(data.position_updated_at)})
             </span>
           ))}
         </div>

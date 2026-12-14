@@ -50,7 +50,11 @@ function cleanSearch(q: string): string {
 }
 function ageLabel(iso: string | null | undefined): string {
   if (!iso) return '—';
-  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  const ageMs = Date.now() - new Date(iso).getTime();
+  if (ageMs < -60000) return 'heure incohérente (horloge décalée)';
+  const secs = Math.max(0, Math.round(ageMs / 1000));
+  if (secs < 60) return `il y a ${secs} s`;
+  const mins = Math.round(secs / 60);
   if (mins < 60) return `il y a ${mins} min`;
   const h = Math.floor(mins / 60);
   if (h < 48) return `il y a ${h} h ${String(mins % 60).padStart(2, '0')}`;
@@ -63,7 +67,9 @@ function stuckReason(d: Row): string | null {
   if (status === 'livree' || status === 'annulee') return null;
   if (d.stuck_flagged_at) return `Signalée coincée ${ageLabel(d.stuck_flagged_at)}`;
   if (status === 'a_restituer' || d.restitution_requested_at)
-    return `Colis à restituer (annulation après récupération)${d.restitution_reason ? ` — ${d.restitution_reason}` : ''}`;
+    return d.restitution_confirmed_at
+      ? `Colis rapporté par le livreur (confirmé ${ageLabel(d.restitution_confirmed_at)}) — restitution à clôturer après vérification${d.restitution_reason ? ` — motif : ${d.restitution_reason}` : ''}`
+      : `Colis à restituer, retour pas encore confirmé par le livreur${d.restitution_reason ? ` — ${d.restitution_reason}` : ''}`;
   const now = Date.now();
   const since = (iso: unknown) => (iso ? now - new Date(String(iso)).getTime() : 0);
   if (status === 'acceptee' && since(d.accepted_at ?? d.created_at) > 30 * 60000)
@@ -212,8 +218,9 @@ export default function AdminHome() {
       created_at: d.createdAt, code_attempts: d.codeAttempts,
       code_help_requested_at: d.codeHelpRequestedAt,
       stuck_flagged_at: d.stuckSince ?? null,
-      restitution_requested_at: (d as Row).restitutionRequestedAt ?? null,
-      restitution_reason: (d as Row).restitutionReason ?? null,
+      restitution_requested_at: d.restitutionRequestedAt ?? null,
+      restitution_reason: d.restitutionReason ?? null,
+      restitution_confirmed_at: d.restitutionConfirmedAt ?? null,
     })).length,
     [state.deliveries],
   );
@@ -556,7 +563,13 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     </div>
                     <div className="text-xs text-neutral-500">
                       {phone} — {c.plate || 'plaque non renseignée'}<br />
-                      {c.zone}, {c.city} — {c.online && !suspended ? '🟢 en ligne' : '⚪ hors ligne'} · inscrit le {formatDate(c.created_at)}
+                      {c.zone}, {c.city} — {suspended
+                        ? '⚪ hors ligne (suspendu)'
+                        : c.online && c.last_seen_at && Date.now() - new Date(c.last_seen_at).getTime() <= 90000
+                          ? `🟢 en ligne (vu ${ageLabel(c.last_seen_at)})`
+                          : c.online
+                            ? `🟠 marqué en ligne mais vu ${ageLabel(c.last_seen_at)} — position/heartbeat périmés, probablement hors ligne`
+                            : `⚪ hors ligne${c.last_seen_at ? ` (vu ${ageLabel(c.last_seen_at)})` : ''}`} · inscrit le {formatDate(c.created_at)}
                     </div>
                     <div className="flex items-center gap-1.5 mt-1">
                       <Stars value={Number(c.rating_avg) || 0} size={12} />
@@ -660,7 +673,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
 const DELIVERY_COLS =
   'id, client_id, courier_id, city, pickup_label, dropoff_label, parcel_description, price, recipient_name, status, created_at, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at';
-const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_flagged_at, restitution_requested_at, restitution_reason`;
+const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at`;
 
 function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx & { mode: 'all' | 'stuck' }) {
   const store = useStore();
@@ -677,8 +690,6 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
   const [closingId, setClosingId] = useState<string | null>(null);
   const [closeReason, setCloseReason] = useState('');
   const [closeVerified, setCloseVerified] = useState(false);
-  const [closeNoCourierAck, setCloseNoCourierAck] = useState(false);
-  const [closeOutcome, setCloseOutcome] = useState<'livree' | 'annulee'>('livree');
   const [closeError, setCloseError] = useState('');
 
   const load = useCallback(async () => {
@@ -790,26 +801,31 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
     }
   });
 
+  // Clôture de restitution UNIQUEMENT, via la RPC
+  // admin_close_restitution(p_delivery_id, p_reason) du store : motif
+  // obligatoire, a_restituer -> annulee. Il n'existe aucune RPC de
+  // clôture manuelle « livrée » et le serveur refuse l'UPDATE direct :
+  // aucun bouton de ce type n'est donc proposé (rien de faux).
+  const isRestitutionCase = (d: Row): boolean =>
+    d.status === 'a_restituer' ||
+    (Boolean(d.restitution_requested_at) && ['recuperee', 'en_route'].includes(d.status));
+
   const submitClose = (d: Row) => run(`close-${d.id}`, async () => {
-    if (!closeReason.trim()) { setCloseError('Le motif de clôture est obligatoire.'); return; }
-    if (!closeVerified) { setCloseError('Confirmez d’abord la vérification téléphonique.'); return; }
-    if (!d.courier_id && !closeNoCourierAck) {
-      setCloseError('Aucun livreur assigné : cochez la confirmation explicite ci-dessous, avec un motif précis, ou laissez la demande en attente.');
+    if (!isRestitutionCase(d)) {
+      setCloseError('Cette course n’est pas en restitution : aucune clôture manuelle n’est possible ici.');
       return;
     }
-    if (!d.courier_id && closeReason.trim().length < 15) {
-      setCloseError('Sans livreur, le motif doit être explicite (15 caractères minimum : qui a livré, comment vous l’avez vérifié).');
-      return;
-    }
+    if (!closeReason.trim()) { setCloseError('Le motif de clôture de la restitution est obligatoire.'); return; }
+    if (!closeVerified) { setCloseError('Confirmez d’abord la vérification téléphonique (colis bien rapporté, client prévenu).'); return; }
     setCloseError('');
     try {
-      await store.adminCloseDelivery(d.id, closeReason.trim(), d.status === 'a_restituer' ? closeOutcome : 'livree');
-      ok('Livraison clôturée manuellement, motif enregistré.');
-      setClosingId(null); setCloseReason(''); setCloseVerified(false); setCloseNoCourierAck(false);
+      await store.adminCloseRestitution(d.id, closeReason.trim());
+      ok('Restitution clôturée, motif enregistré.');
+      setClosingId(null); setCloseReason(''); setCloseVerified(false);
       setReloadTick((t) => t + 1);
       await refreshStore();
     } catch (e) {
-      setCloseError(errText(e) || 'La clôture manuelle a échoué. Réessayez.');
+      setCloseError(errText(e) || 'La clôture de la restitution a échoué. Réessayez.');
     }
   });
 
@@ -821,7 +837,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
           <p className="text-xs mt-1 leading-relaxed">
             Acceptée sans récupération depuis plus de 30 min, récupérée sans départ depuis plus de 1 h,
             en route depuis plus de 3 h, colis à restituer, code bloqué ou signalé.
-            Appelez le livreur puis le client ; clôturez seulement après vérification téléphonique, avec motif.
+            Appelez le livreur puis le client ; seule la restitution se clôture ici, après vérification téléphonique et avec motif obligatoire.
             {total !== null && total >= PAGE_SIZE ? ` (premières ${PAGE_SIZE} courses actives examinées)` : ''}
           </p>
         </div>
@@ -888,60 +904,46 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                 {d.closed_by_admin && <div className="text-xs text-neutral-500 mt-2">Clôturée manuellement par l’admin — motif : {d.admin_close_reason ?? '—'}</div>}
                 {d.client_confirmed && <div className="text-xs text-green-700 font-semibold mt-2">Réception confirmée par le client lui-même.</div>}
 
-                {!['livree', 'annulee'].includes(d.status) && (
+                {isRestitutionCase(d) && (
                   closingId === d.id ? (
                     <div className="mt-3 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
                       <div className="text-xs font-bold text-neutral-700">
-                        {d.status === 'a_restituer'
-                          ? 'Clôture de la restitution — uniquement après vérification téléphonique'
-                          : 'Clôture manuelle « livrée » — uniquement après vérification téléphonique'}
+                        Clôture de la restitution — uniquement après vérification téléphonique
                       </div>
-                      {d.status === 'a_restituer' && (
-                        <div className="grid grid-cols-2 gap-2 mt-2">
-                          <button onClick={() => setCloseOutcome('annulee')}
-                            className={`py-2 rounded-lg text-xs font-black border-2 ${closeOutcome === 'annulee' ? 'border-red-600 bg-red-50 text-red-700' : 'border-neutral-200 text-neutral-600'}`}>
-                            Colis restitué — clôturer (annulée)
-                          </button>
-                          <button onClick={() => setCloseOutcome('livree')}
-                            className={`py-2 rounded-lg text-xs font-black border-2 ${closeOutcome === 'livree' ? 'border-green-600 bg-green-50 text-green-700' : 'border-neutral-200 text-neutral-600'}`}>
-                            Finalement livré — clôturer (livrée)
-                          </button>
-                        </div>
-                      )}
-                      {!d.courier_id && (
-                        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 mt-2">
-                          ⚠️ Aucun livreur n’est assigné à cette course. La clôturer « livrée » est interdite sauf motif
-                          explicite : qui a livré le colis, et comment la réception a été vérifiée.
-                        </p>
-                      )}
+                      <p className="text-xs text-neutral-600 mt-1.5 leading-relaxed">
+                        {d.restitution_confirmed_at
+                          ? `Le livreur a confirmé avoir rapporté le colis (${ageLabel(d.restitution_confirmed_at)}). Vérifiez auprès du client, puis clôturez avec un motif : la course passera en « annulée » (restitution).`
+                          : 'Le livreur n’a pas encore confirmé le retour du colis dans l’application. Ne clôturez qu’après avoir vérifié par téléphone que le colis est bien rapporté et le client prévenu.'}
+                      </p>
                       <textarea value={closeReason} onChange={(e) => setCloseReason(e.target.value)} rows={2}
-                        placeholder="Motif obligatoire (ex. code perdu, réception confirmée par téléphone avec le client à 14h05)"
+                        placeholder="Motif obligatoire (ex. colis rapporté au client le 14/12 à 15h10, confirmé par téléphone avec le client)"
                         className="mt-2 w-full border-2 border-neutral-200 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-brand bg-white" />
                       <label className="flex items-start gap-2 mt-2 text-xs text-neutral-600">
                         <input type="checkbox" checked={closeVerified} onChange={(e) => setCloseVerified(e.target.checked)} className="mt-0.5" />
-                        Je confirme avoir vérifié la réception par téléphone (client ou destinataire).
+                        Je confirme avoir vérifié par téléphone que le colis est rapporté et le client prévenu.
                       </label>
-                      {!d.courier_id && (
-                        <label className="flex items-start gap-2 mt-2 text-xs font-semibold text-red-700">
-                          <input type="checkbox" checked={closeNoCourierAck} onChange={(e) => setCloseNoCourierAck(e.target.checked)} className="mt-0.5" />
-                          Je confirme explicitement la clôture SANS livreur assigné, pour le motif précis ci-dessus.
-                        </label>
-                      )}
                       {closeError && <p className="text-red-600 text-xs font-semibold mt-2">{closeError}</p>}
                       <div className="grid grid-cols-2 gap-2 mt-2.5">
                         <button onClick={() => setClosingId(null)} className="py-2 rounded-lg bg-white border border-neutral-300 text-xs font-black text-neutral-600">Annuler</button>
-                        <button onClick={() => void submitClose(d)} disabled={busy[`close-${d.id}`]}
-                          className="py-2 rounded-lg bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
-                          {busy[`close-${d.id}`] ? 'Clôture…' : 'Confirmer la clôture'}
+                        <button onClick={() => void submitClose(d)} disabled={busy[`close-${d.id}`] || !closeReason.trim()}
+                          className="py-2 rounded-lg bg-red-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                          {busy[`close-${d.id}`] ? 'Clôture…' : 'Clôturer la restitution'}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <button onClick={() => { setClosingId(d.id); setCloseReason(''); setCloseVerified(false); setCloseNoCourierAck(false); setCloseError(''); setCloseOutcome(d.status === 'a_restituer' ? 'annulee' : 'livree'); }}
+                    <button onClick={() => { setClosingId(d.id); setCloseReason(''); setCloseVerified(false); setCloseError(''); }}
                       className="mt-3 w-full py-2 rounded-xl bg-neutral-900 text-white text-xs font-black">
-                      {d.status === 'a_restituer' ? 'Clôturer la restitution' : 'Clôturer manuellement'}
+                      Clôturer la restitution
                     </button>
                   )
+                )}
+                {mode === 'stuck' && reason && !isRestitutionCase(d) && !['livree', 'annulee'].includes(d.status) && (
+                  <p className="text-[11px] text-neutral-500 mt-2.5 leading-relaxed">
+                    Pas de clôture manuelle « livrée » ici : la course se termine par le code du
+                    destinataire, la confirmation du client, l’annulation/libération automatique,
+                    ou la restitution si le colis a été récupéré. Appelez le livreur puis le client.
+                  </p>
                 )}
               </div>
             );

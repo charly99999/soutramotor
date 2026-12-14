@@ -209,6 +209,10 @@ export interface Delivery {
   stuckSince: string | null;
   restitutionRequestedAt: string | null;
   restitutionReason: string | null;
+  /** Le livreur a confirmé avoir rapporté le colis (RPC courier_confirm_restitution). */
+  restitutionConfirmedAt: string | null;
+  /** Clôture admin de la restitution (RPC admin_close_restitution). */
+  restitutionClosedAt: string | null;
 }
 
 export interface Rating {

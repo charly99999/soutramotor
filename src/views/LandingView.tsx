@@ -115,7 +115,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             {[
               { icon: Coins, label: '0 % de commission' },
               { icon: Navigation, label: 'Suivi GPS quand il est partagé' },
-              { icon: ShieldCheck, label: 'Documents contrôlés par l’administration' },
+              { icon: ShieldCheck, label: 'Documents contrôlés : contrôle automatique + administration' },
             ].map(({ icon: Icon, label }) => (
               <div key={label}>
                 <Icon className="w-5 h-5 mx-auto text-brand" />
@@ -178,7 +178,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={1}
               icon={Smartphone}
               title="Inscris-toi et envoie ton dossier"
-              text="Numéro de téléphone et mot de passe, puis ton dossier livreur : moto, plaque, photo et pièce d’identité recto + verso. La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge accordé, active ton abonnement de 2 000 F par MTN Money ou Wave."
+              text="Numéro de téléphone et mot de passe, puis ton dossier livreur : moto, plaque, photo et pièce d’identité recto + verso. Le contrôle est automatique dès l’envoi, et l’administration tranche en cas de doute ; aucun paiement n’est demandé avant validation. Une fois le badge accordé, active ton abonnement de 2 000 F par MTN Money ou Wave."
             />
             <Step
               n={2}
@@ -218,7 +218,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={2}
               icon={PhoneCall}
               title="Un livreur accepte ta demande"
-              text="Tu vois son nom, sa plaque, sa zone et ses notes, ainsi que son badge quand ses documents ont été contrôlés par l’administration. Il t’appelle, récupère le colis, et tu peux suivre sa position sur la carte tant qu’il partage son GPS."
+              text="Tu vois son nom, sa plaque, sa zone et ses notes, ainsi que son badge « livreur vérifié » quand ses documents ont passé le contrôle automatique, avec l’administration qui tranche en cas de doute. Il t’appelle, récupère le colis, et tu peux suivre sa position sur la carte tant qu’il partage son GPS."
             />
             <Step
               n={3}
@@ -239,8 +239,9 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
         <section className="px-5 py-10">
           <SectionTitle kicker="Sécurité" title="Aucun livreur n’est anonyme" />
           <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
-            Pour passer en ligne, chaque livreur doit fournir sa photo, sa pièce d’identité et la plaque
-            de sa moto. En cas de problème, l’administration sait quel compte a pris ton colis.
+            Pour passer en ligne, chaque livreur doit fournir sa photo, sa pièce d’identité recto + verso
+            et la plaque de sa moto : contrôle automatique des documents, administration en cas de doute.
+            En cas de problème, l’administration sait quel compte a pris ton colis.
           </p>
           <div className="grid grid-cols-2 min-[520px]:grid-cols-4 gap-2.5 mt-6 max-w-xl mx-auto text-center">
             {[
@@ -259,7 +260,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             <BadgeCheck className="w-5 h-5 text-brand shrink-0 mt-0.5" />
             <p className="text-sm text-neutral-600 leading-relaxed">
               <b className="text-neutral-900">Badge « livreur vérifié »</b> : il n’apparaît qu’après le contrôle
-              des documents du livreur (contrôle automatique par IA, administration en cas de doute). Tant que ce contrôle n’est pas fait, le profil
+              des documents du livreur — contrôle automatique + administration en cas de doute. Tant que ce contrôle n’est pas fait, le profil
               indique « en attente de validation ». Le suivi GPS dépend du partage de position du livreur,
               et le code de confirmation valide la remise au destinataire.
             </p>
@@ -323,7 +324,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               <p className="mt-1">
                 Ton numéro de téléphone sert à créer ton compte et à permettre au client et au livreur
                 d’une même course de s’appeler. La photo et la pièce d’identité des livreurs sont demandées
-                pour le contrôle d’identité (automatique par IA, administration en cas de doute) et l’attribution du badge « livreur vérifié » :
+                pour le contrôle d’identité (contrôle automatique + administration en cas de doute) et l’attribution du badge « livreur vérifié » :
                 elles ne sont pas affichées aux clients. La position GPS du livreur n’est partagée que
                 pendant son activité, pour le suivi de la course en cours ; le lien de suivi public ne
                 montre ni numéro de téléphone ni code, et il cesse d’afficher la position après la livraison.

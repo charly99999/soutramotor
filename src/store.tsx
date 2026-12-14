@@ -144,6 +144,8 @@ interface DeliveryRow {
   stuck_flagged_at?: string | null;
   restitution_requested_at?: string | null;
   restitution_reason?: string | null;
+  restitution_confirmed_at?: string | null;
+  restitution_closed_at?: string | null;
 }
 interface RatingRow {
   id: string; delivery_id: string; courier_id: string; client_id: string;
@@ -187,11 +189,11 @@ const COURIER_COLS_LEGACY =
 const SUBSCRIPTION_COLS =
   'id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at';
 const DELIVERY_COLS =
-  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason';
+  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at';
 const DELIVERY_COLS_LEGACY = DELIVERY_COLS
   .replace('pending_since, ', '')
   .replace('speed, dispatch_wave, dispatch_open, ', '')
-  .replace(', stuck_flagged_at, restitution_requested_at, restitution_reason', '');
+  .replace(', stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at', '');
 const RATING_COLS = 'id, delivery_id, courier_id, client_id, stars, comment, created_at';
 const ADDRESS_COLS = 'id, client_id, label, address_text, lat, lng, created_at';
 const SUPPORT_COLS = 'id, reporter_id, delivery_id, category, message, status, created_at';
@@ -331,7 +333,10 @@ function mapDelivery(
     recipientPhone: contact?.recipientPhone ?? null,
     confirmationCode: codeEntry?.code ?? null,
     status: r.status,
-    progress: progressFor(r.status, pickup, dropoff, courierPos ? { lat: courierPos.lat, lng: courierPos.lng } : null),
+    // Progression seulement depuis une position GPS fraîche (≤ 2 min) :
+    // une position périmée ne doit pas produire un % présenté comme actuel.
+    progress: progressFor(r.status, pickup, dropoff,
+      courierPos && !isPositionStale(courierPos.updatedAt) ? { lat: courierPos.lat, lng: courierPos.lng } : null),
     createdAt: r.created_at,
     pendingSince: r.pending_since ?? r.created_at,
     acceptedAt: r.accepted_at, pickedUpAt: r.picked_up_at, deliveredAt: r.delivered_at,
@@ -348,6 +353,8 @@ function mapDelivery(
     stuckSince: r.stuck_flagged_at ?? null,
     restitutionRequestedAt: r.restitution_requested_at ?? null,
     restitutionReason: r.restitution_reason ?? null,
+    restitutionConfirmedAt: r.restitution_confirmed_at ?? null,
+    restitutionClosedAt: r.restitution_closed_at ?? null,
   };
 }
 
@@ -509,6 +516,8 @@ interface Store {
   courierCancelRun: (id: string) => Promise<string | null>;
   /** Colis récupéré mais course interrompue : demande de restitution. */
   requestRestitution: (id: string, reason?: string) => Promise<string | null>;
+  /** Le livreur confirme avoir rapporté le colis (ne clôture pas la course). */
+  confirmRestitution: (id: string) => Promise<string | null>;
   reportCodeProblem: (id: string) => Promise<boolean>;
   setDeliveryProof: (id: string, dataUrl: string) => Promise<boolean>;
   startSaspaySubscription: () => Promise<string | null>;
@@ -525,8 +534,13 @@ interface Store {
   suspendCourier: (courierId: string, suspended?: boolean) => Promise<boolean>;
   verifyCourier: (courierId: string) => Promise<boolean>;
   adminRevenueStats: () => Promise<Record<string, unknown> | null>;
-  /** outcome 'annulee' = restitution clôturée (colis rendu), 'livree' = réception vérifiée. */
-  adminCloseDelivery: (id: string, reason: string, outcome?: 'livree' | 'annulee') => Promise<void>;
+  /**
+   * Clôture admin d'une restitution (RPC admin_close_restitution, motif
+   * obligatoire) : a_restituer → annulee. Aucune clôture manuelle
+   * « livrée » par UPDATE direct : le serveur la refuse (trigger), et
+   * aucune RPC générique n'existe pour cela.
+   */
+  adminCloseRestitution: (id: string, reason: string) => Promise<void>;
   adminSetReportStatus: (id: string, status: ReportStatus) => Promise<boolean>;
   adminSetBusinessStatus: (id: string, status: ReportStatus) => Promise<boolean>;
   adminCreatePromoCode: (p: { code: string; days: number; maxUses: number | null; expiresAt: string | null }) => Promise<string | null>;
@@ -612,7 +626,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (needsColumnFallback(res.error) ||
         msg.includes('pending_since') || msg.includes('speed') ||
         msg.includes('dispatch_wave') || msg.includes('dispatch_open') ||
-        msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at') || msg.includes('restitution_reason'))
+        msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at') || msg.includes('restitution_reason') ||
+        msg.includes('restitution_confirmed_at') || msg.includes('restitution_closed_at'))
     ) {
       res = await build(DELIVERY_COLS_LEGACY);
     }
@@ -909,13 +924,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // (pending_since) si la RPC serveur n'a pas encore tourné.
         for (const r of deliveryRows) {
           if (isStalePending({ status: r.status, createdAt: r.created_at, pendingSince: r.pending_since })) {
+            // RPC uniquement : aucun UPDATE direct de statut. Si la RPC
+            // échoue, la demande reste affichée en attente (expire_stale_
+            // deliveries côté serveur la clôturera) — jamais un faux
+            // « annulée » local.
             const rpc = await sb.rpc('client_cancel_delivery', { p_delivery_id: r.id });
-            let cancelled = !rpc.error && (rpc.data === true || rpc.data === 'ok');
-            if (!cancelled && isMissingRpcError(rpc.error)) {
-              const { data } = await sb.from('deliveries').update({ status: 'annulee' })
-                .eq('id', r.id).eq('status', 'en_attente').select('id');
-              cancelled = Boolean(data?.length);
-            }
+            const cancelled = !rpc.error && (rpc.data === true || rpc.data === 'ok');
             if (cancelled) {
               r.status = 'annulee';
               r.admin_close_reason = EXPIRY_REASON;
@@ -1046,7 +1060,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           ),
           deliveries: s.deliveries.map((d) => {
             if (d.courierId !== row.courier_id || d.status !== 'en_route') return d;
-            return { ...d, progress: progressFor(d.status, d.pickup, d.dropoff, { lat: row.lat, lng: row.lng }) };
+            // Âge réel : une position déjà périmée à la réception ne
+            // produit pas une progression présentée comme actuelle.
+            return {
+              ...d,
+              progress: isPositionStale(row.updated_at)
+                ? null
+                : progressFor(d.status, d.pickup, d.dropoff, { lat: row.lat, lng: row.lng }),
+            };
           }),
         }));
       })
@@ -1085,8 +1106,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const at = fixAtMs && Number.isFinite(fixAtMs) ? Math.min(fixAtMs, Date.now()) : Date.now();
     const nowIso = new Date(at).toISOString();
     lastFixRef.current = { lat, lng, at };
-    setGpsStatus('ok');
-    setGpsError(null);
+    // Un fix en cache déjà vieux (> 60 s) n'est pas un GPS « partagé » :
+    // on garde sa position avec son âge réel, sans la présenter fraîche.
+    if (Date.now() - at > 60_000) {
+      setGpsStatus('unavailable');
+      setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation du téléphone est activée.');
+    } else {
+      setGpsStatus('ok');
+      setGpsError(null);
+    }
     positionsRef.current[me.id] = { lat, lng, updatedAt: nowIso };
     setState((s) => ({
       ...s,
@@ -1095,7 +1123,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ),
       deliveries: s.deliveries.map((d) =>
         d.courierId === me.id && d.status === 'en_route'
-          ? { ...d, progress: progressFor(d.status, d.pickup, d.dropoff, { lat, lng }) }
+          ? {
+              ...d,
+              progress: isPositionStale(nowIso)
+                ? null
+                : progressFor(d.status, d.pickup, d.dropoff, { lat, lng }),
+            }
           : d,
       ),
     }));
@@ -1371,10 +1404,38 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         await refresh();
         return null; // déjà en restitution : ce n'est pas un échec
       }
+      if (result === 'reason_required') return 'Explique le problème en quelques mots : le motif de restitution est obligatoire.';
       if (result === 'bad_status') return 'Cette course ne peut pas passer en restitution à ce stade.';
       if (result === 'not_assigned') return 'Cette course ne vous est plus assignée.';
       if (result === 'not_found') return 'Cette course n’existe plus.';
       return 'La demande de restitution n’a pas abouti. Réessayez.';
+    });
+  };
+
+  // Le livreur confirme avoir rapporté le colis (RPC
+  // courier_confirm_restitution(p_delivery_id) -> 'ok' |
+  // 'already_confirmed' | 'not_found' | 'not_assigned' | 'bad_status').
+  // Ne clôture PAS la course : l'administration vérifie puis clôture
+  // (admin_close_restitution). Aucun UPDATE direct de statut.
+  const confirmRestitutionImpl = async (id: string): Promise<string | null> => {
+    return guard(`restitution-confirm:${id}`, 'Opération déjà en cours…', async () => {
+      try {
+        const { data, error } = await withServerTimeout(
+          sb.rpc('courier_confirm_restitution', { p_delivery_id: id }),
+        );
+        if (error) return 'La confirmation n’a pas abouti (problème de connexion). Réessayez.';
+        const result = String(data);
+        if (result === 'ok' || result === 'already_confirmed') {
+          await refresh();
+          return null;
+        }
+        if (result === 'bad_status') return 'Cette course n’est pas en restitution : la confirmation est impossible à ce stade.';
+        if (result === 'not_assigned') return 'Cette course ne vous est plus assignée.';
+        if (result === 'not_found') return 'Cette course n’existe plus.';
+        return 'La confirmation n’a pas abouti. Réessayez.';
+      } catch {
+        return 'La confirmation n’a pas abouti (problème de connexion). Réessayez.';
+      }
     });
   };
 
@@ -1606,6 +1667,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           trackingToken: codesRef.current.get(id)?.token ?? null,
           priority: false, cancelledByCourierId: null, cancelledByCourierAt: null,
           stuckSince: null, restitutionRequestedAt: null, restitutionReason: null,
+          restitutionConfirmedAt: null, restitutionClosedAt: null,
         };
         setState((s) => ({ ...s, deliveries: [delivery, ...s.deliveries.filter((d) => d.id !== id)] }));
         return delivery;
@@ -1620,28 +1682,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async cancelDelivery(id) {
       return guard(`cancel:${id}`, false, async () => {
+        // RPC client_cancel_delivery uniquement (retours : 'ok' |
+        // 'not_found' | 'not_owner' | 'too_early' | 'bad_status').
+        // Aucun UPDATE direct de statut en repli.
         const { data, error } = await sb.rpc('client_cancel_delivery', { p_delivery_id: id });
-        if (!error) {
-          const ok = data === true || data === 'ok';
-          await refresh();
-          return ok;
-        }
-        if (!isMissingRpcError(error)) {
-          await refresh();
-          return false;
-        }
-        // Repli pré-migration : annulation conditionnée au statut en_attente.
-        const { data: rows, error: updateError } = await sb.from('deliveries')
-          .update({ status: 'annulee' }).eq('id', id).eq('status', 'en_attente').select('id');
-        if (updateError || !rows?.length) {
-          await refresh();
-          return false;
-        }
-        setState((s) => ({
-          ...s,
-          deliveries: s.deliveries.map((d) => (d.id === id ? { ...d, status: 'annulee' as const, progress: null } : d)),
-        }));
-        return true;
+        const ok = !error && (data === true || data === 'ok');
+        await refresh();
+        return ok;
       });
     },
 
@@ -2137,6 +2184,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!d0) return false;
         // Transition valide uniquement (double tap gardé par le statut
         // conditionné côté serveur + la garde anti double-clic).
+        // NOTE : aucune RPC d'avancement n'existe côté serveur ; le
+        // trigger protect_delivery_columns autorise explicitement ces
+        // deux transitions directes du livreur assigné (acceptee ->
+        // recuperee, recuperee -> en_route) et refuse toutes les
+        // autres. Sans elles, aucune livraison ne peut aboutir
+        // (complete_delivery exige en_route). À remplacer par une RPC
+        // advance_delivery dès qu'elle existera côté SQL.
         const patch =
           d0.status === 'acceptee'
             ? { status: 'recuperee' as const, picked_up_at: new Date().toISOString() }
@@ -2158,7 +2212,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                   ...d,
                   status: patch.status,
                   progress: patch.status === 'en_route'
-                    ? progressFor('en_route', d.pickup, d.dropoff, myCourierFromState()?.position ?? null)
+                    ? progressFor('en_route', d.pickup, d.dropoff,
+                        myCourierFromState() && !isPositionStale(myCourierFromState()!.positionUpdatedAt)
+                          ? myCourierFromState()!.position
+                          : null)
                     : null,
                   pickedUpAt: patch.status === 'recuperee' ? patch.picked_up_at ?? d.pickedUpAt : d.pickedUpAt,
                 }
@@ -2198,6 +2255,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     requestRestitution: requestRestitutionImpl,
+    confirmRestitution: confirmRestitutionImpl,
 
     async courierCancelRun(id) {
       const d0 = stateRef.current.deliveries.find((d) => d.id === id);
@@ -2211,12 +2269,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const { data, error } = await sb.rpc('courier_cancel_delivery', { p_delivery_id: id });
           if (error) return 'L’annulation n’a pas abouti (problème de connexion). Réessayez.';
           const result = String(data);
-          if (result === 'ok') {
+          if (result === 'ok' || result === 'cancelled_definitively') {
             await refresh();
             return null;
           }
+          if (result === 'restitution_required') {
+            return 'Le colis a déjà été récupéré : ce n’est plus une annulation, utilise « Problème / restitution » pour rapporter le colis.';
+          }
           if (result === 'bad_status') return 'Cette course ne peut plus être annulée à ce stade.';
           if (result === 'not_assigned') return 'Cette course ne vous est plus assignée.';
+          if (result === 'not_found') return 'Cette course n’existe plus.';
           return 'L’annulation n’a pas abouti. Réessayez.';
         } catch {
           return 'L’annulation n’a pas abouti (problème de connexion). Réessayez.';
@@ -2225,6 +2287,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async reportCodeProblem(id) {
+      // Pas un changement de statut et aucune RPC dédiée : le serveur
+      // laisse code_help_requested_at modifiable par les parties.
       return guard(`code-help:${id}`, false, async () => {
         const nowIso = new Date().toISOString();
         const { data, error } = await sb.from('deliveries')
@@ -2239,6 +2303,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async setDeliveryProof(id, dataUrl) {
+      // Pas un changement de statut et aucune RPC dédiée : le serveur
+      // laisse delivery_proof_url modifiable par les parties.
       return guard(`proof:${id}`, false, async () => {
         const { data, error } = await sb.from('deliveries')
           .update({ delivery_proof_url: dataUrl }).eq('id', id).select('id');
@@ -2438,24 +2504,31 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return true;
     },
 
-    async adminCloseDelivery(id, reason, outcome = 'livree') {
+    async adminCloseRestitution(id, reason) {
       const trimmed = reason.trim();
-      if (!trimmed) throw new Error('Le motif de clôture est obligatoire.');
-      await guard(`admin-close:${id}`, undefined, async () => {
-        const { data, error } = await withServerTimeout(sb.from('deliveries')
-          .update({
-            status: outcome,
-            delivered_at: outcome === 'livree' ? new Date().toISOString() : null,
-            closed_by_admin: true,
-            admin_close_reason: trimmed,
-          })
-          .eq('id', id)
-          // C3 : la restitution (a_restituer) a une fin de parcours admin.
-          .in('status', ['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer'])
-          .select('id'));
-        if (error) throw new Error(frenchServerError(error, 'La clôture manuelle a échoué. Réessayez.'));
-        if (!data?.length) throw new Error('Cette livraison est déjà terminée ou annulée : clôture impossible.');
-        await refresh();
+      if (!trimmed) throw new Error('Le motif de clôture de la restitution est obligatoire.');
+      if (trimmed.length > 1000) throw new Error('Le motif est trop long (1 000 caractères maximum).');
+      await guard(`admin-close-restitution:${id}`, undefined, async () => {
+        // RPC admin_close_restitution(p_delivery_id, p_reason) ->
+        // 'ok' | 'not_admin' | 'reason_required' | 'not_found' |
+        // 'bad_status'. Fin de parcours : a_restituer -> annulee,
+        // motif enregistré côté serveur. Aucun UPDATE direct.
+        const { data, error } = await withServerTimeout(
+          sb.rpc('admin_close_restitution', { p_delivery_id: id, p_reason: trimmed }),
+        ).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (error) {
+          throw new Error(frenchServerError(error, 'La clôture de la restitution a échoué (connexion). Réessayez.'));
+        }
+        const result = String(data);
+        if (result === 'ok') {
+          await refresh();
+          return;
+        }
+        if (result === 'reason_required') throw new Error('Le motif de clôture de la restitution est obligatoire.');
+        if (result === 'not_admin') throw new Error('Clôture réservée à l’administration.');
+        if (result === 'not_found') throw new Error('Cette livraison n’existe plus.');
+        if (result === 'bad_status') throw new Error('Cette course n’est pas en restitution : clôture de restitution impossible (déjà terminée, ou colis pas encore en restitution).');
+        throw new Error('La clôture de la restitution a échoué. Réessayez.');
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2493,7 +2566,9 @@ export function subscriptionOf(state: AppState, courierId: string): Subscription
  */
 export function courierDisplayPosition(delivery: Delivery, courier?: Courier | null): LatLng | null {
   if (delivery.status === 'livree') return delivery.dropoff;
-  return courier?.position ?? null;
+  // Jamais une position périmée présentée comme la position actuelle.
+  if (!courier?.position || isPositionStale(courier.positionUpdatedAt)) return null;
+  return courier.position;
 }
 
 /** Au-delà de ~2 minutes sans transmission, une position GPS est périmée. */
@@ -2501,7 +2576,10 @@ export const POSITION_STALE_MS = 2 * 60_000;
 
 export function isPositionStale(updatedAt: string | null | undefined): boolean {
   if (!updatedAt) return true;
-  return Date.now() - new Date(updatedAt).getTime() > POSITION_STALE_MS;
+  const ageMs = Date.now() - new Date(updatedAt).getTime();
+  // Horloge décalée (position « dans le futur ») : pas une position fraîche.
+  if (ageMs < -60_000) return true;
+  return ageMs > POSITION_STALE_MS;
 }
 
 /**
@@ -2517,7 +2595,9 @@ export function isCourierOnlineFresh(courier: Courier | null | undefined): boole
 /** Ancienneté lisible d'une position (« il y a 5 min »). */
 export function positionAgeLabel(updatedAt: string | null | undefined): string {
   if (!updatedAt) return 'position inconnue';
-  const secs = Math.max(0, Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000));
+  const ageMs = Date.now() - new Date(updatedAt).getTime();
+  if (ageMs < -60_000) return 'heure GPS incohérente (horloge décalée)';
+  const secs = Math.max(0, Math.round(ageMs / 1000));
   if (secs < 10) return 'à l’instant';
   if (secs < 60) return `il y a ${secs} s`;
   const mins = Math.round(secs / 60);

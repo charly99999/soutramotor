@@ -1,3 +1,27 @@
+-- ═══ GARDE D'ORDRE (ajoutée 2026-12-14, corrections finales) ═════════════
+-- Ce fichier (rang 13) reste réapplicable tel quel tant qu'aucune
+-- migration de rang supérieur n'est enregistrée : c'est son idempotence,
+-- elle réaffirme les RPC finales, 'a_restituer' et la fermeture de
+-- l'activation manuelle d'abonnement. Après un futur rang 14+, il devient
+-- un ancien fichier comme les autres : réapplication interdite, elle
+-- régresserait les correctifs plus récents. Voir
+-- supabase/ORDRE_MIGRATIONS.md.
+do $$
+declare
+  v_max_rank integer;
+begin
+  if to_regclass('public.schema_migrations') is not null then
+    execute 'select coalesce(max(rank), 0) from public.schema_migrations'
+      into v_max_rank;
+    if v_max_rank > 13 then
+      raise exception
+        'Migration migration_corrections_finales_2026-12-14.sql (rang 13) déjà dépassée (rang % appliqué) : réapplication interdite, voir supabase/ORDRE_MIGRATIONS.md',
+        v_max_rank;
+    end if;
+  end if;
+end;
+$$;
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SOUTRAMOTOR — Corrections finales (audit complet n°2, 14 déc. 2026)
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -14,9 +38,12 @@
 --       migration_reparation_privileges.sql →
 --       migration_sans_validation_manuelle_abonnement.sql → CE FICHIER.
 -- Voir supabase/ORDRE_MIGRATIONS.md. Ne JAMAIS réappliquer un fichier
--- antérieur après celui-ci : les anciennes migrations portent une garde
--- d'ordre en tête qui lève une exception si une migration de rang
--- supérieur est déjà enregistrée dans public.schema_migrations.
+-- antérieur après celui-ci : schema.sql et les anciennes migrations
+-- portent une garde d'ordre en tête qui lève une exception si une
+-- migration de rang supérieur est déjà enregistrée dans
+-- public.schema_migrations. Le registre est rempli dès le §0 ci-dessous
+-- (pas seulement au §12) : même pendant un déploiement en chunks ou après
+-- une interruption, les gardes des rangs 1 à 12 bloquent déjà.
 --
 -- ─── CONTRAT RPC POUR L'APP CORRIGÉE (noms + arguments EXACTS) ───────────
 -- PostgREST : appeler avec ces noms d'arguments, pas d'autres.
@@ -122,8 +149,70 @@ create table if not exists public.schema_migrations (
 );
 alter table public.schema_migrations enable row level security;
 revoke all on table public.schema_migrations from public, anon, authenticated;
-grant select, insert, update, delete on table public.schema_migrations
-  to service_role;
+-- Lecture seule pour service_role : le registre ne s'écrit que par le
+-- rôle qui applique les migrations (SQL Editor). Aucune clé applicative
+-- ne doit pouvoir effacer ou baisser un rang pour rouvrir une garde.
+grant select on table public.schema_migrations to service_role;
+revoke insert, update, delete on table public.schema_migrations
+  from service_role;
+
+-- Intégrité du registre : suppression interdite, rang jamais baissé,
+-- nom jamais renommé — sinon les gardes d'ordre des anciens fichiers
+-- (rangs 1 à 12) repasseraient et régresseraient silencieusement
+-- (activation manuelle rouverte, RPC finales écrasées). L'insertion
+-- d'un nouveau rang (future migration en fin de chaîne) reste libre,
+-- ainsi que la hausse d'un rang (réparation). Lever cette protection
+-- exige un DROP TRIGGER explicite du propriétaire : jamais un accident.
+create or replace function public.schema_migrations_guard()
+returns trigger
+language plpgsql set search_path = public
+as $$
+begin
+  if tg_op = 'DELETE' then
+    raise exception
+      'Registre des migrations : suppression de % interdite (garde d''ordre, voir supabase/ORDRE_MIGRATIONS.md)',
+      old.name;
+  end if;
+  if new.name is distinct from old.name or new.rank < old.rank then
+    raise exception
+      'Registre des migrations : % ne peut pas être renommée ni baisser de rang (% -> %) (garde d''ordre, voir supabase/ORDRE_MIGRATIONS.md)',
+      old.name, old.rank, new.rank;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.schema_migrations_guard()
+  from public, anon, authenticated;
+drop trigger if exists schema_migrations_guard
+  on public.schema_migrations;
+create trigger schema_migrations_guard
+  before update or delete on public.schema_migrations
+  for each row execute function public.schema_migrations_guard();
+
+-- Enregistrement IMMÉDIAT des rangs 1 à 13, dès le §0 — pas seulement au
+-- §12. Prérequis de ce fichier : la chaîne 1 à 12 est déjà appliquée,
+-- ces rangs sont donc un fait, pas une promesse. Le rang 13 posé ici
+-- ferme la fenêtre d'un déploiement en chunks (ou interrompu avant le
+-- §12) : réappliquer un ancien fichier entre deux chunks lève déjà
+-- l'exception de sa garde d'ordre au lieu de régresser un état partiel,
+-- et réappliquer CE fichier pour terminer reste autorisé (rang max = 13,
+-- garde de tête ci-dessus). on conflict : le rang ne baisse jamais.
+insert into public.schema_migrations (name, rank) values
+  ('schema.sql', 1),
+  ('migration_v4.sql', 2),
+  ('migration_securite.sql', 3),
+  ('migration_saspay.sql', 4),
+  ('migration_expiration_15min.sql', 5),
+  ('migration_corrections_2026-12-14.sql', 6),
+  ('migration_validation_avant_paiement.sql', 7),
+  ('migration_validation_ia.sql', 8),
+  ('migration_dispatch_yango.sql', 9),
+  ('migration_piece_recto_verso.sql', 10),
+  ('migration_reparation_privileges.sql', 11),
+  ('migration_sans_validation_manuelle_abonnement.sql', 12),
+  ('migration_corrections_finales_2026-12-14.sql', 13)
+on conflict (name) do update
+  set rank = greatest(public.schema_migrations.rank, excluded.rank);
 
 alter type public.delivery_status add value if not exists 'a_restituer';
 
@@ -3073,6 +3162,8 @@ create trigger ratings_insert_guard
 
 -- ═══ §12. Verrouillage : registre d'ordre + activation manuelle fermée ════
 
+-- Réaffirmation du registre déjà rempli au §0 (mêmes valeurs ; le rang
+-- ne baisse jamais, cf. trigger schema_migrations_guard).
 insert into public.schema_migrations (name, rank) values
   ('schema.sql', 1),
   ('migration_v4.sql', 2),
@@ -3087,7 +3178,8 @@ insert into public.schema_migrations (name, rank) values
   ('migration_reparation_privileges.sql', 11),
   ('migration_sans_validation_manuelle_abonnement.sql', 12),
   ('migration_corrections_finales_2026-12-14.sql', 13)
-on conflict (name) do update set rank = excluded.rank;
+on conflict (name) do update
+  set rank = greatest(public.schema_migrations.rank, excluded.rank);
 
 -- Activation manuelle : JAMAIS rouverte. Réaffirmé à chaque application,
 -- même si un fichier antérieur réappliqué par erreur l'avait rouverte

@@ -24,8 +24,8 @@
 //     ancienne gagne ; toute session surnuméraire créée en parallèle est
 //     marquée cancelled et son URL n'est JAMAIS remise au livreur). Deux
 //     onglets/appareils ne peuvent plus obtenir deux URLs payables.
-//     Durcissement SQL recommandé (voir rapport) : index unique partiel
-//     (courier_id) where status='pending'.
+//     Index unique partiel (courier_id) where status='pending' posé par
+//     migration_corrections_finales_2026-12-14.sql.
 //   • Session pending existante : statut RE-VÉRIFIÉ chez SasPay avant
 //     réutilisation. PAID ⇒ recent_payment ; PENDING ⇒ même URL
 //     réutilisée ; FAILED/EXPIRED/CANCELLED ⇒ session marquée et
@@ -39,6 +39,20 @@
 //   • Erreurs des requêtes gardes (activation récente, session pending,
 //     profil) JAMAIS ignorées : échec = refus prudent 502, pas de garde
 //     sautée silencieusement.
+//
+// Corrections finales du 14 déc. 2026 :
+//   • saspay_expire_stale_pending(livreur, 30 min) appelée AVANT la
+//     création d'une nouvelle session, mais APRÈS la re-vérification
+//     SasPay des sessions pending existantes (comme l'exige le SQL :
+//     « après vérification SasPay qu'elle n'est pas payée ») : une
+//     session pending encore vivante chez SasPay est réutilisée, jamais
+//     expirée localement puis doublée d'une deuxième URL payable. Au
+//     point d'appel, il ne reste que des pending périmées non examinées
+//     (hors fenêtre, doublons anciens) qui bloqueraient l'index unique
+//     « 1 pending par livreur » à l'insertion. Échec de la RPC = refus
+//     prudent 502 AVANT toute création chez SasPay.
+//   • Insertion pending refusée par l'index unique (23505, session
+//     créée en parallèle) ⇒ already_pending, pas une erreur générique.
 //
 // API SasPay (doc officielle, https://docs.saspay.me) :
 //   POST https://api.saspay.me/api/v1/checkout-sessions/  (slash final)
@@ -386,6 +400,24 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return unavailable();
     }
 
+    // ── Expirer les pending périmées AVANT création ─────────────────────────
+    // À ce stade, les pending examinées ont été re-vérifiées chez SasPay
+    // (PAID ⇒ recent_payment, PENDING ⇒ URL réutilisée, inconnue ⇒
+    // already_pending, morte ⇒ marquée) : aucune session vivante ou
+    // douteuse ne subsiste parmi elles. La RPC expire les pending de
+    // plus de 30 minutes restantes (non examinées : hors fenêtre de
+    // 30 jours, doublons anciens), qui sinon feraient échouer
+    // l'insertion sur l'index unique « 1 pending par livreur » après
+    // création chez SasPay. Erreur RPC = refus prudent, rien n'est créé.
+    const { error: expireErr } = await admin.rpc(
+      'saspay_expire_stale_pending',
+      { p_courier: user.id, p_max_age_minutes: 30 },
+    );
+    if (expireErr) {
+      console.error('saspay-create-checkout: expiration des pending périmées impossible', expireErr);
+      return unavailable();
+    }
+
     // ── Création de la session de checkout SasPay ───────────────────────────
     let createResponse: Response;
     try {
@@ -452,6 +484,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         sessionData.id,
         sessionError,
       );
+      // Index unique « 1 pending par livreur » : une session pending a
+      // été créée en parallèle, c'est elle qui fait foi — réponse
+      // honnête « paiement déjà en cours », URL surnuméraire non remise.
+      if (sessionError.code === '23505') return alreadyPending();
       return unavailable();
     }
 

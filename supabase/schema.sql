@@ -1,3 +1,59 @@
+-- ═══ GARDE D'ORDRE (ajoutée 2026-12-14, corrections finales) ═════════════
+-- Ne jamais réappliquer ce fichier (rang 1) après une migration de rang
+-- supérieur : il réécrirait les RPC de base, rouvrirait l'acceptation
+-- directe des courses, les policies d'abonnement (activation manuelle) et
+-- les grants de table (code de confirmation / téléphones relisibles en
+-- direct), en écrasant les corrections finales. Voir
+-- supabase/ORDRE_MIGRATIONS.md. Base neuve uniquement ; réapplication
+-- tolérée seulement tant qu'aucune migration ultérieure n'est passée
+-- (registre absent ou rang max = 1, et aucun objet postérieur présent).
+do $$
+declare
+  v_max_rank integer;
+  v_marker   text;
+begin
+  if to_regclass('public.schema_migrations') is not null then
+    execute 'select coalesce(max(rank), 0) from public.schema_migrations'
+      into v_max_rank;
+    if v_max_rank > 1 then
+      raise exception
+        'Migration schema.sql (rang 1) déjà dépassée (rang % appliqué) : réapplication interdite, voir supabase/ORDRE_MIGRATIONS.md',
+        v_max_rank;
+    end if;
+  end if;
+  -- Filet sans registre (registre pas encore créé avant le rang 13, ou
+  -- supprimé par erreur) : tout objet créé par une migration ultérieure
+  -- prouve que la chaîne a dépassé le rang 1. Dans l'ordre canonique, le
+  -- rang 2 (promo_codes) est toujours passé avant les suivants ; les
+  -- autres marqueurs couvrent les états partiels/manuels.
+  v_marker := case
+    when to_regclass('public.promo_codes') is not null
+      then 'public.promo_codes (rang 2)'
+    when to_regclass('public.saspay_sessions') is not null
+      then 'public.saspay_sessions (rang 4)'
+    when to_regclass('public.soutra_migrations_applied') is not null
+      then 'public.soutra_migrations_applied (rang 6)'
+    when to_regclass('public.courier_verifications') is not null
+      then 'public.courier_verifications (rang 8)'
+    when to_regclass('public.delivery_offers') is not null
+      then 'public.delivery_offers (rang 9)'
+    when to_regclass('public.soutra_function_throttle') is not null
+      then 'public.soutra_function_throttle (rang 13)'
+    when to_regclass('public.ai_verification_claims') is not null
+      then 'public.ai_verification_claims (rang 13)'
+    when to_regprocedure(
+           'public.activate_subscription_atomic(uuid, integer, text)')
+         is not null
+      then 'public.activate_subscription_atomic (rang 6+)'
+  end;
+  if v_marker is not null then
+    raise exception
+      'Migration schema.sql (rang 1) déjà dépassée (% présent) : réapplication interdite, voir supabase/ORDRE_MIGRATIONS.md',
+      v_marker;
+  end if;
+end;
+$$;
+
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SOUTRAMOTOR — Schéma de PRODUCTION (Supabase / PostgreSQL)
 -- ═══════════════════════════════════════════════════════════════════════════

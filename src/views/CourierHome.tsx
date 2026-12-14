@@ -476,6 +476,59 @@ function OfferCard({
 
 type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 
+// ── Auto-IA après « a_renvoyer » : empreinte locale du dossier ─────────────
+// Le serveur refuse de re-contrôler un dossier inchangé (anti-rejeu) ;
+// côté app, on ne relance donc la vérification automatique à l'ouverture
+// que si le dossier a changé depuis le dernier contrôle connu sur cet
+// appareil (nom, plaque, photo, recto, verso). Aucun bouton « lancer la
+// vérification » : tout est automatique, comme l'exige Marc.
+interface AiDossierBaseline { fp: string; checkedAt: string | null }
+
+function dossierFingerprint(c: {
+  name: string; plate: string;
+  photoUrl: string | null; idCardUrl: string | null; idCardBackUrl: string | null;
+}): string | null {
+  if (!c.photoUrl || !c.idCardUrl || !c.idCardBackUrl) return null;
+  // FNV-1a sur le contenu complet + longueurs : suffisant pour détecter
+  // un changement local ; la vraie garde anti-rejeu est côté serveur.
+  let h = 0x811c9dc5;
+  const mix = (text: string) => {
+    for (let i = 0; i < text.length; i += 1) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    h ^= text.length;
+    h = Math.imul(h, 0x01000193);
+  };
+  mix(c.name.trim().toLowerCase());
+  mix(c.plate.trim().toUpperCase());
+  mix(c.photoUrl);
+  mix(c.idCardUrl);
+  mix(c.idCardBackUrl);
+  return (h >>> 0).toString(16);
+}
+
+function readAiBaseline(courierId: string): AiDossierBaseline | null {
+  try {
+    const raw = window.localStorage.getItem(`soutra-ai-dossier-${courierId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AiDossierBaseline>;
+    return typeof parsed.fp === 'string'
+      ? { fp: parsed.fp, checkedAt: typeof parsed.checkedAt === 'string' ? parsed.checkedAt : null }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeAiBaseline(courierId: string, baseline: AiDossierBaseline): void {
+  try {
+    window.localStorage.setItem(`soutra-ai-dossier-${courierId}`, JSON.stringify(baseline));
+  } catch {
+    /* stockage indisponible : le serveur reste la garde anti-rejeu */
+  }
+}
+
 export default function CourierHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const store = useStore();
   const { state, currentCourier } = store;
@@ -498,6 +551,13 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const [offers, setOffers] = useState<DeliveryOffer[]>([]);
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  // Horloge d'âge GPS : réévalue « en direct / périmée » toutes les 15 s,
+  // sinon un écran resté ouvert afficherait « il y a 5 s » indéfiniment.
+  const [, setGpsTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setGpsTick((t) => t + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const seenOffersRef = useRef<Map<string, string>>(new Map());
   const stateRefForOffers = useRef<Delivery[]>([]);
   stateRefForOffers.current = state.deliveries;
@@ -602,7 +662,11 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           zoneMatch: currentCourier
             ? isPickupInCourierZone(currentCourier.zone, d.pickup, d.pickupLabel)
             : false,
-          distKm: currentCourier?.position ? haversineKm(currentCourier.position, d.pickup) : null,
+          // Distance seulement depuis une position GPS fraîche (≤ 2 min) :
+          // une position périmée ne doit pas donner un « retrait à X km ».
+          distKm: currentCourier?.position && !isPositionStale(currentCourier.positionUpdatedAt)
+            ? haversineKm(currentCourier.position, d.pickup)
+            : null,
         }))
         .sort((a, b) => {
           if (a.delivery.priority !== b.delivery.priority) return a.delivery.priority ? -1 : 1;
@@ -612,7 +676,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           if (a.distKm === null && b.distKm !== null) return 1;
           return b.delivery.createdAt.localeCompare(a.delivery.createdAt);
         }),
-    [state.deliveries, currentCourier?.city, currentCourier?.zone, currentCourier?.position],
+    [state.deliveries, currentCourier?.city, currentCourier?.zone, currentCourier?.position, currentCourier?.positionUpdatedAt],
   );
   const myRuns = useMemo(
     () =>
@@ -706,22 +770,66 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     ),
   );
   // Validation IA 100 % automatique (Marc, 14 déc.) : le livreur n'a
-  // RIEN à lancer, aucun bouton. Dossier complet + pas encore validé +
-  // pas refusé par l'admin + pas en attente d'arbitrage admin → la
-  // vérification part dès l'ouverture de l'espace livreur. C15 : un
-  // échec technique qui a posé une date ne bloque plus les relances —
-  // seul le statut compte, pas verificationCheckedAt. Relances bornées
-  // (3 essais espacés, une série par session ; limite serveur 5/24 h).
+  // RIEN à lancer, aucun bouton. La vérification part dès l'ouverture
+  // de l'espace livreur quand :
+  //   • statut « en_attente » (dossier complet jamais tranché), ou
+  //   • statut « a_renvoyer » ET dossier changé depuis le dernier
+  //     contrôle connu sur cet appareil (empreinte locale) — sinon on
+  //     ne re-soumet pas le même dossier illisible (anti-rejeu serveur,
+  //     quota 5/24 h à ne pas brûler).
+  // Jamais si refusé par l'admin (le serveur l'interdit aussi), jamais
+  // si suspendu, jamais en attente d'arbitrage admin. Relances bornées
+  // (3 essais espacés par dossier ; limite serveur 5/24 h).
+  const dossierFp = useMemo(
+    () => (currentCourier ? dossierFingerprint(currentCourier) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentCourier?.name, currentCourier?.plate, currentCourier?.photoUrl,
+     currentCourier?.idCardUrl, currentCourier?.idCardBackUrl],
+  );
+  const aiBaseline = currentCourier ? readAiBaseline(currentCourier.id) : null;
+  const dossierChangedSinceCheck = Boolean(
+    currentCourier && dossierFp && aiBaseline &&
+    aiBaseline.checkedAt === currentCourier.verificationCheckedAt &&
+    aiBaseline.fp !== dossierFp,
+  );
   const needsAutoAi = Boolean(
     currentCourier && docsComplete && !currentCourier.verified && !currentCourier.suspended &&
     !currentCourier.verificationRefusedAt &&
-    currentCourier.verificationStatus === 'en_attente',
+    (currentCourier.verificationStatus === 'en_attente' ||
+      (currentCourier.verificationStatus === 'a_renvoyer' && dossierChangedSinceCheck)),
   );
   const courierIdForAi = currentCourier?.id ?? null;
+  const verificationCheckedAtForAi = currentCourier?.verificationCheckedAt ?? null;
+
+  // Référence du dossier « a_renvoyer » observé : si aucun contrôle
+  // n'est encore connu sur cet appareil pour cette date de contrôle,
+  // le dossier actuel est celui qui vient d'être contrôlé (un vrai
+  // changement de documents via le profil repasse le statut en
+  // « en_attente » côté serveur). On enregistre l'empreinte sans
+  // relancer l'IA sur le même dossier.
+  useEffect(() => {
+    if (!currentCourier || !dossierFp) return;
+    if (currentCourier.verificationStatus !== 'a_renvoyer') return;
+    const baseline = readAiBaseline(currentCourier.id);
+    if (!baseline || baseline.checkedAt !== currentCourier.verificationCheckedAt) {
+      writeAiBaseline(currentCourier.id, {
+        fp: dossierFp,
+        checkedAt: currentCourier.verificationCheckedAt,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courierIdForAi, dossierFp, verificationCheckedAtForAi, currentCourier?.verificationStatus]);
+
   useEffect(() => {
     if (!needsAutoAi || !courierIdForAi) return;
-    if (aiAutoTriedRef.current === courierIdForAi) return;
-    aiAutoTriedRef.current = courierIdForAi;
+    // Une série d'essais par dossier : si le dossier change ensuite
+    // (nouvelle empreinte), une nouvelle série peut repartir.
+    const attemptKey = `${courierIdForAi}:${dossierFp ?? 'sans-empreinte'}:${verificationCheckedAtForAi ?? ''}`;
+    if (aiAutoTriedRef.current === attemptKey) return;
+    aiAutoTriedRef.current = attemptKey;
+    if (dossierFp) {
+      writeAiBaseline(courierIdForAi, { fp: dossierFp, checkedAt: verificationCheckedAtForAi });
+    }
     let cancelled = false;
     const timers: number[] = [];
     const attempt = (n: number) => {
@@ -750,7 +858,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     attempt(1);
     return () => { cancelled = true; timers.forEach((x) => window.clearTimeout(x)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsAutoAi, courierIdForAi]);
+  }, [needsAutoAi, courierIdForAi, dossierFp, verificationCheckedAtForAi]);
 
   if (!currentCourier) return <CourierRegister />;
 
@@ -837,8 +945,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           height={210}
         />
         <div className="absolute top-3 left-3 bg-white/95 backdrop-blur rounded-2xl px-3 py-2 shadow flex items-center gap-2 z-[500]">
-          <span className={`w-2.5 h-2.5 rounded-full ${currentCourier.online ? 'bg-green-500' : 'bg-neutral-300'}`} />
-          <span className="text-xs font-black text-neutral-800">{currentCourier.online ? 'EN LIGNE' : 'HORS LIGNE'}</span>
+          <span className={`w-2.5 h-2.5 rounded-full ${currentCourier.online && gpsReal ? 'bg-green-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
+          <span className="text-xs font-black text-neutral-800">
+            {currentCourier.online
+              ? gpsReal
+                ? 'EN LIGNE'
+                : `EN LIGNE — GPS ${currentCourier.positionUpdatedAt ? positionAgeLabel(currentCourier.positionUpdatedAt) : 'non reçu'}`
+              : 'HORS LIGNE'}
+          </span>
         </div>
       </div>
 
@@ -850,11 +964,19 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       </div>
       {docsComplete && !currentCourier.verified && !currentCourier.suspended && (
         currentCourier.verificationRefusedAt ? (
-          <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
-            Ton dossier a été <b>refusé</b> par l’administration. Corrige ta photo ou ta pièce
-            d’identité dans ton profil, puis contacte le support. Aucun paiement ne t’a été demandé
-            et aucun paiement n’est possible tant que ton dossier n’est pas validé.
-          </p>
+          <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
+            <p>
+              Ton dossier a été <b>refusé</b> par l’administration. Corrige ta photo ou ta pièce
+              d’identité dans ton profil, puis contacte le support. Aucun paiement ne t’a été demandé
+              et aucun paiement n’est possible tant que ton dossier n’est pas validé.
+            </p>
+            <button
+              onClick={() => setTab('profil')}
+              className="mt-2.5 bg-red-600 text-white text-xs font-black px-3 py-2 rounded-xl"
+            >
+              Ouvrir mon profil / corriger mes documents
+            </button>
+          </div>
         ) : (
           <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
             {currentCourier.verificationStatus === 'a_renvoyer' ? (
@@ -870,14 +992,30 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             )}
             {aiMsg && <p className="mt-1.5 font-semibold">{aiMsg}</p>}
             {aiBusy && !aiMsg && <p className="mt-1.5 font-semibold">🤖 Vérification automatique en cours…</p>}
+            <button
+              onClick={() => setTab('profil')}
+              className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
+            >
+              {currentCourier.verificationStatus === 'a_renvoyer'
+                ? 'Ouvrir mon profil / renvoyer mes documents'
+                : 'Ouvrir mon profil / mon dossier'}
+            </button>
           </div>
         )
       )}
       {currentCourier.suspended && (
-        <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
-          Ton compte livreur est <b>suspendu</b>. Contacte l’administration SOUTRAMOTOR :
-          aucun paiement n’est possible pendant la suspension.
-        </p>
+        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
+          <p>
+            Ton compte livreur est <b>suspendu</b>. Contacte l’administration SOUTRAMOTOR :
+            aucun paiement n’est possible pendant la suspension.
+          </p>
+          <button
+            onClick={() => setTab('profil')}
+            className="mt-2.5 bg-red-600 text-white text-xs font-black px-3 py-2 rounded-xl"
+          >
+            Ouvrir mon profil / assistance
+          </button>
+        </div>
       )}
 
       {/* Badge abonnement */}
@@ -920,6 +1058,11 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         {!subActive && sub?.status !== 'en_attente_validation' && currentCourier.verified && !currentCourier.suspended && (
           <button onClick={() => setTab('abonnement')} className="bg-brand text-white text-xs font-black px-3 py-2 rounded-xl">
             S'abonner
+          </button>
+        )}
+        {!currentCourier.verified && !currentCourier.suspended && (
+          <button onClick={() => setTab('profil')} className="bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl shrink-0">
+            Mon dossier
           </button>
         )}
       </div>
@@ -1118,7 +1261,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 Touche un point pour ouvrir la course.
               </p>
               <div className="space-y-2 mt-3">
-                {orderedStops(activeRuns, currentCourier.position).map((stop, i) => (
+                {orderedStops(activeRuns, isPositionStale(currentCourier.positionUpdatedAt) ? null : currentCourier.position).map((stop, i) => (
                   <button
                     key={`${stop.delivery.id}-${stop.kind}`}
                     onClick={() => openDelivery(stop.delivery)}
