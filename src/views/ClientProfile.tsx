@@ -1090,6 +1090,7 @@ function BecomeCourierSection() {
   const [zone, setZone] = useState('');
   const [photo, setPhoto] = useState<string | null>(null);
   const [idCard, setIdCard] = useState<string | null>(null);
+  const [idCardBack, setIdCardBack] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [done, setDone] = useState(false);
@@ -1110,14 +1111,15 @@ function BecomeCourierSection() {
     if (!plate.trim()) return setMsg('La plaque de la moto est obligatoire.');
     if (!zone.trim()) return setMsg('Votre zone / quartier d’activité est obligatoire.');
     if (!photo) return setMsg('Votre photo est obligatoire (visage bien visible).');
-    if (!idCard) return setMsg('La photo de votre pièce d’identité (CNI ou permis) est obligatoire.');
+    if (!idCard) return setMsg('La photo du RECTO de votre pièce d’identité (CNI ou permis) est obligatoire.');
+    if (!idCardBack) return setMsg('La photo du VERSO de votre pièce d’identité est obligatoire : retournez votre pièce.');
     setBusy(true);
     try {
       const anyStore = store as AnyRow;
       const become = anyStore.becomeCourier ?? anyStore.requestCourierRole ?? anyStore.convertToCourier;
       if (typeof become === 'function') {
         const res = await become({
-          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard,
+          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
         });
         if (typeof res === 'string' && res) throw new Error(res);
         if (res === false) throw new Error('demande refusée par le serveur');
@@ -1126,7 +1128,7 @@ function BecomeCourierSection() {
         // ce profil. Le rôle et l’abonnement s’activent ensuite côté serveur.
         const res = await (store as AnyRow).registerCourier({
           name: currentProfile?.name ?? '', phone: currentProfile?.phone ?? '',
-          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard,
+          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
         });
         if (typeof res === 'string' && res) throw new Error(res);
         if (res === false) throw new Error('dossier refusé par le serveur');
@@ -1178,10 +1180,16 @@ function BecomeCourierSection() {
               onChange={(e) => void pick(e.target.files?.[0], setPhoto, 'Photo')} />
           </label>
           <label className="block">
-            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce d’identité *</span>
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce RECTO *</span>
             {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => void pick(e.target.files?.[0], setIdCard, 'Pièce d’identité')} />
+              onChange={(e) => void pick(e.target.files?.[0], setIdCard, 'Pièce recto')} />
+          </label>
+          <label className="block col-span-2">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce VERSO * (retournez votre pièce)</span>
+            {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => void pick(e.target.files?.[0], setIdCardBack, 'Pièce verso')} />
           </label>
         </div>
         <p className="text-[11px] text-neutral-400 leading-relaxed">

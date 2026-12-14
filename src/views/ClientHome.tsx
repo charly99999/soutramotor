@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, X } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime } from '../store';
-import type { Delivery, LatLng, SavedAddress } from '../types';
+import type { Delivery, DeliverySpeed, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
-import { geocodeAddress, haversineKm, labelForPoint, normalizeText, priceForDistance, roadDistanceKm } from '../lib/geo';
+import { geocodeAddress, haversineKm, labelForPoint, normalizeText, roadDistanceKm } from '../lib/geo';
+import { priceForSpeed } from '../lib/dispatch';
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
-import { AccountSecurity, AddressLine, EmptyState, RefreshButton, StatusBadge, withTimeout } from '../components/ui';
+import { AccountSecurity, AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile from './ClientProfile';
 
 type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
@@ -120,7 +121,10 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
               className="w-full text-left bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm hover:border-brand transition"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+                  <SpeedBadge speed={d.speed} />
+                </span>
                 <StatusBadge status={d.status} />
               </div>
               <div className="space-y-1.5">
@@ -237,6 +241,79 @@ function BusinessRequestsFollow() {
 // Le destinataire est pré-rempli avec le client lui-même (nom + numéro du
 // profil) : c'est ce numéro que le livreur appellera.
 
+/**
+ * Choix Standard / Urgent avec les DEUX prix affichés avant confirmation.
+ * Explications honnêtes : Standard peut être regroupé avec un autre colis
+ * dans la même direction ; Urgent = livreur dédié, jamais regroupé,
+ * priorité d'attribution. Le prix envoyé est celui du choix.
+ */
+function SpeedChoice({
+  distanceKm,
+  speed,
+  onChange,
+  calculating,
+}: {
+  distanceKm: number | null;
+  speed: DeliverySpeed;
+  onChange: (s: DeliverySpeed) => void;
+  calculating: boolean;
+}) {
+  const options: { key: DeliverySpeed; title: string; desc: string }[] = [
+    {
+      key: 'standard',
+      title: 'Standard',
+      desc: 'Proposée aux livreurs en ligne les plus proches. Peut être regroupée avec un autre colis dans la même direction.',
+    },
+    {
+      key: 'urgent',
+      title: '⚡ Urgent',
+      desc: 'Livreur dédié à ton colis, jamais regroupé avec un autre. Priorité d’attribution aux livreurs les plus proches.',
+    },
+  ];
+  return (
+    <div>
+      <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
+        Vitesse de livraison
+      </span>
+      <div className="grid grid-cols-2 gap-2 mt-1.5">
+        {options.map((o) => {
+          const selected = speed === o.key;
+          const price = distanceKm !== null && !calculating ? priceForSpeed(distanceKm, o.key) : null;
+          return (
+            <button
+              key={o.key}
+              type="button"
+              onClick={() => onChange(o.key)}
+              aria-pressed={selected}
+              className={`text-left rounded-2xl border-2 p-3 transition ${
+                selected
+                  ? o.key === 'urgent'
+                    ? 'border-red-600 bg-red-50'
+                    : 'border-brand bg-orange-50'
+                  : 'border-neutral-200 bg-white'
+              }`}
+            >
+              <span className="flex items-center justify-between gap-1">
+                <span className="font-black text-sm text-neutral-900">{o.title}</span>
+                {selected && <span className="text-[11px] font-black text-brand-dark">✓ Choisi</span>}
+              </span>
+              <span className="block text-xl font-black text-neutral-900 mt-1">
+                {price !== null ? formatPrice(price) : calculating ? 'Calcul…' : '—'}
+              </span>
+              <span className="block text-[11px] text-neutral-500 leading-snug mt-1">{o.desc}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[11px] text-neutral-400 mt-1.5">
+        {distanceKm !== null && !calculating
+          ? `Distance estimée : ${distanceKm.toFixed(1).replace('.', ',')} km — prix fixés par l’application, 100 % pour le livreur, aucune commission.`
+          : 'Les deux prix s’afficheront dès que le départ et la destination seront placés. Envoi bloqué tant que le prix du choix n’est pas affiché.'}
+      </p>
+    </div>
+  );
+}
+
 function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
   const { createDelivery, currentProfile } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
@@ -250,6 +327,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState(currentProfile?.name ?? '');
   const [recipientPhone, setRecipientPhone] = useState(currentProfile?.phone ?? '');
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
   const [geocoding, setGeocoding] = useState<'pickup' | 'dropoff' | null>(null);
   const [geoError, setGeoError] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
@@ -261,7 +339,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const autoLocated = useRef(false);
 
-  const price = distanceKm !== null && !distanceLoading ? priceForDistance(distanceKm) : null;
+  const price = distanceKm !== null && !distanceLoading ? priceForSpeed(distanceKm, speed) : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
 
   // Tout changement d’adresse invalide immédiatement le point ET le prix :
@@ -425,7 +503,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     try {
       const d = await createDelivery({
         city: cityName, pickup, dropoff, pickupLabel, dropoffLabel,
-        parcelDescription: parcel, price,
+        parcelDescription: parcel, price, speed,
         recipientName: recipientName.trim() || currentProfile?.name || 'Moi-même',
         recipientPhone: normalizeCiPhone(recipientPhone) ?? recipientPhone,
       });
@@ -454,8 +532,8 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         </p>
         <p className="text-neutral-400 text-xs mt-1 leading-relaxed">
           Indique où tu es et où la livraison doit arriver : ta demande est proposée
-          aux livreurs abonnés en ligne dans ta ville. Le premier qui accepte
-          vient vers toi et t’appelle.
+          d’abord aux livreurs abonnés en ligne les plus proches de toi, puis élargie
+          si besoin. Le livreur qui accepte vient vers toi et t’appelle.
         </p>
       </div>
 
@@ -552,23 +630,12 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         Pré-rempli avec tes coordonnées : le livreur qui accepte t’appellera au {currentProfile?.phone ?? 'numéro de ton profil'}.
       </p>
 
-      <div className="bg-orange-50 border-2 border-brand/40 rounded-2xl p-4 text-center">
-        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Prix de la livraison</span>
-        {price !== null && distanceKm !== null ? (
-          <>
-            <p className="text-3xl font-black text-neutral-900 mt-1">{formatPrice(price)}</p>
-            <p className="text-xs font-semibold text-neutral-600 mt-1">
-              Distance estimée : {distanceKm.toFixed(1).replace('.', ',')} km — prix fixé par l’application, affiché avant l’envoi.
-            </p>
-          </>
-        ) : (
-          <p className="text-sm font-semibold text-neutral-600 mt-1.5">
-            {distanceLoading || geocoding
-              ? 'Calcul du prix en cours… l’envoi est bloqué jusqu’à l’affichage du nouveau prix.'
-              : 'Le prix sera calculé automatiquement selon la distance, dès que le départ et la destination seront placés.'}
-          </p>
-        )}
-      </div>
+      <SpeedChoice
+        distanceKm={distanceKm}
+        speed={speed}
+        onChange={setSpeed}
+        calculating={distanceLoading || Boolean(geocoding)}
+      />
 
       {identical && pickup && dropoff && (
         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
@@ -620,6 +687,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
+  const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [pickupHint, setPickupHint] = useState<GeoHint>(IDLE_HINT);
@@ -634,7 +702,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const autoLocated = useRef(false);
   const focusNonce = useRef(0);
 
-  const price = distanceKm !== null && !distanceLoading ? priceForDistance(distanceKm) : null;
+  const price = distanceKm !== null && !distanceLoading ? priceForSpeed(distanceKm, speed) : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
   const searching = pickupHint.kind === 'searching' || dropoffHint.kind === 'searching';
 
@@ -864,7 +932,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     try {
       const d = await createDelivery({
         city: cityName, pickup, dropoff, pickupLabel, dropoffLabel,
-        parcelDescription: parcel, price, recipientName,
+        parcelDescription: parcel, price, speed, recipientName,
         recipientPhone: normalizeCiPhone(recipientPhone) ?? recipientPhone,
       });
       onCreated(d);
@@ -1001,26 +1069,12 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         </div>
       </div>
 
-      <div className="bg-orange-50 border-2 border-brand/40 rounded-2xl p-4 text-center">
-        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Prix de la livraison</span>
-        {price !== null && distanceKm !== null ? (
-          <>
-            <p className="text-3xl font-black text-neutral-900 mt-1">{formatPrice(price)}</p>
-            <p className="text-xs font-semibold text-neutral-600 mt-1">
-              Distance estimée : {distanceKm.toFixed(1).replace('.', ',')} km
-            </p>
-            <p className="text-[11px] text-neutral-500 mt-1">
-              Prix fixé par l’application selon la distance — 100 % pour le livreur, aucune commission.
-            </p>
-          </>
-        ) : (
-          <p className="text-sm font-semibold text-neutral-600 mt-1.5">
-            {distanceLoading || searching
-              ? 'Calcul du prix en cours… la publication est bloquée jusqu’à l’affichage du nouveau prix.'
-              : 'Le prix sera calculé automatiquement selon la distance, dès que les deux points seront placés.'}
-          </p>
-        )}
-      </div>
+      <SpeedChoice
+        distanceKm={distanceKm}
+        speed={speed}
+        onChange={setSpeed}
+        calculating={distanceLoading || searching}
+      />
 
       {identical && pickup && dropoff && (
         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">

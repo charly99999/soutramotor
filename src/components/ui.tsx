@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BadgeCheck, Bike, Clock, MapPin, MessageCircle, Package, RefreshCw, Star } from 'lucide-react';
-import type { DeliveryStatus } from '../types';
+import type { DeliverySpeed, DeliveryStatus } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { useStore } from '../store';
 import { requireSupabase } from '../lib/supabase';
@@ -259,6 +259,15 @@ export function StatusBadge({ status }: { status: DeliveryStatus }) {
     <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${colors[status] ?? 'bg-neutral-100 text-neutral-600'}`}>
       {labels[status] ?? status}
     </span>
+  );
+}
+
+/** Badge vitesse de la course : URGENT bien visible, STANDARD discret. */
+export function SpeedBadge({ speed }: { speed: DeliverySpeed }) {
+  return speed === 'urgent' ? (
+    <span className="text-[11px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full">⚡ URGENT</span>
+  ) : (
+    <span className="text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">STANDARD</span>
   );
 }
 

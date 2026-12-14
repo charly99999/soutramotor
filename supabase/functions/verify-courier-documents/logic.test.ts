@@ -8,6 +8,7 @@ function assert(cond: boolean, msg: string) {
 const parfait: AiObservation = {
   photoFacePresent: true, photoReadable: true,
   idFacePresent: true, idReadable: true,
+  idBackReadable: true, idBackCoherent: true,
   documentType: 'cni', faceMatchScore: 96,
   nameMatch: 'exact', nameRead: 'KONAN MARC', platePlausible: true,
   reasons: [],
@@ -59,4 +60,13 @@ Deno.test('formats plaque', () => {
   assert(!plateFormatPlausible('ABC'), 'court');
   assert(!plateFormatPlausible('123456'), 'sans lettre');
   assert(!plateFormatPlausible(''), 'vide');
+});
+
+Deno.test('verso illisible ⇒ a_renvoyer', () => {
+  const r = decideVerification({ ...parfait, idBackReadable: false }, '1234 AB 01');
+  assert(r.decision === 'a_renvoyer', r.decision);
+});
+Deno.test('verso incohérent ⇒ admin, jamais valide auto', () => {
+  const r = decideVerification({ ...parfait, idBackCoherent: false }, '1234 AB 01');
+  assert(r.decision === 'a_verifier_admin', r.decision);
 });

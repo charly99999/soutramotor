@@ -7,14 +7,16 @@ import {
   useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive,
   isStalePending, isThisMonth, isToday, isThisWeek, subscriptionOf,
 } from '../store';
-import type { Delivery } from '../types';
+import type { Delivery, DeliveryOffer, LatLng } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
 import { ABIDJAN_AREAS, CITIES } from '../data';
-import { haversineKm, isPickupInCourierZone, nearestArea } from '../lib/geo';
+import { FALLBACK_URBAN_SPEED_KMH, haversineKm, isPickupInCourierZone, nearestArea, trafficCoefficient } from '../lib/geo';
+import { routeOrder as dispatchRouteOrder } from '../lib/dispatch';
+import type { DispatchStop } from '../lib/dispatch';
 import MapView from '../components/MapView';
 import {
   AccountSecurity, AddressLine, CourierVerificationBadge, EmptyState, RefreshButton,
-  Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
+  SpeedBadge, Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
 } from '../components/ui';
 import { isPositionStale, positionAgeLabel } from '../store';
 import { requireSupabase } from '../lib/supabase';
@@ -31,7 +33,28 @@ function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: st
     return;
   }
   const reader = new FileReader();
-  reader.onload = () => cb(String(reader.result));
+  reader.onload = () => {
+    const raw = String(reader.result);
+    // Compression avant envoi : une photo de téléphone brute (plusieurs Mo,
+    // ×3 images en base64) faisait échouer l'enregistrement sur mobile.
+    // Redimensionnée à 1600 px max, JPEG 0,85 : lisible, ~200-500 Ko.
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        if (scale >= 1 && raw.length < 900_000) { cb(raw); return; }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { cb(raw); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        cb(canvas.toDataURL('image/jpeg', 0.85));
+      } catch { cb(raw); }
+    };
+    img.onerror = () => cb(raw);
+    img.src = raw;
+  };
   reader.onerror = () => onError?.('La photo n’a pas pu être lue : réessaie.');
   reader.readAsDataURL(file);
 }
@@ -45,11 +68,13 @@ export function CourierRegister() {
   const [zone, setZone] = useState('Cocody');
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const [idCardUrl, setIdCardUrl] = useState<string | null>(null);
+  const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(null);
   const [sponsorCode, setSponsorCode] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
   const idRef = useRef<HTMLInputElement>(null);
+  const idBackRef = useRef<HTMLInputElement>(null);
 
   const zones = city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie'];
 
@@ -62,12 +87,13 @@ export function CourierRegister() {
     // Sécurité (décision Marc, 12 déc. 2026) : aucun livreur anonyme —
     // photo ET pièce d'identité obligatoires avant de pouvoir rouler.
     if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage pour continuer.');
-    if (!idCardUrl) return setError('Ta pièce d’identité est obligatoire : ajoute une photo de ta pièce (CNI, permis…) pour continuer.');
+    if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…) pour continuer.');
+    if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso pour continuer.');
     setError('');
     setSaving(true);
     try {
       const warning = await registerCourier({
-        name, phone, plate: plate.toUpperCase(), city, zone, photoUrl, idCardUrl,
+        name, phone, plate: plate.toUpperCase(), city, zone, photoUrl, idCardUrl, idCardBackUrl,
         referralCode: sponsorCode.trim() || undefined,
       });
       if (typeof warning === 'string' && warning) setError(warning);
@@ -127,12 +153,25 @@ export function CourierRegister() {
             ) : (
               <FileBadge className="w-6 h-6" />
             )}
-            <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
+            <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+          </button>
+          <button
+            onClick={() => idBackRef.current?.click()}
+            className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2"
+          >
+            {idCardBackUrl ? (
+              <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-lg object-cover" />
+            ) : (
+              <FileBadge className="w-6 h-6" />
+            )}
+            <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
           </button>
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
           <input ref={idRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
+          <input ref={idBackRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
         </div>
         <p className="text-[11px] text-neutral-400">Tes documents sont transmis à l’administration SOUTRAMOTOR, qui les contrôle avant d’activer le badge « livreur vérifié » de ton profil.</p>
 
@@ -164,22 +203,25 @@ function CompleteCourierDocs() {
   const { currentCourier, registerCourier } = useStore();
   const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
   const [idCardUrl, setIdCardUrl] = useState<string | null>(currentCourier?.idCardUrl ?? null);
+  const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(currentCourier?.idCardBackUrl ?? null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
   const idRef = useRef<HTMLInputElement>(null);
+  const idBackRef = useRef<HTMLInputElement>(null);
   if (!currentCourier) return null;
 
   const submit = async () => {
     if (saving) return;
     if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage.');
-    if (!idCardUrl) return setError('Ta pièce d’identité est obligatoire : ajoute une photo de ta pièce (CNI, permis…).');
+    if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…).');
+    if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso.');
     setError('');
     setSaving(true);
     try {
       const warning = await registerCourier({
         name: currentCourier.name, phone: currentCourier.phone, plate: currentCourier.plate,
-        city: currentCourier.city, zone: currentCourier.zone, photoUrl, idCardUrl,
+        city: currentCourier.city, zone: currentCourier.zone, photoUrl, idCardUrl, idCardBackUrl,
       });
       if (typeof warning === 'string' && warning) setError(warning);
     } catch {
@@ -191,7 +233,7 @@ function CompleteCourierDocs() {
 
   return (
     <div className="mt-3 rounded-2xl p-4 bg-red-50 border-2 border-red-300">
-      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — photo et pièce d’identité obligatoires</p>
+      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — photo et pièce d’identité recto + verso obligatoires</p>
       <p className="text-xs text-red-700 mt-1 leading-relaxed">
         Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
         Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
@@ -203,17 +245,227 @@ function CompleteCourierDocs() {
         </button>
         <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
           {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
-          <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
+          <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+        </button>
+        <button onClick={() => idBackRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
+          {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
+          <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
         </button>
         <input ref={photoRef} type="file" accept="image/*" className="hidden"
           onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
         <input ref={idRef} type="file" accept="image/*" className="hidden"
           onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
+        <input ref={idBackRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
       </div>
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
         {saving ? 'Enregistrement…' : 'Valider mon dossier'}
       </button>
+    </div>
+  );
+}
+
+
+// ─── Dispatch par vagues : offres prioritaires ────────────────────────────────
+// Les demandes sont proposées d'abord aux livreurs en ligne les plus
+// proches, par vagues de 30 s, refus gratuit. La liste « Demandes » ne
+// contient plus que le secours (dispatchOpen) : les demandes en vagues
+// n'y sont pas listées comme libres.
+
+function formatKm(km: number): string {
+  return km < 1
+    ? `${Math.round(km * 1000)} m`
+    : `${km.toFixed(1).replace('.', ',')} km`;
+}
+
+/** Bip court WebAudio (aucun fichier) + vibration, à l'arrivée d'une offre. */
+function playOfferAlert() {
+  try {
+    navigator.vibrate?.([200, 100, 200]);
+  } catch {
+    /* vibration non supportée : le bip suffit */
+  }
+  try {
+    const Ctx = window.AudioContext
+      || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const beep = (startAt: number, freq: number) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.25, startAt + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.22);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + 0.25);
+    };
+    const t = ctx.currentTime;
+    beep(t, 880);
+    beep(t + 0.28, 1174);
+    window.setTimeout(() => void ctx.close().catch(() => undefined), 900);
+  } catch {
+    /* audio bloqué par le navigateur : l'écran d'offre reste visible */
+  }
+}
+
+interface RouteStop {
+  delivery: Delivery;
+  kind: 'pickup' | 'dropoff';
+  label: string;
+  point: LatLng;
+}
+
+/**
+ * Ordre des points des courses actives (≤ 2, regroupées même direction) :
+ * routeOrder de lib/dispatch (même critère que le SQL : pire retard
+ * minimisé, retrait avant livraison). Sans position GPS du livreur, on
+ * part du premier point restant — l'ordre reste valide, juste moins fin.
+ */
+function orderedStops(active: Delivery[], from: LatLng | null): RouteStop[] {
+  const stops: RouteStop[] = [];
+  for (const d of active) {
+    if (d.status === 'acceptee') {
+      stops.push({ delivery: d, kind: 'pickup', label: d.pickupLabel, point: d.pickup });
+    }
+    if (['acceptee', 'recuperee', 'en_route'].includes(d.status)) {
+      stops.push({ delivery: d, kind: 'dropoff', label: d.dropoffLabel, point: d.dropoff });
+    }
+  }
+  if (!stops.length) return [];
+  const byId = new Map(stops.map((stop) => [`${stop.delivery.id}:${stop.kind}`, stop]));
+  const dispatchStops: DispatchStop[] = stops.map((stop) => ({
+    id: `${stop.delivery.id}:${stop.kind}`,
+    courseId: stop.delivery.id,
+    kind: stop.kind,
+    point: stop.point,
+  }));
+  const start = from ?? stops[0].point;
+  return dispatchRouteOrder(start, dispatchStops)
+    .map((ds) => byId.get(ds.id))
+    .filter((stop): stop is RouteStop => Boolean(stop));
+}
+
+/** Carte d'offre prioritaire : tout ce qu'il faut pour décider en 30 s. */
+function OfferCard({
+  offer,
+  delivery,
+  nowMs,
+  busy,
+  onAccept,
+  onRefuse,
+}: {
+  offer: DeliveryOffer;
+  delivery: Delivery | undefined;
+  nowMs: number;
+  busy: boolean;
+  onAccept: () => void;
+  onRefuse: () => void;
+}) {
+  const secondsLeft = Math.max(0, Math.ceil((new Date(offer.expiresAt).getTime() - nowMs) / 1000));
+  const totalSec = Math.max(
+    1,
+    Math.round((new Date(offer.expiresAt).getTime() - new Date(offer.offeredAt).getTime()) / 1000) || 30,
+  );
+  const pct = Math.min(100, Math.max(0, (secondsLeft / totalSec) * 100));
+  // Distance retrait → livraison à vol d'oiseau (haversine), étiquetée comme telle.
+  const tripKm = delivery ? haversineKm(delivery.pickup, delivery.dropoff) : null;
+  // Durée estimée honnête : distance routière estimée (vol d'oiseau × 1,35)
+  // à 25 km/h, allongée par le coefficient d'heure de pointe d'Abidjan.
+  const etaMin = tripKm !== null
+    ? Math.max(1, Math.round(((tripKm * 1.35) / FALLBACK_URBAN_SPEED_KMH) * 60 * trafficCoefficient()))
+    : null;
+  return (
+    <div className="bg-neutral-950 border-2 border-brand rounded-3xl p-4 shadow-lg">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-white font-black text-sm">🏍️ Nouvelle course pour toi</span>
+        {delivery ? <SpeedBadge speed={delivery.speed} /> : (
+          <span className="text-[11px] font-black bg-brand text-white px-2 py-0.5 rounded-full">OFFRE</span>
+        )}
+      </div>
+
+      {/* Compte à rebours réel de l'offre (30 s par vague) */}
+      <div className="mt-3">
+        <div className="flex items-center justify-between text-xs font-bold">
+          <span className="text-neutral-300">Temps pour répondre</span>
+          <span className={secondsLeft <= 10 ? 'text-red-400 font-black text-base' : 'text-white font-black text-base'}>
+            {secondsLeft} s
+          </span>
+        </div>
+        <div className="h-2 bg-neutral-800 rounded-full mt-1 overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-[width] duration-500 ${secondsLeft <= 10 ? 'bg-red-500' : 'bg-brand'}`}
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+      </div>
+
+      {delivery ? (
+        <>
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <div>
+              <div className="text-3xl font-black text-white">{formatPrice(delivery.price)}</div>
+              <div className="text-xs font-bold text-green-400">100 % pour toi — 0 % de commission</div>
+            </div>
+            {delivery.speed === 'urgent' && (
+              <span className="text-[11px] font-bold text-red-300 text-right leading-tight">
+                Livreur dédié,<br />jamais regroupée
+              </span>
+            )}
+          </div>
+          <div className="bg-white rounded-2xl p-3 mt-3 space-y-1.5">
+            <AddressLine icon="pickup" label={delivery.pickupLabel} />
+            <AddressLine icon="dropoff" label={delivery.dropoffLabel} />
+            <p className="text-xs text-neutral-500 pt-1">📦 {delivery.parcelDescription}</p>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-3">
+            <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
+              {offer.distanceKm !== null
+                ? `📍 Retrait à ~${formatKm(offer.distanceKm)} de toi`
+                : '📍 Distance jusqu’au retrait : inconnue — GPS'}
+            </span>
+            {tripKm !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
+                🛣️ Livraison : ~{formatKm(tripKm)} à vol d’oiseau
+              </span>
+            )}
+            {etaMin !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
+                ⏱️ Environ {etaMin} min de route (estimation)
+              </span>
+            )}
+          </div>
+        </>
+      ) : (
+        <p className="text-sm text-neutral-300 mt-3">
+          Détails de la course en cours de chargement… Tu peux déjà accepter ou refuser :
+          le prix et les adresses s’afficheront dans tes courses.
+        </p>
+      )}
+
+      <div className="grid grid-cols-2 gap-2 mt-4">
+        <button
+          onClick={onRefuse}
+          disabled={busy}
+          className="py-3.5 rounded-2xl bg-neutral-800 disabled:opacity-50 text-white font-black text-sm"
+        >
+          Refuser
+        </button>
+        <button
+          onClick={onAccept}
+          disabled={busy || secondsLeft === 0}
+          className="py-3.5 rounded-2xl bg-brand disabled:bg-neutral-600 text-white font-black text-sm"
+        >
+          {busy ? 'Patiente…' : '✅ Accepter'}
+        </button>
+      </div>
+      <p className="text-[11px] text-neutral-400 text-center mt-2">
+        Refus gratuit : aucun impact sur ton compte ni sur tes prochaines offres.
+        Sans réponse, l’offre passe au livreur suivant.
+      </p>
     </div>
   );
 }
@@ -239,6 +491,13 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const [onlineBusy, setOnlineBusy] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState('');
+  // Offres de dispatch (vagues de 30 s) : polling 5 s quand en ligne.
+  const [offers, setOffers] = useState<DeliveryOffer[]>([]);
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const seenOffersRef = useRef<Map<string, string>>(new Map());
+  const stateRefForOffers = useRef<Delivery[]>([]);
+  stateRefForOffers.current = state.deliveries;
   const gpsStatus = (store as unknown as Record<string, unknown>).gpsStatus as string | undefined;
   const gpsError = (store as unknown as Record<string, unknown>).gpsError as string | null | undefined;
 
@@ -275,18 +534,66 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // ── Offres de dispatch : rafraîchies toutes les 5 s quand le livreur
+  // est en ligne (abonnement actif). Son + vibration uniquement à
+  // l'arrivée d'une NOUVELLE offre, jamais en boucle. Intervalle nettoyé
+  // au démontage / passage hors ligne : aucune fuite.
+  const courierOnline = Boolean(currentCourier?.online);
+  const courierIdForOffers = currentCourier?.id ?? null;
+  useEffect(() => {
+    if (!courierOnline || !courierIdForOffers) {
+      setOffers([]);
+      seenOffersRef.current.clear();
+      return;
+    }
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const fresh = await store.getMyOffers();
+        if (cancelled) return;
+        const seen = seenOffersRef.current;
+        const hasNew = fresh.some((o) => seen.get(o.deliveryId) !== o.expiresAt);
+        seenOffersRef.current = new Map(fresh.map((o) => [o.deliveryId, o.expiresAt]));
+        setOffers(fresh);
+        if (hasNew) playOfferAlert();
+        // Détails d'une offre absents de l'état local : recharger une fois.
+        if (fresh.some((o) => !stateRefForOffers.current.some((d) => d.id === o.deliveryId))) {
+          void store.refresh();
+        }
+      } catch {
+        /* réseau : le prochain polling réessaiera, les offres affichées
+           expirent d'elles-mêmes via le compte à rebours */
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courierOnline, courierIdForOffers]);
+
+  // Horloge 1 s pour le compte à rebours, seulement quand une offre vit.
+  useEffect(() => {
+    if (!offers.length) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [offers.length]);
+
   const sub = currentCourier ? subscriptionOf(state, currentCourier.id) : undefined;
   const subActive = isSubscriptionActive(sub);
 
-  // Demandes en attente de ma ville, enrichies pour la demande express (v10) :
-  // même secteur que le livreur d'abord, puis les plus proches du retrait.
-  // L'ordre d'affichage ne crée aucun droit : le premier livreur abonné qui
-  // accepte remporte la course (garde atomique eq(status,'en_attente') en
-  // base + policy RLS « abonné actif de la ville »).
+  // Liste « Demandes » = SECOURS uniquement (dispatchOpen) : après les
+  // vagues d'offres aux livreurs les plus proches, la demande devient
+  // ouverte à tous les livreurs éligibles. Les demandes encore en vagues
+  // ne sont PAS listées ici comme libres — elles arrivent en offre
+  // prioritaire ci-dessus. Tri secours : prioritaire, même secteur, proche.
   const available = useMemo(
     () =>
       state.deliveries
-        .filter((d) => d.status === 'en_attente' && d.city === currentCourier?.city && !isStalePending(d))
+        .filter((d) => d.status === 'en_attente' && d.dispatchOpen && d.city === currentCourier?.city && !isStalePending(d))
         .map((d) => ({
           delivery: d,
           zoneMatch: currentCourier
@@ -312,6 +619,53 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     [state.deliveries, currentCourier?.id],
   );
   const activeRuns = myRuns.filter((d) => ['acceptee', 'recuperee', 'en_route'].includes(d.status));
+
+  // Acceptation (offre ou secours) : la RPC renvoie la raison exacte,
+  // affichée telle quelle — jamais un échec muet.
+  const handleAccept = async (deliveryId: string) => {
+    if (acceptingId !== null || offerBusyId !== null) return;
+    setAcceptError('');
+    setAcceptingId(deliveryId);
+    setOfferBusyId(deliveryId);
+    try {
+      const result = await store.acceptDelivery(deliveryId);
+      if (result.ok) {
+        setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+        const d = stateRefForOffers.current.find((x) => x.id === deliveryId);
+        if (d) openDelivery(d);
+        else setTab('courses');
+      } else {
+        setAcceptError(result.message);
+        if (['already_taken', 'not_offered', 'expired', 'not_found'].includes(result.reason)) {
+          setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+        }
+      }
+    } catch {
+      setAcceptError('Acceptation impossible (connexion). Vérifie ton internet puis réessaie.');
+    } finally {
+      setAcceptingId(null);
+      setOfferBusyId(null);
+    }
+  };
+
+  // Refus d'offre : gratuit, la demande passe au livreur suivant.
+  const handleRefuse = async (deliveryId: string) => {
+    if (offerBusyId !== null) return;
+    setAcceptError('');
+    setOfferBusyId(deliveryId);
+    try {
+      const ok = await store.refuseOffer(deliveryId);
+      setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+      if (!ok) {
+        setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+      }
+    } catch {
+      setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+      setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+    } finally {
+      setOfferBusyId(null);
+    }
+  };
 
   const delivered = myRuns.filter((d) => d.status === 'livree');
   const gainsToday = delivered.filter((d) => isToday(d.deliveredAt)).reduce((s, d) => s + d.price, 0);
@@ -348,7 +702,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
   const docsComplete = Boolean(
     (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
-    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+    (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
   );
   const gpsDenied = gpsStatus === 'denied';
   const gpsReal =
@@ -565,11 +920,34 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
       )}
 
+      {/* Offre(s) de dispatch prioritaire(s) : proposées aux livreurs en
+          ligne les plus proches, 30 s pour répondre, refus gratuit. */}
+      {currentCourier.online && offers.length > 0 && (
+        <div className="space-y-3 mt-4">
+          {acceptError && (
+            <p className="text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs font-semibold">
+              {acceptError}
+            </p>
+          )}
+          {offers.map((offer) => (
+            <OfferCard
+              key={`${offer.deliveryId}-${offer.expiresAt}`}
+              offer={offer}
+              delivery={state.deliveries.find((d) => d.id === offer.deliveryId)}
+              nowMs={nowMs}
+              busy={offerBusyId === offer.deliveryId}
+              onAccept={() => void handleAccept(offer.deliveryId)}
+              onRefuse={() => void handleRefuse(offer.deliveryId)}
+            />
+          ))}
+        </div>
+      )}
+
       {/* Onglets */}
       <div className="grid grid-cols-6 gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4">
         {(
           [
-            { key: 'demandes', label: `Demandes${available.length ? ` (${available.length})` : ''}` },
+            { key: 'demandes', label: offers.length ? `⚡ Offre (${offers.length})` : `Demandes${available.length ? ` (${available.length})` : ''}` },
             { key: 'courses', label: `Courses${activeRuns.length ? ` (${activeRuns.length})` : ''}` },
             { key: 'gains', label: 'Courses' },
             { key: 'stats', label: 'Stats' },
@@ -589,7 +967,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
       {tab === 'demandes' && (
         <div className="space-y-3">
-          {acceptError && (
+          {acceptError && offers.length === 0 && (
             <p className="text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs font-semibold">
               {acceptError}
             </p>
@@ -618,12 +996,27 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               </button>
             </div>
           ) : available.length === 0 ? (
-            <EmptyState text={`Aucune demande en attente à ${currentCourier.city} pour le moment. Reste en ligne : les nouvelles demandes de ta ville apparaîtront ici.`} />
+            <>
+              <p className="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 leading-relaxed">
+                Les nouvelles demandes sont d’abord <b>proposées en priorité aux livreurs en ligne
+                les plus proches</b> (offre de 30 s, refus gratuit). Cette liste ne contient que les
+                demandes <b>ouvertes à tous</b> après ces vagues.
+              </p>
+              <EmptyState text={`Aucune demande ouverte à tous à ${currentCourier.city} pour le moment. Reste en ligne : dès qu’une demande proche de toi arrivera, elle te sera proposée en offre prioritaire.`} />
+            </>
           ) : (
-            available.map(({ delivery: d, zoneMatch, distKm }) => (
+            <>
+              <p className="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 leading-relaxed">
+                📋 <b>Demandes ouvertes à tous les livreurs en ligne</b> (après les vagues d’offres
+                aux plus proches). Le premier qui accepte remporte la course.
+              </p>
+              {available.map(({ delivery: d, zoneMatch, distKm }) => (
               <div key={d.id} className={`bg-white border-2 rounded-2xl p-4 shadow-sm ${d.priority ? 'border-brand' : 'border-neutral-200'}`}>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-black text-lg text-neutral-900">{formatPrice(d.price)}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-black text-lg text-neutral-900">{formatPrice(d.price)}</span>
+                    <SpeedBadge speed={d.speed} />
+                  </span>
                   {d.priority ? (
                     <span className="text-[11px] font-black bg-brand text-white px-2 py-0.5 rounded-full">⚡ PRIORITAIRE</span>
                   ) : (
@@ -649,36 +1042,53 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 )}
                 <button
                   disabled={acceptingId !== null}
-                  onClick={async () => {
-                    if (acceptingId !== null) return;
-                    setAcceptError('');
-                    setAcceptingId(d.id);
-                    try {
-                      const ok = await store.acceptDelivery(d.id);
-                      if (ok) openDelivery(d);
-                      else {
-                        setAcceptError(
-                          'Cette course n’a pas pu être acceptée : elle a peut-être déjà été prise par un autre livreur, ou ton abonnement n’est pas actif. La liste a été actualisée.',
-                        );
-                      }
-                    } catch {
-                      setAcceptError('Acceptation impossible (connexion). Vérifie ton internet, actualise la liste et réessaie.');
-                    } finally {
-                      setAcceptingId(null);
-                    }
-                  }}
+                  onClick={() => void handleAccept(d.id)}
                   className="w-full mt-3 bg-brand text-white font-black py-2.5 rounded-xl disabled:bg-neutral-300"
                 >
                   {acceptingId === d.id ? 'Acceptation…' : 'Accepter cette course'}
                 </button>
               </div>
-            ))
+              ))}
+            </>
           )}
         </div>
       )}
 
       {tab === 'courses' && (
         <div className="space-y-3">
+          {activeRuns.length >= 2 && (
+            <div className="bg-neutral-950 rounded-2xl p-4">
+              <p className="text-white font-black text-sm">
+                🧭 Ordre des points — {activeRuns.length} courses regroupées
+              </p>
+              <p className="text-neutral-400 text-[11px] mt-0.5">
+                Ordre conseillé depuis ta position (retrait avant livraison pour chaque colis).
+                Touche un point pour ouvrir la course.
+              </p>
+              <div className="space-y-2 mt-3">
+                {orderedStops(activeRuns, currentCourier.position).map((stop, i) => (
+                  <button
+                    key={`${stop.delivery.id}-${stop.kind}`}
+                    onClick={() => openDelivery(stop.delivery)}
+                    className="w-full text-left bg-neutral-900 hover:bg-neutral-800 rounded-xl px-3 py-2.5 flex items-center gap-3 transition"
+                  >
+                    <span className="w-7 h-7 shrink-0 rounded-full bg-brand text-white font-black text-sm flex items-center justify-center">
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-white text-sm font-bold truncate">
+                        {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
+                      </span>
+                      <span className="block text-neutral-400 text-[11px]">
+                        {formatPrice(stop.delivery.price)} · {stop.delivery.parcelDescription}
+                      </span>
+                    </span>
+                    <SpeedBadge speed={stop.delivery.speed} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {myRuns.length === 0 ? (
             <EmptyState text="Tu n’as pas encore de course. Accepte une demande pour commencer !" />
           ) : (
@@ -689,7 +1099,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 className="w-full text-left bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm hover:border-brand transition"
               >
                 <div className="flex items-center justify-between mb-2">
-                  <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+                    <SpeedBadge speed={d.speed} />
+                  </span>
                   <StatusBadge status={d.status} />
                 </div>
                 <div className="space-y-1.5">
@@ -965,7 +1378,8 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
   // que l'admin n'a pas validé le dossier. Refus = aucun argent pris.
   const docsComplete = Boolean(
     (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
-    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+    (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
   );
   const canPay = currentCourier.verified && !currentCourier.suspended;
   const paymentStatus = (store as unknown as Record<string, unknown>).paymentReturnStatus as string | undefined;
@@ -1244,7 +1658,8 @@ function CourierProfilePanel() {
     (photoUrl ?? '') !== (currentCourier.photoUrl ?? '');
   const docsComplete = Boolean(
     (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
-    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+    (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
   );
 
   const save = async () => {

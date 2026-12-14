@@ -14,6 +14,8 @@ export interface AiObservation {
   photoReadable: boolean;
   idFacePresent: boolean;
   idReadable: boolean;
+  idBackReadable: boolean; // verso lisible (image 3)
+  idBackCoherent: boolean; // verso cohérent avec le recto (même document)
   documentType: 'cni' | 'permis' | 'autre' | 'inconnu';
   faceMatchScore: number; // 0-100, ressemblance visage photo / pièce
   nameMatch: 'exact' | 'partiel' | 'different' | 'illisible';
@@ -69,12 +71,17 @@ export function decideVerification(
     return { decision: 'a_renvoyer', score, reasons };
   }
   if (!obs.idReadable || !obs.idFacePresent) {
-    reasons.push('Pièce d’identité : image illisible ou sans visage. Renvoie une photo nette de ta CNI ou de ton permis.');
+    reasons.push('Pièce d’identité (recto) : image illisible ou sans visage. Renvoie une photo nette du recto de ta CNI ou de ton permis.');
+    return { decision: 'a_renvoyer', score, reasons };
+  }
+  if (!obs.idBackReadable) {
+    reasons.push('Verso de la pièce illisible ou absent. Retourne ta pièce et renvoie une photo nette du verso.');
     return { decision: 'a_renvoyer', score, reasons };
   }
 
   // Validation automatique : TOUS les critères, sans exception.
   const allOk =
+    obs.idBackCoherent &&
     obs.faceMatchScore >= FACE_MATCH_MIN &&
     obs.nameMatch === 'exact' &&
     (obs.documentType === 'cni' || obs.documentType === 'permis') &&
@@ -101,6 +108,9 @@ export function decideVerification(
   }
   if (obs.documentType !== 'cni' && obs.documentType !== 'permis') {
     reasons.push('Document non reconnu comme CNI ou permis de conduire.');
+  }
+  if (!obs.idBackCoherent) {
+    reasons.push('Verso incohérent avec le recto (document différent ou douteux).');
   }
   reasons.push('Dossier transmis à l’administration pour décision.');
   return { decision: 'a_verifier_admin', score, reasons };

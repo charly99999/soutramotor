@@ -27,6 +27,50 @@ export interface LatLng {
   lng: number;
 }
 
+/**
+ * Vitesse choisie par le client à la création (dispatch par vagues) :
+ *   • 'standard' : prix de base, peut être regroupée avec un autre colis
+ *     dans la même direction (max 2 courses actives par livreur) ;
+ *   • 'urgent'   : prix majoré, livreur dédié, jamais regroupée,
+ *     priorité d'attribution.
+ */
+export type DeliverySpeed = 'standard' | 'urgent';
+
+export const SPEED_LABELS: Record<DeliverySpeed, string> = {
+  standard: 'Standard',
+  urgent: 'Urgent',
+};
+
+/**
+ * Offre de dispatch reçue par le livreur connecté (RPC get_my_offers) :
+ * la demande lui est proposée en exclusivité de vague pendant 30 s,
+ * refus gratuit. distanceKm = distance livreur → retrait calculée par
+ * le serveur ; null si la position du livreur est inconnue (jamais
+ * inventée côté écran).
+ */
+export interface DeliveryOffer {
+  deliveryId: string;
+  wave: number;
+  offeredAt: string; // ISO
+  expiresAt: string; // ISO — fin des 30 s de l'offre
+  distanceKm: number | null;
+}
+
+/**
+ * État réel de la recherche d'un livreur (RPC get_dispatch_status),
+ * affiché au client : compteurs serveur uniquement, aucun faux compteur.
+ */
+export interface DispatchStatus {
+  /** Vague en cours (0 = pas encore de vague lancée). */
+  wave: number;
+  /** Nombre total de livreurs sollicités jusqu'ici. */
+  offeredCount: number;
+  /** Offres actuellement en cours d'examen (30 s chacune). */
+  activeOffers: number;
+  /** true = après les vagues, demande ouverte à tous les livreurs éligibles. */
+  dispatchOpen: boolean;
+}
+
 export interface City {
   name: string;
   center: LatLng;
@@ -58,9 +102,12 @@ export interface Courier {
   photoUrl: string | null;
   /** Pièce d'identité : soi/admin uniquement, via get_courier_documents. */
   idCardUrl: string | null;
+  /** Verso de la pièce : soi/admin uniquement, via get_courier_documents. */
+  idCardBackUrl: string | null;
   /** true/false si les documents ont été chargés, null = pas encore vérifié. */
   hasPhoto: boolean | null;
   hasIdCard: boolean | null;
+  hasIdCardBack: boolean | null;
   verified: boolean; // badge : validation IA automatique ou admin
   /** en_attente | valide_ia | valide_admin | a_verifier_admin | a_renvoyer | refuse */
   verificationStatus: string;
@@ -110,6 +157,16 @@ export interface Delivery {
   dropoff: LatLng;
   parcelDescription: string;
   price: number; // FCFA — 100 % pour le livreur, 0 % de commission
+  /** Vitesse choisie par le client ('standard' par défaut, anciennes demandes incluses). */
+  speed: DeliverySpeed;
+  /** Vague de dispatch en cours (0 = aucune vague encore lancée / inconnu). */
+  dispatchWave: number;
+  /**
+   * true = demande ouverte à tous les livreurs éligibles (liste de secours,
+   * après les vagues). Avant la migration dispatch (colonnes absentes),
+   * toutes les demandes sont ouvertes : c'est l'ancien comportement.
+   */
+  dispatchOpen: boolean;
   recipientName: string;
   /** Via get_delivery_contact uniquement ; null si non chargé/non autorisé. */
   recipientPhone: string | null;
@@ -251,6 +308,7 @@ export interface DeliveryContact {
 export interface CourierDocuments {
   photoUrl: string | null;
   idCardUrl: string | null;
+  idCardBackUrl: string | null;
 }
 
 /** État GPS global (livreur en ligne ou course active). */

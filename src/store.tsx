@@ -8,7 +8,8 @@ export {
 } from './lib/expiry';
 import type {
   AddressLabel, AppState, BusinessRequest, Courier, CourierDocuments, Delivery,
-  DeliveryContact, DeliveryStatus, GpsStatus, LatLng, PaymentReturnStatus, Profile,
+  DeliveryContact, DeliveryOffer, DeliverySpeed, DeliveryStatus, DispatchStatus,
+  GpsStatus, LatLng, PaymentReturnStatus, Profile,
   PromoCode, Rating, Referral, ReportStatus, Role, SavedAddress, Subscription,
   SupportReport,
 } from './types';
@@ -99,6 +100,11 @@ interface DeliveryRow {
   pickup_label: string; pickup_lat: number; pickup_lng: number;
   dropoff_label: string; dropoff_lat: number; dropoff_lng: number;
   parcel_description: string; price: number;
+  // Dispatch par vagues (migration parallèle) : absentes avant elle,
+  // repli propre dans mapDelivery / queryDeliveries.
+  speed?: string | null;
+  dispatch_wave?: number | null;
+  dispatch_open?: boolean | null;
   recipient_name: string;
   status: DeliveryStatus;
   created_at: string; pending_since?: string | null;
@@ -156,8 +162,11 @@ const COURIER_COLS_LEGACY =
 const SUBSCRIPTION_COLS =
   'id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at';
 const DELIVERY_COLS =
-  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at';
-const DELIVERY_COLS_LEGACY = DELIVERY_COLS.replace('pending_since, ', '').replace(', stuck_flagged_at, restitution_requested_at', '');
+  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at';
+const DELIVERY_COLS_LEGACY = DELIVERY_COLS
+  .replace('pending_since, ', '')
+  .replace('speed, dispatch_wave, dispatch_open, ', '')
+  .replace(', stuck_flagged_at, restitution_requested_at', '');
 const RATING_COLS = 'id, delivery_id, courier_id, client_id, stars, comment, created_at';
 const ADDRESS_COLS = 'id, client_id, label, address_text, lat, lng, created_at';
 const SUPPORT_COLS = 'id, reporter_id, delivery_id, category, message, status, created_at';
@@ -193,8 +202,10 @@ function mapCourier(
     plate: r.plate, city: r.city, zone: r.zone,
     photoUrl: d?.photoUrl ?? null,
     idCardUrl: d?.idCardUrl ?? null,
+    idCardBackUrl: d?.idCardBackUrl ?? null,
     hasPhoto: d ? Boolean(d.photoUrl) : null,
     hasIdCard: d ? Boolean(d.idCardUrl) : null,
+    hasIdCardBack: d ? Boolean(d.idCardBackUrl) : null,
     verified: r.verified,
     verificationStatus: r.verification_status ?? (r.verified ? 'valide_admin' : 'en_attente'),
     verificationMethod: (r.verification_method === 'ia' || r.verification_method === 'admin') ? r.verification_method : null,
@@ -284,6 +295,12 @@ function mapDelivery(
     dropoffLabel: r.dropoff_label, dropoff,
     parcelDescription: r.parcel_description,
     price: r.price,
+    // Dispatch : repli honnête si les colonnes n'existent pas encore —
+    // standard, aucune vague, demande ouverte (ancien comportement :
+    // liste visible par tous les livreurs éligibles de la ville).
+    speed: r.speed === 'urgent' ? 'urgent' : 'standard',
+    dispatchWave: typeof r.dispatch_wave === 'number' ? r.dispatch_wave : 0,
+    dispatchOpen: typeof r.dispatch_open === 'boolean' ? r.dispatch_open : true,
     recipientName: contact?.recipientName ?? r.recipient_name,
     recipientPhone: contact?.recipientPhone ?? null,
     confirmationCode: codeEntry?.code ?? null,
@@ -370,6 +387,22 @@ export type CompleteResult =
 
 export const MAX_CODE_ATTEMPTS = 5;
 
+/**
+ * Résultat honnête d'une acceptation (RPC accept_delivery) : la raison
+ * serveur exacte, traduite en message affichable — jamais un simple
+ * « ça n'a pas marché » quand le serveur sait pourquoi.
+ */
+export type AcceptDeliveryResult =
+  | { ok: true; message: string }
+  | {
+      ok: false;
+      reason:
+        | 'already_taken' | 'not_offered' | 'not_eligible' | 'urgent_solo'
+        | 'max_courses' | 'detour_too_big' | 'expired' | 'own_delivery'
+        | 'not_found' | 'busy' | 'network' | 'unknown';
+      message: string;
+    };
+
 export interface CreateDeliveryInput {
   city: string;
   pickupLabel: string;
@@ -378,6 +411,8 @@ export interface CreateDeliveryInput {
   dropoff: LatLng;
   parcelDescription: string;
   price: number;
+  /** Vitesse choisie par le client ; défaut 'standard' (relances anciennes). */
+  speed?: DeliverySpeed;
   recipientName: string;
   recipientPhone: string;
   /** Optionnel : clé d'idempotence fournie par l'écran (sinon gérée ici,
@@ -426,7 +461,7 @@ interface Store {
   submitSupportReport: (r: { deliveryId: string | null; category: string; message: string }) => Promise<boolean>;
   submitBusinessRequest: (r: { companyName: string; phone: string; estimatedVolume: string; message: string }) => Promise<boolean>;
   // Livreur
-  registerCourier: (c: Pick<Courier, 'name' | 'phone' | 'plate' | 'city' | 'zone' | 'photoUrl' | 'idCardUrl'> & { referralCode?: string }) => Promise<string | null>;
+  registerCourier: (c: Pick<Courier, 'name' | 'phone' | 'plate' | 'city' | 'zone' | 'photoUrl' | 'idCardUrl' | 'idCardBackUrl'> & { referralCode?: string }) => Promise<string | null>;
   /** Lance la vérification automatique IA du dossier ; message honnête retourné. */
   requestAiVerification: () => Promise<string>;
   /** Dernière trace de vérification (soi/admin) : méthode, score, raisons. */
@@ -434,7 +469,14 @@ interface Store {
   /** null = appliqué côté serveur ; sinon message honnête à afficher. */
   setOnline: (online: boolean) => Promise<string | null>;
   setCourierPosition: (lat: number, lng: number) => void;
-  acceptDelivery: (id: string) => Promise<boolean>;
+  /** Acceptation via RPC accept_delivery : résultat + raison honnête. */
+  acceptDelivery: (id: string) => Promise<AcceptDeliveryResult>;
+  /** Refus d'une offre de dispatch : gratuit, aucun impact sur le compte. */
+  refuseOffer: (id: string) => Promise<boolean>;
+  /** Offres de dispatch actives du livreur connecté (vagues, 30 s). */
+  getMyOffers: () => Promise<DeliveryOffer[]>;
+  /** État réel de la recherche d'un livreur (compteurs serveur) ou null. */
+  getDispatchStatus: (id: string) => Promise<DispatchStatus | null>;
   advanceDelivery: (id: string) => Promise<boolean>;
   completeDelivery: (id: string, code: string) => Promise<CompleteResult>;
   courierCancelRun: (id: string) => Promise<string | null>;
@@ -522,7 +564,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const queryDeliveries = async (build: (cols: string) => PromiseLike<any>): Promise<{ rows: DeliveryRow[]; error: unknown }> => {
     let res = await build(DELIVERY_COLS);
-    if (res.error && String(res.error.message ?? '').includes('pending_since')) {
+    const msg = String(res.error?.message ?? '');
+    if (
+      res.error &&
+      (msg.includes('pending_since') || msg.includes('speed') ||
+        msg.includes('dispatch_wave') || msg.includes('dispatch_open') ||
+        msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at'))
+    ) {
       res = await build(DELIVERY_COLS_LEGACY);
     }
     return { rows: (res.data as DeliveryRow[] | null) ?? [], error: res.error ?? null };
@@ -593,6 +641,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const docs: CourierDocuments = {
       photoUrl: (obj.photo_url ?? obj.photoUrl ?? null) as string | null,
       idCardUrl: (obj.id_card_url ?? obj.idCardUrl ?? null) as string | null,
+      idCardBackUrl: (obj.id_card_back_url ?? obj.idCardBackUrl ?? null) as string | null,
     };
     docsRef.current.set(courierId, docs);
     return docs;
@@ -605,7 +654,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       couriers: s.couriers.map((c) => {
         const d = docsRef.current.get(c.id);
         return d
-          ? { ...c, photoUrl: d.photoUrl, idCardUrl: d.idCardUrl, hasPhoto: Boolean(d.photoUrl), hasIdCard: Boolean(d.idCardUrl) }
+          ? { ...c, photoUrl: d.photoUrl, idCardUrl: d.idCardUrl, idCardBackUrl: d.idCardBackUrl, hasPhoto: Boolean(d.photoUrl), hasIdCard: Boolean(d.idCardUrl), hasIdCardBack: Boolean(d.idCardBackUrl) }
           : c;
       }),
       deliveries: s.deliveries.map((d) => {
@@ -846,8 +895,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           couriers.push({
             id: r.courier_id, name: contact.courierName ?? 'Livreur',
             phone: contact.courierPhone ?? '', plate: contact.courierPlate ?? '',
-            city: r.city, zone: '', photoUrl: null, idCardUrl: null,
-            hasPhoto: null, hasIdCard: null, verified: false, verificationStatus: 'en_attente', verificationMethod: null, verificationScore: null, suspended: false, verificationRefusedAt: null,
+            city: r.city, zone: '', photoUrl: null, idCardUrl: null, idCardBackUrl: null,
+            hasPhoto: null, hasIdCard: null, hasIdCardBack: null, verified: false, verificationStatus: 'en_attente', verificationMethod: null, verificationScore: null, suspended: false, verificationRefusedAt: null,
             online: false, lastSeenAt: null,
             position: pos ? { lat: pos.lat, lng: pos.lng } : null,
             positionUpdatedAt: pos?.updatedAt ?? null,
@@ -1314,14 +1363,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Le point de départ et la destination sont identiques : précisez deux lieux différents.');
       }
       if (!input.recipientPhone.trim()) throw new Error('Le téléphone du destinataire est obligatoire.');
-      if (!Number.isFinite(input.price) || input.price < 800) {
+      const speed: DeliverySpeed = input.speed === 'urgent' ? 'urgent' : 'standard';
+      if (!Number.isFinite(input.price) || input.price < 800 || (speed === 'urgent' && input.price < 1200)) {
         throw new Error('Le prix n’est pas encore calculé : patientez une seconde puis réessayez.');
       }
       // Idempotence : même demande réessayée (réponse réseau perdue,
       // double tap) = même idempotency_key, jamais deux demandes.
       const signature = JSON.stringify([
         me.id, input.city, input.pickup, input.dropoff, input.pickupLabel,
-        input.dropoffLabel, input.parcelDescription, input.price,
+        input.dropoffLabel, input.parcelDescription, input.price, speed,
         input.recipientName, input.recipientPhone,
       ]);
       if (createInFlightRef.current?.signature === signature) {
@@ -1350,6 +1400,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           dropoff_lng: input.dropoff.lng,
           parcel_description: input.parcelDescription,
           price: input.price,
+          speed,
           recipient_name: input.recipientName,
           recipient_phone: input.recipientPhone,
           confirmation_code: code,
@@ -1359,11 +1410,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
         let insertRes = await sb.from('deliveries').insert(row).select('id, created_at').single();
         const insertMsg = String(insertRes.error?.message ?? '');
-        if (insertRes.error && (insertMsg.includes('idempotency_key') || insertMsg.includes('pending_since'))) {
+        if (
+          insertRes.error &&
+          (insertMsg.includes('idempotency_key') || insertMsg.includes('pending_since') ||
+            insertMsg.includes('speed'))
+        ) {
           // Migration pas encore appliquée : même demande, sans les
           // nouvelles colonnes (l'idempotence serveur viendra avec elle).
           delete row.pending_since;
           delete row.idempotency_key;
+          delete row.speed;
           insertRes = await sb.from('deliveries').insert(row).select('id, created_at').single();
         }
         const { data: inserted, error } = insertRes;
@@ -1389,6 +1445,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           throw new Error('La demande n’a pas pu être publiée. Vérifiez votre connexion et réessayez.');
         }
         createAttemptRef.current = null;
+        // Dispatch par vagues : lancer tout de suite la première vague
+        // d'offres aux livreurs en ligne les plus proches. Échec ignoré
+        // (RPC pas encore déployée ou réseau) : la demande existe, les
+        // prochains appels/pollings feront avancer les vagues.
+        await sb.rpc('dispatch_pending_deliveries').then(() => undefined, () => undefined);
         const createdAt = (inserted as { created_at?: string } | null)?.created_at ?? nowIso;
         contactsRef.current.set(id, {
           at: Date.now(),
@@ -1409,6 +1470,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           pickupLabel: input.pickupLabel, pickup: input.pickup,
           dropoffLabel: input.dropoffLabel, dropoff: input.dropoff,
           parcelDescription: input.parcelDescription, price: input.price,
+          speed, dispatchWave: 0, dispatchOpen: false,
           recipientName: input.recipientName, recipientPhone: input.recipientPhone,
           id,
           clientId: me.id, clientName: me.name, clientPhone: me.phone,
@@ -1630,31 +1692,62 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async registerCourier(input) {
       const me = myProfile();
       if (!me) return 'Session expirée : reconnectez-vous.';
-      const { data: existingRow } = await sb.from('couriers')
-        .select('referral_code').eq('id', me.id).maybeSingle();
-      const payload: Record<string, unknown> = {
-        id: me.id, plate: input.plate, city: input.city, zone: input.zone,
-        photo_url: input.photoUrl, id_card_url: input.idCardUrl,
-      };
-      const hasCode = Boolean((existingRow as { referral_code?: string } | null)?.referral_code);
+      // Correctif 14 déc. : l'ancien UPSERT échouait en « permission
+      // denied » — ON CONFLICT DO UPDATE lit EXCLUDED.photo_url /
+      // id_card_url, colonnes illisibles en direct (protection des
+      // pièces). On enregistre via la RPC submit_courier_dossier
+      // (security definer) ; repli UPDATE simple (jamais d'upsert) si la
+      // RPC n'est pas encore appliquée.
+      const { data: rpcData, error: rpcError } = await sb.rpc('submit_courier_dossier', {
+        p_plate: input.plate, p_city: input.city, p_zone: input.zone,
+        p_photo_url: input.photoUrl, p_id_card_url: input.idCardUrl,
+        p_id_card_back_url: input.idCardBackUrl,
+      });
       let saved = false;
-      for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-        if (!hasCode) payload.referral_code = newReferralCode(input.name || me.name);
-        const { error } = await sb.from('couriers').upsert(payload, { onConflict: 'id' });
-        if (!error) saved = true;
-        else if (hasCode || (error as { code?: string }).code !== '23505') break;
+      if (!rpcError && (rpcData === 'ok' || rpcData === 'revalidation_required')) {
+        saved = true;
+      } else if (!rpcError && typeof rpcData === 'string') {
+        if (rpcData === 'incomplete_dossier') {
+          return 'Dossier incomplet : photo, pièce recto ET pièce verso sont obligatoires.';
+        }
+        if (rpcData === 'invalid_plate') return 'Vérifie l’immatriculation de ta moto : elle semble incomplète.';
+        if (rpcData === 'not_courier') return 'Ce compte n’est pas un compte livreur : contacte le support SOUTRAMOTOR.';
+      }
+      if (!saved) {
+        // Repli pré-migration recto/verso : UPDATE simple de ma ligne
+        // (créée par register-user), INSERT seulement si elle n'existe pas.
+        const payload: Record<string, unknown> = {
+          plate: input.plate, city: input.city, zone: input.zone,
+          photo_url: input.photoUrl, id_card_url: input.idCardUrl,
+        };
+        const { data: updated, error: updateError } = await sb.from('couriers')
+          .update(payload).eq('id', me.id).select('id');
+        if (!updateError && updated?.length) {
+          saved = true;
+        } else if (!updateError) {
+          for (let attempt = 0; attempt < 4 && !saved; attempt++) {
+            const { error } = await sb.from('couriers').insert({
+              id: me.id, ...payload,
+              referral_code: newReferralCode(input.name || me.name),
+            });
+            if (!error) saved = true;
+            else if ((error as { code?: string }).code !== '23505') break;
+          }
+        }
       }
       if (!saved) throw new Error('Enregistrement du profil livreur impossible. Réessayez.');
-      docsRef.current.set(me.id, { photoUrl: input.photoUrl, idCardUrl: input.idCardUrl });
+      docsRef.current.set(me.id, {
+        photoUrl: input.photoUrl, idCardUrl: input.idCardUrl,
+        idCardBackUrl: input.idCardBackUrl,
+      });
       let warning: string | null = null;
       if (input.referralCode && input.referralCode.trim()) {
         const { data, error } = await sb.rpc('register_referral', { p_code: input.referralCode.trim() });
         if (error || (typeof data === 'string' && data !== 'ok')) {
-          // Avant : code parrain erroné avalé en silence, sans seconde chance.
           warning = 'Profil enregistré, mais le code parrain n’a pas été accepté : vérifiez-le auprès de votre parrain.';
         }
       }
-      const existing = stateRef.current.subscriptions.find((s) => s.courierId === me.id);
+      const existing = stateRef.current.subscriptions.find((x) => x.courierId === me.id);
       if (!existing) {
         await sb.from('subscriptions').insert({
           courier_id: me.id, amount: SUBSCRIPTION_PRICE, status: 'inactif',
@@ -1689,8 +1782,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (!docs) docs = await fetchCourierDocuments(c.id);
         const photo = docs?.photoUrl ?? c.photoUrl;
         const idCard = docs?.idCardUrl ?? c.idCardUrl;
-        if (!photo || !idCard) {
-          return 'Dossier incomplet : ajoutez votre photo et votre pièce d’identité pour passer en ligne.';
+        const idCardBack = docs?.idCardBackUrl ?? c.idCardBackUrl;
+        if (!photo || !idCard || !idCardBack) {
+          return 'Dossier incomplet : ajoutez votre photo et votre pièce d’identité recto ET verso pour passer en ligne.';
         }
         // En ligne confirmé seulement après une position GPS réelle.
         if (!('geolocation' in navigator)) {
@@ -1736,35 +1830,141 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       handleFix(lat, lng);
     },
 
-    async acceptDelivery(id) {
+    async acceptDelivery(id): Promise<AcceptDeliveryResult> {
+      const fail = (
+        reason: Extract<AcceptDeliveryResult, { ok: false }>['reason'],
+        message: string,
+      ): AcceptDeliveryResult => ({ ok: false, reason, message });
       const c = myCourierFromState();
-      if (!c) return false;
-      if (c.suspended) return false;
+      if (!c) return fail('not_eligible', 'Profil livreur introuvable. Reconnecte-toi.');
+      if (c.suspended) {
+        return fail('not_eligible', 'Ton compte livreur est suspendu : tu ne peux pas accepter de course. Contacte l’administration.');
+      }
       const target = stateRef.current.deliveries.find((d) => d.id === id);
       if (target && isStalePending(target)) {
         await refresh();
-        return false;
+        return fail('expired', 'Cette demande a expiré (plus de 15 minutes sans livreur) : elle n’est plus proposée.');
       }
       const sub = stateRef.current.subscriptions.find((x) => x.courierId === c.id);
-      if (!isSubscriptionActive(sub)) return false;
-      return guard(`accept:${id}`, false, async () => {
-        const patch = { courier_id: c.id, status: 'acceptee' as const, accepted_at: new Date().toISOString() };
-        let res = await sb.from('deliveries').update(patch)
-          .eq('id', id).eq('status', 'en_attente')
-          .gte('pending_since', pendingCutoffIso()).select('id');
-        if (res.error && String(res.error.message ?? '').includes('pending_since')) {
-          res = await sb.from('deliveries').update(patch)
-            .eq('id', id).eq('status', 'en_attente')
-            .gte('created_at', pendingCutoffIso()).select('id');
-        }
-        if (res.error || !res.data?.length) {
+      if (!isSubscriptionActive(sub)) {
+        return fail('not_eligible', 'Ton abonnement n’est pas actif : tu ne peux pas accepter de course. Renouvelle ton abonnement pour recevoir des demandes.');
+      }
+      return guard<AcceptDeliveryResult>(
+        `accept:${id}`,
+        fail('busy', 'Acceptation déjà en cours…'),
+        async () => {
+          // Acceptation atomique côté serveur (dispatch par vagues) :
+          // la RPC vérifie l'offre, l'éligibilité, le regroupement
+          // (max 2 standard même direction, urgent toujours seul) et
+          // renvoie la raison exacte en cas de refus.
+          const { data, error } = await sb.rpc('accept_delivery', { p_delivery: id });
+          if (error && isMissingRpcError(error)) {
+            // Repli pré-migration dispatch : ancienne acceptation directe
+            // conditionnée au statut en_attente + fenêtre 15 min.
+            const patch = { courier_id: c.id, status: 'acceptee' as const, accepted_at: new Date().toISOString() };
+            let res = await sb.from('deliveries').update(patch)
+              .eq('id', id).eq('status', 'en_attente')
+              .gte('pending_since', pendingCutoffIso()).select('id');
+            if (res.error && String(res.error.message ?? '').includes('pending_since')) {
+              res = await sb.from('deliveries').update(patch)
+                .eq('id', id).eq('status', 'en_attente')
+                .gte('created_at', pendingCutoffIso()).select('id');
+            }
+            if (res.error || !res.data?.length) {
+              await refresh();
+              return fail('already_taken', 'Cette course n’a pas pu être acceptée : elle a peut-être déjà été prise par un autre livreur. La liste a été actualisée.');
+            }
+            await fetchDeliveryContact(id, true);
+            await refresh();
+            return { ok: true, message: 'Course acceptée ! Appelle le client et rends-toi au point de retrait.' };
+          }
+          if (error) {
+            return fail('network', 'Acceptation impossible (connexion). Vérifie ton internet puis réessaie : si l’offre a expiré entre-temps, elle te sera reproposée ou passera au livreur suivant.');
+          }
+          const result = String(data);
+          if (result === 'ok') {
+            await fetchDeliveryContact(id, true);
+            await refresh();
+            return { ok: true, message: 'Course acceptée ! Appelle le client et rends-toi au point de retrait.' };
+          }
           await refresh();
-          return false;
-        }
-        await fetchDeliveryContact(id, true);
-        await refresh();
-        return true;
+          switch (result) {
+            case 'already_taken':
+              return fail('already_taken', 'Trop tard : un autre livreur vient d’accepter cette course.');
+            case 'not_offered':
+              return fail('not_offered', 'Cette course ne t’est plus proposée (offre expirée ou passée à la vague suivante). Reste en ligne : la prochaine demande proche te sera proposée en priorité.');
+            case 'not_eligible':
+              return fail('not_eligible', 'Tu n’es pas éligible pour cette course en ce moment (abonnement, dossier validé et statut en ligne requis). Vérifie ton abonnement et ton dossier.');
+            case 'urgent_solo':
+              return fail('urgent_solo', 'Course URGENT : elle doit être faite seule, sans autre colis. Termine ta course en cours avant d’accepter une urgente.');
+            case 'max_courses':
+              return fail('max_courses', 'Tu as déjà 2 courses actives : c’est le maximum. Termine-en une avant d’en accepter une autre.');
+            case 'detour_too_big':
+              return fail('detour_too_big', 'Ce colis t’éloignerait trop de ta course en cours : il n’est pas regroupable avec ton trajet actuel.');
+            case 'expired':
+              return fail('expired', 'Cette demande a expiré (plus de 15 minutes sans livreur) : elle n’est plus proposée.');
+            case 'own_delivery':
+              return fail('own_delivery', 'C’est ta propre demande : tu ne peux pas l’accepter comme livreur.');
+            case 'not_found':
+              return fail('not_found', 'Cette demande n’existe plus (annulée ou expirée). La liste a été actualisée.');
+            default:
+              return fail('unknown', 'Cette course n’a pas pu être acceptée. La liste a été actualisée : réessaie sur une autre demande.');
+          }
+        },
+      );
+    },
+
+    async refuseOffer(id) {
+      return guard(`refuse:${id}`, false, async () => {
+        // Refus gratuit : la demande passe immédiatement au livreur
+        // suivant de la vague, sans aucun impact sur ton compte.
+        const { data, error } = await sb.rpc('refuse_offer', { p_delivery: id });
+        if (error) return false;
+        return data === 'ok' || data === true;
       });
+    },
+
+    async getMyOffers() {
+      const { data, error } = await sb.rpc('get_my_offers');
+      if (error || !Array.isArray(data)) return [];
+      const now = Date.now();
+      const offers: DeliveryOffer[] = [];
+      for (const row of data as Record<string, unknown>[]) {
+        const deliveryId = typeof row.delivery_id === 'string' ? row.delivery_id : null;
+        const expiresAt = typeof row.expires_at === 'string' ? row.expires_at : null;
+        if (!deliveryId || !expiresAt) continue;
+        if (new Date(expiresAt).getTime() <= now) continue; // déjà expirée
+        offers.push({
+          deliveryId,
+          wave: typeof row.wave === 'number' ? row.wave : 0,
+          offeredAt: typeof row.offered_at === 'string' ? row.offered_at : expiresAt,
+          expiresAt,
+          distanceKm: typeof row.distance_km === 'number' ? row.distance_km : null,
+        });
+      }
+      // L'offre qui expire le plus tôt d'abord (compte à rebours le plus court).
+      return offers.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt));
+    },
+
+    async getDispatchStatus(id) {
+      const { data, error } = await sb.rpc('get_dispatch_status', { p_delivery: id });
+      if (error || !data) return null;
+      let obj: Record<string, unknown> | null = null;
+      if (typeof data === 'string') {
+        try { obj = JSON.parse(data) as Record<string, unknown>; } catch { return null; }
+      } else if (Array.isArray(data)) {
+        obj = (data[0] as Record<string, unknown> | undefined) ?? null;
+      } else if (typeof data === 'object') {
+        obj = data as Record<string, unknown>;
+      }
+      if (!obj) return null;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      return {
+        wave: num(obj.wave),
+        offeredCount: num(obj.offered_count),
+        activeOffers: num(obj.active_offers),
+        dispatchOpen: obj.dispatch_open === true,
+      };
     },
 
     async advanceDelivery(id) {

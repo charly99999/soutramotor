@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bike, Camera, CheckCircle2, Flag, KeyRound, LifeBuoy, Navigation, Phone, RefreshCw, Share2, User, XCircle } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime, isExpiredDelivery, isPositionStale, isSubscriptionActive, pendingMinutesLeft, positionAgeLabel, publicTrackingUrl, subscriptionOf, MAX_CODE_ATTEMPTS, PENDING_EXPIRY_MINUTES } from '../store';
-import type { Delivery } from '../types';
+import type { Delivery, DispatchStatus } from '../types';
 import { CITIES } from '../data';
 import MapView from '../components/MapView';
 import EtaEstimate from '../components/EtaEstimate';
 import {
-  AddressLine, CourierVerificationBadge, RefreshButton, Stars, StatusBadge,
+  AddressLine, CourierVerificationBadge, RefreshButton, SpeedBadge, Stars, StatusBadge,
   SupportWhatsAppButton, withTimeout,
 } from '../components/ui';
 import { requireSupabase } from '../lib/supabase';
@@ -124,6 +124,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [advanceError, setAdvanceError] = useState('');
   const [ratingBusy, setRatingBusy] = useState(false);
   const [ratingError, setRatingError] = useState('');
+  // Recherche d'un livreur : compteurs réels du dispatch (RPC), jamais inventés.
+  const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null);
   const [showRestitution, setShowRestitution] = useState(false);
   const [restitutionReason, setRestitutionReason] = useState('');
   const [restitutionBusy, setRestitutionBusy] = useState(false);
@@ -207,6 +209,33 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deliveryId, myRole, deliveryStatus, codeNonce]);
+
+  // Statut de recherche VRAI, rafraîchi toutes les 5 s tant que la
+  // demande du client est en attente : livreurs sollicités, vague en
+  // cours, ou ouverture à tous. RPC absente/en erreur → null, et
+  // l'écran affiche un texte sans compteur plutôt qu'un faux chiffre.
+  useEffect(() => {
+    if (myRole !== 'client' || deliveryStatus !== 'en_attente') {
+      setDispatchStatus(null);
+      return;
+    }
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const status = await store.getDispatchStatus(deliveryId);
+        if (!cancelled) setDispatchStatus(status);
+      } catch {
+        if (!cancelled) setDispatchStatus(null);
+      }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deliveryId, myRole, deliveryStatus]);
 
   if (!delivery || !currentProfile) {
     return (
@@ -587,7 +616,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           <div className="text-2xl font-black text-neutral-900">{formatPrice(delivery.price)}</div>
           <div className="text-xs text-neutral-500">{delivery.city} — {formatDateTime(delivery.createdAt)}</div>
         </div>
-        <StatusBadge status={delivery.status} />
+        <span className="flex items-center gap-1.5">
+          <SpeedBadge speed={delivery.speed} />
+          <StatusBadge status={delivery.status} />
+        </span>
       </div>
 
       <MapView
@@ -678,18 +710,47 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </p>
       )}
 
-      {/* Demande express (v10) — côté client en attente : la demande est en
-          ce moment proposée aux livreurs en ligne abonnés du secteur. */}
+      {/* Recherche d'un livreur — compteurs RÉELS du dispatch par vagues
+          (RPC get_dispatch_status, rafraîchi toutes les 5 s). Si la RPC
+          ne répond pas, aucun compteur n'est affiché : jamais de faux
+          « X livreurs sollicités ». */}
       {isClient && delivery.status === 'en_attente' && (
         <div className="text-xs font-semibold text-neutral-600 bg-white border border-neutral-200 rounded-xl px-3 py-2.5 mt-3">
-          <p>
-            🔎 Recherche d'un livreur… Ta demande est proposée en ce moment aux livreurs <b>en ligne</b> et{' '}
-            <b>abonnés</b> de ta ville. Le premier qui accepte viendra vers toi et t’appellera
-            au {delivery.clientPhone}.
-          </p>
+          {dispatchStatus ? (
+            <>
+              <p>
+                🔎 <b>Recherche d'un livreur…</b>{' '}
+                {dispatchStatus.offeredCount > 0 ? (
+                  <>
+                    {dispatchStatus.offeredCount} livreur{dispatchStatus.offeredCount > 1 ? 's' : ''} sollicité{dispatchStatus.offeredCount > 1 ? 's' : ''} jusqu’ici
+                    {dispatchStatus.activeOffers > 0
+                      ? `, dont ${dispatchStatus.activeOffers} en train d’examiner ta demande (30 s chacun)`
+                      : ''}
+                    .
+                  </>
+                ) : (
+                  <>Aucun livreur sollicité pour le moment : dès qu’un livreur en ligne proche de toi sera disponible, ta demande lui sera proposée en priorité.</>
+                )}
+              </p>
+              <p className="mt-1">
+                {dispatchStatus.dispatchOpen
+                  ? '📋 Ta demande est maintenant ouverte à tous les livreurs en ligne de ta ville.'
+                  : dispatchStatus.wave > 0
+                    ? `Ta demande est proposée par vagues aux livreurs les plus proches (vague ${dispatchStatus.wave} en cours), puis élargie si besoin.`
+                    : 'Ta demande va être proposée aux livreurs en ligne les plus proches de toi.'}
+                {' '}Le livreur qui accepte viendra vers toi et t’appellera au {delivery.clientPhone}.
+              </p>
+            </>
+          ) : (
+            <p>
+              🔎 <b>Recherche d'un livreur…</b> Ta demande est proposée aux livreurs <b>en ligne</b> et{' '}
+              <b>abonnés</b> de ta ville, d’abord les plus proches de toi. Le livreur qui accepte
+              viendra vers toi et t’appellera au {delivery.clientPhone}.
+            </p>
+          )}
           <p className="mt-1.5 text-brand-dark">
             ⏱️ Sans livreur, cette demande expire dans {pendingMinutesLeft(delivery, nowTick) ?? PENDING_EXPIRY_MINUTES} min.
-            Vous pouvez l'annuler à tout moment ci-dessous.
+            Tu peux l’annuler librement à tout moment ci-dessous.
           </p>
         </div>
       )}
@@ -719,6 +780,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   dropoff: delivery.dropoff,
                   parcelDescription: delivery.parcelDescription,
                   price: delivery.price,
+                  speed: delivery.speed,
                   recipientName: delivery.recipientName,
                   recipientPhone: recipientPhone || delivery.clientPhone,
                 });
@@ -827,7 +889,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               <div className="mt-0.5">
                 <CourierVerificationBadge
                   verified={contact?.courierVerified ?? courier?.verified}
-                  docsComplete={Boolean(courier?.photoUrl && courier?.idCardUrl)}
+                  docsComplete={Boolean(courier?.photoUrl && courier?.idCardUrl && courier?.idCardBackUrl)}
                 />
               </div>
               <div className="text-xs text-neutral-500 mt-1">
@@ -966,6 +1028,38 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       )}
       {isClient && delivery.status === 'livree' && (alreadyRated || rated) && (
         <p className="text-center text-sm text-green-700 font-semibold mt-4">Merci ! Ta note a été enregistrée. ✅</p>
+      )}
+
+      {/* Règles d'annulation — matrice claire, identique pour les deux côtés */}
+      {(isClient || isMyRun) && !['livree', 'annulee'].includes(delivery.status) && (
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4">
+          <p className="font-black text-neutral-900 text-sm">Annulations : comment ça marche</p>
+          <ul className="text-xs text-neutral-600 leading-relaxed mt-2 space-y-1.5 list-none">
+            <li>
+              🟢 <b>Demande en attente :</b> le client peut l’annuler librement à tout moment,
+              sans frais, tant qu’aucun livreur n’a accepté.
+            </li>
+            <li>
+              🟡 <b>Course acceptée mais coincée</b> (plus de 30 min sans récupération du colis) :
+              l’annulation et la relance sont possibles — appelle d’abord le livreur, puis le
+              support si tu es sans réponse.
+            </li>
+            <li>
+              🔴 <b>Colis déjà récupéré :</b> plus d’annulation ni de remise en vente. En cas de
+              problème, c’est la <b>restitution</b> du colis, coordonnée avec le support.
+            </li>
+            <li>
+              🏍️ <b>Le livreur annule avant récupération :</b> la course est automatiquement
+              relancée auprès des autres livreurs (demande prioritaire), le client n’a rien à refaire.
+            </li>
+          </ul>
+          {isClient && stuckMinutes !== null && delivery.status === 'acceptee' && (
+            <SupportWhatsAppButton
+              className="mt-3"
+              message="Bonjour SOUTRAMOTOR, ma course est acceptée depuis plus de 30 minutes sans récupération du colis. Je demande son annulation et sa relance."
+            />
+          )}
+        </div>
       )}
 
       {/* Annulation — côté client : résultat vérifié avant de revenir en
@@ -1181,6 +1275,31 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   </>
                 )}
               </div>
+            </div>
+          )}
+          {/* Protocole destinataire absent — côté livreur en route */}
+          {delivery.status === 'en_route' && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4">
+              <p className="font-black text-amber-900 text-sm">🚪 Destinataire absent ? Voici le protocole</p>
+              <ol className="text-xs text-amber-800 leading-relaxed mt-2 space-y-1.5 list-decimal list-inside">
+                <li><b>Appelle le destinataire</b> dès ton arrivée{recipientPhone ? ` (${recipientName} — ${recipientPhone})` : ''}.</li>
+                <li><b>Attends 5 minutes</b> sur place.</li>
+                <li><b>Rappelle une 2ᵉ fois</b> (destinataire, puis le client si besoin).</li>
+                <li>Toujours absent : <b>prends une photo du lieu</b> (devanture / point de rendez-vous) comme preuve de ton passage, via « photo du colis remis » ci-dessus.</li>
+                <li>Ne laisse jamais le colis sans le code : <b>contacte le support</b> ci-dessous, qui organisera le retour / la restitution du colis avec le client.</li>
+              </ol>
+              {recipientPhone && (
+                <a
+                  href={`tel:${recipientPhone}`}
+                  className="mt-3 bg-neutral-900 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm"
+                >
+                  <Phone className="w-4 h-4" /> Appeler le destinataire
+                </a>
+              )}
+              <SupportWhatsAppButton
+                className="mt-2"
+                message="Bonjour SOUTRAMOTOR, je suis livreur sur place et le destinataire est absent après deux appels et 5 minutes d’attente. Que dois-je faire du colis ?"
+              />
             </div>
           )}
           {delivery.status === 'livree' && (

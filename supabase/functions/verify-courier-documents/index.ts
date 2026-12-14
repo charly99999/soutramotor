@@ -74,8 +74,9 @@ async function imageToInline(
 
 const PROMPT = (name: string, plate: string) => `
 Tu contrôles le dossier d'un livreur moto en Côte d'Ivoire pour SOUTRAMOTOR.
-Image 1 : photo du visage du livreur. Image 2 : sa pièce d'identité
-(CNI ivoirienne ou permis de conduire).
+Image 1 : photo du visage du livreur. Image 2 : RECTO de sa pièce
+ d'identité (CNI ivoirienne ou permis de conduire). Image 3 : VERSO
+de la même pièce.
 Nom déclaré sur le compte : « ${name} ». Plaque déclarée : « ${plate} ».
 
 Réponds UNIQUEMENT en JSON avec exactement ces champs :
@@ -83,7 +84,9 @@ Réponds UNIQUEMENT en JSON avec exactement ces champs :
   "photoFacePresent": boolean,   // un visage humain visible sur l'image 1
   "photoReadable": boolean,      // image 1 nette, pas floue/noire/vide
   "idFacePresent": boolean,      // photo d'identité avec visage sur l'image 2
-  "idReadable": boolean,         // pièce lisible (texte et visage)
+  "idReadable": boolean,         // recto lisible (texte et visage)
+  "idBackReadable": boolean,     // verso lisible (image 3 nette, texte visible)
+  "idBackCoherent": boolean,     // verso cohérent avec le recto : même type de document, éléments compatibles (numéro, mentions) ; doute = false
   "documentType": "cni" | "permis" | "autre" | "inconnu",
   "faceMatchScore": number,      // 0-100 : probabilité que les deux visages soient la même personne. Sois prudent : en cas de doute, note bas.
   "nameMatch": "exact" | "partiel" | "different" | "illisible", // nom lu sur la pièce vs nom du compte (ordre nom/prénom indifférent, accents indifférents)
@@ -101,6 +104,7 @@ async function askGemini(
   plate: string,
   photo: { mimeType: string; data: string },
   idCard: { mimeType: string; data: string },
+  idCardBack: { mimeType: string; data: string },
 ): Promise<AiObservation> {
   const res = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -113,6 +117,7 @@ async function askGemini(
             { text: PROMPT(name, plate) },
             { inlineData: photo },
             { inlineData: idCard },
+            { inlineData: idCardBack },
           ],
         }],
         generationConfig: { responseMimeType: 'application/json', temperature: 0 },
@@ -129,6 +134,8 @@ async function askGemini(
     photoReadable: Boolean(o.photoReadable),
     idFacePresent: Boolean(o.idFacePresent),
     idReadable: Boolean(o.idReadable),
+    idBackReadable: Boolean(o.idBackReadable),
+    idBackCoherent: Boolean(o.idBackCoherent),
     documentType: ['cni', 'permis', 'autre', 'inconnu'].includes(o.documentType)
       ? o.documentType : 'inconnu',
     faceMatchScore: Math.max(0, Math.min(100, Number(o.faceMatchScore) || 0)),
@@ -163,7 +170,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (userErr || !uid) return json({ error: 'Session invalide.' }, 401);
 
     const { data: courier } = await admin.from('couriers')
-      .select('id, plate, photo_url, id_card_url, verified, suspended, verification_status, verification_method')
+      .select('id, plate, photo_url, id_card_url, id_card_back_url, verified, suspended, verification_status, verification_method')
       .eq('id', uid).maybeSingle();
     if (!courier) return json({ error: 'Profil livreur introuvable.' }, 404);
     if (courier.suspended) {
@@ -172,10 +179,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (courier.verified) {
       return json({ decision: 'valide', message: 'Dossier déjà validé.' });
     }
-    if (!courier.photo_url || !courier.id_card_url || !courier.plate) {
+    if (!courier.photo_url || !courier.id_card_url || !courier.id_card_back_url || !courier.plate) {
       return json({
         decision: 'a_renvoyer',
-        message: 'Dossier incomplet : photo, pièce d’identité et plaque sont obligatoires.',
+        message: 'Dossier incomplet : photo, pièce d’identité recto ET verso et plaque sont obligatoires.',
       });
     }
 
@@ -213,7 +220,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const photo = await imageToInline(courier.photo_url, supabaseUrl);
     const idCard = await imageToInline(courier.id_card_url, supabaseUrl);
-    if (!photo || !idCard) {
+    const idCardBack = await imageToInline(courier.id_card_back_url, supabaseUrl);
+    if (!photo || !idCard || !idCardBack) {
       await admin.rpc('ai_record_verification', {
         p_courier: uid, p_decision: 'a_renvoyer', p_score: 0,
         p_reasons: 'Image illisible ou format non accepté : renvoie une photo nette (JPG/PNG).',
@@ -221,7 +229,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       });
       return json({
         decision: 'a_renvoyer',
-        message: 'Tes images sont illisibles : renvoie une photo nette de ton visage et de ta pièce.',
+        message: 'Tes images sont illisibles : renvoie une photo nette de ton visage et de ta pièce recto et verso.',
       });
     }
 
@@ -229,7 +237,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     try {
       obs = await askGemini(
         apiKey, Deno.env.get('GEMINI_MODEL') ?? 'gemini-2.5-flash',
-        name, courier.plate, photo, idCard,
+        name, courier.plate, photo, idCard, idCardBack,
       );
     } catch (e) {
       return await recordFallback(
@@ -250,7 +258,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const messages = {
       valide: '✅ Dossier validé automatiquement : tu peux maintenant payer ton abonnement et travailler.',
       a_verifier_admin: 'Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR. Tu pourras payer dès validation — aucun argent ne t’est demandé avant.',
-      a_renvoyer: 'Tes documents ne sont pas lisibles : renvoie une photo nette de ton visage et de ta pièce d’identité, puis relance la vérification.',
+      a_renvoyer: 'Tes documents ne sont pas lisibles : renvoie une photo nette de ton visage et de ta pièce d’identité recto et verso, puis relance la vérification.',
     } as const;
     return json({
       decision: result.decision,

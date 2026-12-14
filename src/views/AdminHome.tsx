@@ -145,7 +145,7 @@ function useDebouncedSearch(onResetPage: () => void) {
   return { input, setInput, query };
 }
 
-interface DocsState { photo: string | null; idCard: string | null; viewed: boolean; error: string; note: string; trace?: string }
+interface DocsState { photo: string | null; idCard: string | null; idCardBack: string | null; viewed: boolean; error: string; note: string; trace?: string }
 
 export default function AdminHome() {
   const store = useStore();
@@ -429,7 +429,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
   useEffect(() => { void load(); }, [load, reloadTick]);
 
   const viewDocs = (c: Row) => run(`docs-${c.id}`, async () => {
-    setDocs((d) => ({ ...d, [c.id]: { photo: null, idCard: null, viewed: false, error: '', note: 'Chargement des documents…' } }));
+    setDocs((d) => ({ ...d, [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, error: '', note: 'Chargement des documents…' } }));
     try {
       const trace = await store.getVerificationTrace(c.id).catch(() => null);
       const traceText = trace
@@ -439,11 +439,13 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       const o = firstRow(data);
       const photo = pickStr(o, ['photo_url', 'photoUrl', 'photo', 'profile_photo_url']);
       const idCard = pickStr(o, ['id_card_url', 'idCardUrl', 'id_card', 'identity_url', 'document_url', 'piece_url']);
+      const idCardBack = pickStr(o, ['id_card_back_url', 'idCardBackUrl']);
       setDocs((d) => ({
         ...d,
         [c.id]: {
-          photo, idCard, viewed: true, error: '', trace: traceText,
-          note: !idCard ? 'Aucune pièce d’identité dans le dossier : validation impossible, demandez-la au livreur.' : '',
+          photo, idCard, idCardBack, viewed: true, error: '', trace: traceText,
+          note: !idCard ? 'Aucune pièce d’identité (recto) dans le dossier : validation impossible, demandez-la au livreur.'
+            : !idCardBack ? 'Verso de la pièce absent : dossier incomplet, validation impossible tant que le livreur n’a pas ajouté le verso.' : '',
         },
       }));
     } catch (e) {
@@ -452,18 +454,19 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       const local = state.couriers.find((x) => x.id === c.id);
       const photo = c.photo_url ?? local?.photoUrl ?? null;
       const idCard = c.id_card_url ?? local?.idCardUrl ?? null;
+      const idCardBack = c.id_card_back_url ?? local?.idCardBackUrl ?? null;
       if (photo || idCard) {
         setDocs((d) => ({
           ...d,
           [c.id]: {
-            photo, idCard, viewed: true, error: '',
+            photo, idCard, idCardBack, viewed: true, error: '',
             note: `RPC get_courier_documents indisponible (${errText(e)}) — images affichées depuis l’ancienne fiche. Appliquez la migration pour le circuit privé.`,
           },
         }));
       } else {
         setDocs((d) => ({
           ...d,
-          [c.id]: { photo: null, idCard: null, viewed: false, error: `Documents inaccessibles : ${errText(e)}`, note: '' },
+          [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, error: `Documents inaccessibles : ${errText(e)}`, note: '' },
         }));
       }
     }
@@ -472,7 +475,8 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
   const verify = (c: Row, verified: boolean) => run(`verify-${c.id}`, async () => {
     const doc = docs[c.id];
     if (!doc?.viewed) { fail('Ouvrez d’abord les documents du livreur : le badge ne se pose qu’après contrôle visuel.'); return; }
-    if (verified && !doc.idCard) { fail('Pas de pièce d’identité au dossier : validation du badge impossible.'); return; }
+    if (verified && !doc.idCard) { fail('Pas de pièce d’identité (recto) au dossier : validation du badge impossible.'); return; }
+    if (verified && !doc.idCardBack) { fail('Verso de la pièce absent : dossier incomplet, validation du badge impossible.'); return; }
     const name = c.profiles?.name ?? 'ce livreur';
     if (!window.confirm(verified
       ? `Valider le badge « Vérifié » de ${name} ? Vous confirmez avoir contrôlé sa photo et sa pièce d’identité.`
@@ -611,7 +615,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                 {/* Documents : photo + pièce, avant toute vérification */}
                 <button onClick={() => void viewDocs(c)} disabled={busy[`docs-${c.id}`]}
                   className="mt-3 w-full py-2.5 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black flex items-center justify-center gap-1.5">
-                  <Eye className="w-4 h-4" /> {busy[`docs-${c.id}`] ? 'Chargement…' : doc?.viewed ? 'Revoir photo + pièce d’identité' : 'Voir photo + pièce d’identité'}
+                  <Eye className="w-4 h-4" /> {busy[`docs-${c.id}`] ? 'Chargement…' : doc?.viewed ? 'Revoir photo + pièce recto/verso' : 'Voir photo + pièce recto/verso'}
                 </button>
                 {doc && (
                   <div className="mt-2 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
@@ -630,7 +634,13 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                           {doc.idCard
                             ? <a href={doc.idCard} target="_blank" rel="noreferrer"><img src={doc.idCard} alt={`Pièce d’identité de ${name}`} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
                             : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Pièce d’identité absente</div>}
-                          <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité (CNI / permis)</figcaption>
+                          <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — RECTO (CNI / permis)</figcaption>
+                        </figure>
+                        <figure>
+                          {doc.idCardBack
+                            ? <a href={doc.idCardBack} target="_blank" rel="noreferrer"><img src={doc.idCardBack} alt={`Verso de la pièce d’identité de ${name}`} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
+                            : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Verso absent — dossier incomplet</div>}
+                          <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — VERSO</figcaption>
                         </figure>
                       </div>
                     )}
@@ -640,7 +650,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     </p>
                     <div className="grid grid-cols-2 gap-2 mt-2">
                       <button onClick={() => void verify(c, true)}
-                        disabled={!doc.viewed || !doc.idCard || busy[`verify-${c.id}`] || Boolean(c.verified)}
+                        disabled={!doc.viewed || !doc.idCard || !doc.idCardBack || busy[`verify-${c.id}`] || Boolean(c.verified)}
                         className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
                         {c.verified ? 'Déjà vérifié ✓' : busy[`verify-${c.id}`] ? '…' : '✅ Valider la vérification'}
                       </button>
