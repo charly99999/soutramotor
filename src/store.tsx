@@ -497,7 +497,6 @@ interface Store {
   /** Documents d'un livreur via RPC (soi/admin), fusionnés dans state. */
   getCourierDocuments: (courierId: string, force?: boolean) => Promise<CourierDocuments | null>;
   // Admin
-  validateSubscription: (courierId: string) => Promise<boolean>;
   suspendCourier: (courierId: string, suspended?: boolean) => Promise<boolean>;
   verifyCourier: (courierId: string) => Promise<boolean>;
   adminRevenueStats: () => Promise<Record<string, unknown> | null>;
@@ -2175,43 +2174,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     // ── Admin ────────────────────────────────────────────────────────────────
 
-    async validateSubscription(courierId) {
-      return guard(`validate-sub:${courierId}`, false, async () => {
-        const nowMs = Date.now();
-        const nowIso = new Date(nowMs).toISOString();
-        const existing = stateRef.current.subscriptions.find((x) => x.courierId === courierId);
-        let ok = false;
-        if (existing) {
-          const base =
-            existing.endsAt && new Date(existing.endsAt).getTime() > nowMs
-              ? new Date(existing.endsAt).getTime()
-              : nowMs;
-          const { data, error } = await sb.from('subscriptions')
-            .update({
-              status: 'actif',
-              starts_at: existing.startsAt ?? nowIso,
-              ends_at: new Date(base + 30 * 24 * 3600_000).toISOString(),
-              validated_at: nowIso,
-            })
-            .eq('id', existing.id).select('id');
-          ok = !error && Boolean(data?.length);
-        } else {
-          const { error } = await sb.from('subscriptions').insert({
-            courier_id: courierId, amount: SUBSCRIPTION_PRICE, status: 'actif',
-            starts_at: nowIso, ends_at: new Date(nowMs + 30 * 24 * 3600_000).toISOString(),
-            validated_at: nowIso,
-          });
-          ok = !error;
-        }
-        if (!ok) return false;
-        // NB : valider un abonnement ne marque PLUS le profil « vérifié » :
-        // le badge vient du contrôle des documents (verifyCourier).
-        await sb.rpc('apply_referral_bonus', { p_referred: courierId })
-          .then(() => undefined, () => undefined);
-        await refresh();
-        return true;
-      });
-    },
 
     async suspendCourier(courierId, suspended = true) {
       return guard(`suspend:${courierId}`, false, async () => {

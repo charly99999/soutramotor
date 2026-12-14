@@ -517,31 +517,6 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
     }
   });
 
-  /** Valider/prolonger +30 j SANS toucher au badge vérifié. Double-clic gardé. */
-  const validateSub = (c: Row) => run(`valsub-${c.id}`, async () => {
-    if (!supabase) return;
-    const name = c.profiles?.name ?? 'ce livreur';
-    const sub = c._sub as Row | null;
-    const active = sub?.status === 'actif' && sub?.ends_at && new Date(sub.ends_at).getTime() > Date.now();
-    if (!window.confirm(`${active ? 'Prolonger' : 'Valider'} l’abonnement de ${name} de 30 jours ?\n\nVérifiez d’abord la preuve du paiement (SasPay / Wave / MTN). Ceci ne pose PAS le badge « Vérifié » : la vérification d’identité se fait séparément, après contrôle des documents.`)) return;
-    try {
-      const now = Date.now();
-      const nowIso = new Date(now).toISOString();
-      const base = sub?.ends_at && new Date(sub.ends_at).getTime() > now ? new Date(sub.ends_at).getTime() : now;
-      const endsAt = new Date(base + 30 * 24 * 3600000).toISOString();
-      const res = sub?.id
-        ? await supabase.from('subscriptions').update({ status: 'actif', starts_at: sub.starts_at ?? nowIso, ends_at: endsAt, validated_at: nowIso }).eq('id', sub.id).select('id')
-        : await supabase.from('subscriptions').insert({ courier_id: c.id, amount: SUBSCRIPTION_PRICE, status: 'actif', starts_at: nowIso, ends_at: endsAt, validated_at: nowIso }).select('id');
-      if (res.error) throw res.error;
-      // Bonus parrainage éventuel (une seule fois, côté serveur).
-      await supabase.rpc('apply_referral_bonus', { p_referred: c.id }).then(undefined, () => undefined);
-      ok(`Abonnement de ${name} actif jusqu’au ${formatDate(endsAt)}. Badge vérifié inchangé.`);
-      setReloadTick((t) => t + 1);
-      await refreshStore();
-    } catch (e) {
-      fail(`Validation de l’abonnement impossible : ${errText(e)}`);
-    }
-  });
 
   return (
     <div>
@@ -664,11 +639,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-2 mt-3">
-                  <button onClick={() => void validateSub(c)} disabled={busy[`valsub-${c.id}`]}
-                    className={`py-2.5 rounded-xl text-xs font-black disabled:bg-neutral-300 disabled:text-white ${active ? 'bg-green-100 text-green-800' : 'bg-green-600 text-white'}`}>
-                    {busy[`valsub-${c.id}`] ? 'Validation…' : active ? 'Prolonger +30 j' : 'Valider +30 jours'}
-                  </button>
+                <div className="mt-3">
                   {suspended ? (
                     <button onClick={() => void setSuspension(c, false)} disabled={busy[`susp-${c.id}`]}
                       className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
@@ -1065,7 +1036,7 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         return;
       } catch (e) { lastErr = e; }
     }
-    fail(`Réconciliation automatique indisponible (${errText(lastErr)}). Rattrapage manuel honnête : 1) vérifiez dans le tableau de bord SasPay que la transaction est bien encaissée (référence ci-dessus) ; 2) seulement si c’est confirmé, allez dans Livreurs → « Valider +30 jours » pour ce livreur ; 3) ne validez jamais sur la seule parole du livreur.`);
+    fail(`Réconciliation automatique indisponible (${errText(lastErr)}). Vérifiez dans le tableau de bord SasPay que la transaction est bien encaissée (référence ci-dessus) : l’activation est automatique après paiement SasPay, aucune validation manuelle n’existe.`);
   });
 
   const stalePending = sessions.filter((s) => s.status === 'pending'
