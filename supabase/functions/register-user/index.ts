@@ -39,6 +39,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       password?: unknown;
       name?: unknown;
       role?: unknown;
+      recovery_email?: unknown;
     };
 
     // ── Validation ──────────────────────────────────────────────────────────
@@ -54,8 +55,25 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (typeof payload.password !== 'string' || payload.password.length < 6) {
       return json({ error: 'Mot de passe trop court : 6 caractères minimum.' }, 400);
     }
+    if (payload.password.length > 128) {
+      return json({ error: 'Mot de passe trop long : 128 caractères maximum.' }, 400);
+    }
     if (typeof payload.name !== 'string' || !payload.name.trim()) {
       return json({ error: 'Le nom est obligatoire.' }, 400);
+    }
+    if (payload.name.trim().length > 120) {
+      return json({ error: 'Nom trop long : 120 caractères maximum.' }, 400);
+    }
+    // E-mail de récupération optionnel (mot de passe oublié) : validé ici,
+    // stocké dans profiles.recovery_email (illisible en SELECT direct).
+    let recoveryEmail: string | null = null;
+    if (payload.recovery_email !== undefined && payload.recovery_email !== null
+        && String(payload.recovery_email).trim() !== '') {
+      const candidate = String(payload.recovery_email).trim().toLowerCase();
+      if (candidate.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(candidate)) {
+        return json({ error: 'E-mail de récupération invalide.' }, 400);
+      }
+      recoveryEmail = candidate;
     }
     if (payload.role !== 'client' && payload.role !== 'courier') {
       return json({ error: 'Rôle invalide : « client » ou « courier » attendu.' }, 400);
@@ -101,7 +119,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // ── Ligne profiles ──────────────────────────────────────────────────────
     const { error: profileError } = await admin
       .from('profiles')
-      .insert({ id: userId, phone: phoneIntl, name, role });
+      .insert({ id: userId, phone: phoneIntl, name, role, recovery_email: recoveryEmail });
     if (profileError) {
       // Rollback : pas de compte Auth orphelin sans profil.
       await admin.auth.admin.deleteUser(userId).catch(() => undefined);
@@ -118,7 +136,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (role === 'courier') {
       const { error: courierError } = await admin
         .from('couriers')
-        .insert({ id: userId, plate: '', city: 'Abidjan', zone: '' });
+        .insert({
+          id: userId, plate: '', city: 'Abidjan', zone: '',
+          verified: false, online: false, suspended: false,
+          rating_avg: 0, rating_count: 0,
+        });
       if (courierError) {
         console.error('register-user: insertion couriers échouée', courierError);
         await admin

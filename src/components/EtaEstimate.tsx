@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { etaMinutes, haversineKm, roadRoute, trafficCoefficient } from '../lib/geo';
+import { etaMinutes, haversineKm, roadRoute, trafficCoefficient, FALLBACK_URBAN_SPEED_KMH } from '../lib/geo';
+import { withTimeout } from './ui';
 import { isPositionStale, positionAgeLabel } from '../store';
 import type { LatLng } from '../types';
 
@@ -27,6 +28,8 @@ interface Props {
 interface EtaState {
   minutes: number;
   peak: boolean;
+  /** Vrai si le service d’itinéraire n’a pas répondu : estimation grossière. */
+  rough?: boolean;
 }
 
 export default function EtaEstimate({
@@ -37,7 +40,7 @@ export default function EtaEstimate({
   showStaleMessage = false,
 }: Props) {
   const [eta, setEta] = useState<EtaState | null>(null);
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const lastCalcRef = useRef<{ pos: LatLng; targetKey: string; at: number } | null>(null);
 
   // Réévalue la fraîcheur GPS toutes les 15 s : si la position devient
@@ -69,19 +72,34 @@ export default function EtaEstimate({
     }
     lastCalcRef.current = { pos: courierPos, targetKey, at: now };
     let cancelled = false;
-    void roadRoute(courierPos, target).then((route) => {
-      if (cancelled) return;
-      setEta({
-        minutes: etaMinutes(route),
-        peak: trafficCoefficient() > 1,
+    // Pendant le recalcul (≤ 8 s), l’ancienne estimation reste affichée :
+    // elle est étiquetée « environ » et disparaît dès que le GPS devient périmé.
+    // Timeout dur : si le service d’itinéraire ne répond pas en 8 s, on
+    // affiche une estimation grossière étiquetée comme telle, pas un blocage.
+    void withTimeout(roadRoute(courierPos, target), 8_000)
+      .then((route) => {
+        if (cancelled) return;
+        setEta({
+          minutes: etaMinutes(route),
+          peak: trafficCoefficient() > 1,
+          rough: route.source === 'estimation',
+        });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        const km = haversineKm(courierPos, target) * 1.35;
+        setEta({
+          minutes: Math.max(1, Math.round(((km / FALLBACK_URBAN_SPEED_KMH) * 60) * trafficCoefficient())),
+          peak: trafficCoefficient() > 1,
+          rough: true,
+        });
       });
-    });
     return () => {
       cancelled = true;
     };
     // posKey/targetKey résument les coordonnées ; stale couvre la fraîcheur.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [posKey, targetKey, stale]);
+  }, [posKey, targetKey, stale, tick]);
 
   if (stale) {
     if (!showStaleMessage) return null;
@@ -102,7 +120,9 @@ export default function EtaEstimate({
         🏍️ {label} dans environ {eta.minutes} min
       </p>
       <p className="text-[11px] text-neutral-500 mt-0.5">
-        Estimation d’après la position GPS du livreur et le trajet routier
+        {eta.rough
+          ? 'Estimation approximative (service d’itinéraire injoignable) d’après la position GPS du livreur'
+          : 'Estimation d’après la position GPS du livreur et le trajet routier'}
         {eta.peak ? ', heure de pointe prise en compte' : ''} — ce n’est pas du
         trafic en temps réel, le temps réel peut varier.
       </p>

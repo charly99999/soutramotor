@@ -4,10 +4,12 @@
 // ou des jours, comme l'ancienne commande fantôme). Le client garde
 // le choix d'annuler à tout moment pendant l'attente, et peut
 // relancer une demande identique après expiration.
-// Côté serveur : RPC expire_stale_deliveries() (voir
-// supabase/migration_expiration_15min.sql) + pg_cron si disponible.
+// L'horloge est `pending_since` (début de l'attente EN COURS), pas
+// `created_at` : une relance crée une nouvelle demande avec un nouveau
+// pending_since, elle repart donc pour 15 minutes pleines.
+// Côté serveur : RPC expire_stale_deliveries() + pg_cron si disponible.
 // Côté app : ces helpers servent de filet (filtre livreur, compte à
-// rebours vrai calculé depuis created_at, message d'expiration).
+// rebours vrai, message d'expiration).
 
 export const PENDING_EXPIRY_MINUTES = 15;
 export const PENDING_EXPIRY_MS = PENDING_EXPIRY_MINUTES * 60_000;
@@ -19,15 +21,24 @@ export const EXPIRY_REASON =
 interface ExpiryFields {
   status: string;
   createdAt: string;
+  /** Début de l'attente en cours ; repli createdAt si absent (anciennes lignes). */
+  pendingSince?: string | null;
   adminCloseReason?: string | null;
 }
 
-/** Demande encore en attente mais plus vieille que 15 minutes. */
+/** Instant de départ de l'attente en cours (pending_since, sinon created_at). */
+export function pendingStartMs(d: ExpiryFields): number | null {
+  const raw = d.pendingSince ?? d.createdAt;
+  const t = Date.parse(raw);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** Demande encore en attente mais en attente depuis plus de 15 minutes. */
 export function isStalePending(d: ExpiryFields, now: number = Date.now()): boolean {
   if (d.status !== 'en_attente') return false;
-  const created = Date.parse(d.createdAt);
-  if (Number.isNaN(created)) return false;
-  return now - created > PENDING_EXPIRY_MS;
+  const start = pendingStartMs(d);
+  if (start === null) return false;
+  return now - start > PENDING_EXPIRY_MS;
 }
 
 /** Demande expirée (annulée automatiquement faute de livreur). */
@@ -44,13 +55,16 @@ export function pendingMinutesLeft(
   now: number = Date.now(),
 ): number | null {
   if (d.status !== 'en_attente') return null;
-  const created = Date.parse(d.createdAt);
-  if (Number.isNaN(created)) return null;
-  const leftMs = created + PENDING_EXPIRY_MS - now;
+  const start = pendingStartMs(d);
+  if (start === null) return null;
+  const leftMs = start + PENDING_EXPIRY_MS - now;
   return Math.max(0, Math.ceil(leftMs / 60_000));
 }
 
-/** Borne ISO : les livreurs ne voient que les demandes créées après. */
+/**
+ * Borne ISO : les livreurs ne voient que les demandes dont le
+ * pending_since est postérieur à cette borne.
+ */
 export function pendingCutoffIso(now: number = Date.now()): string {
   return new Date(now - PENDING_EXPIRY_MS).toISOString();
 }

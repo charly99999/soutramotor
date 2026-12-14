@@ -2,65 +2,46 @@
 // Reçoit les événements SasPay et active AUTOMATIQUEMENT l'abonnement
 // du livreur (+30 jours) dès qu'un paiement d'abonnement est confirmé.
 //
-// ⚠️ DÉPLOIEMENT : cette fonction doit être déployée SANS vérification JWT
-//    (SasPay n'envoie pas de JWT Supabase) :
-//      supabase functions deploy saspay-webhook --no-verify-jwt
-//    Sa sécurité ne repose pas sur un JWT mais sur la SIGNATURE SasPay
-//    (doc officielle, page « Webhooks ») :
-//      • headers « X-Webhook-Signature » (HMAC-SHA256 hex, minuscules),
-//        « X-Webhook-Timestamp » (secondes Unix) et « X-Webhook-Event » ;
-//      • message signé = « {timestamp}.{corps brut} », clé = le secret de
-//        signature du webhook (SASPAY_WEBHOOK_SECRET, fourni par le
-//        tableau de bord SasPay à la création du webhook) ;
-//      • DEUX contrôles : âge du timestamp (rejet si écart > 5 minutes,
-//        anti-rejeu) PUIS signature recalculée sur le corps BRUT, comparée
-//        en temps constant. Toute requête non conforme est rejetée avant
-//        le moindre traitement.
+// ⚠️ DÉPLOIEMENT : SANS vérification JWT (SasPay n'envoie pas de JWT
+//    Supabase) :  supabase functions deploy saspay-webhook --no-verify-jwt
+//    Sécurité = SIGNATURE SasPay : headers « X-Webhook-Signature »
+//    (HMAC-SHA256 hex), « X-Webhook-Timestamp » (secondes Unix),
+//    message signé = « {timestamp}.{corps brut} », clé =
+//    SASPAY_WEBHOOK_SECRET. Âge du timestamp (≤ 5 min, anti-rejeu) PUIS
+//    signature recalculée sur le corps BRUT, comparée en temps constant.
 //
-// ⚠️ Forme de l'événement (doc officielle) : l'enveloppe est
-//    { event: 'transaction.success', data: { id, reference, type, status,
-//    amount, fee, charged, net_amount, fee_charge_mode, currency, country,
-//    network, msisdn } }. Point crucial : data ne contient NI les metadata
-//    de la session de checkout NI l'id de la session. Le lien
-//    transaction → session → livreur se fait donc par RÉCONCILIATION :
-//      1. si data.metadata.courier_id est présent (non documenté, lu par
-//         défense), on l'utilise après vérification du montant ;
-//      2. sinon, pour chaque session encore « pending » dans
-//         saspay_sessions, on interroge GET /checkout-sessions/{id}/status/
-//         (l'API revérifie l'état réel côté gateway) et on retient la
-//         session PAID dont transaction_id / transaction_reference
-//         correspond à la transaction reçue.
+// Forme de l'événement : { event: 'transaction.success', data: { id,
+// reference, type, status, amount, currency, network, … } }. data ne
+// contient NI les metadata de la session NI l'id de la session : le lien
+// transaction → session → livreur se fait par RÉCONCILIATION sur
+// saspay_sessions (statut réel relu via GET /checkout-sessions/{id}/status/).
 //
-// Traitement d'un « transaction.success » valide :
-//   1. Montant = 2 000 XOF exactement et devise XOF — sinon journalisé
-//      « invalid », rien n'est activé.
-//   2. Idempotence : la référence de transaction est « réclamée » dans
-//      saspay_events (référence UNIQUE, voir migration_saspay.sql). Un
-//      événement déjà « processed » n'ajoute JAMAIS 30 jours une deuxième
-//      fois ; un événement resté en échec est retraité. Deuxième verrou :
-//      la session est marquée « paid » AVANT l'activation ; en cas de
-//      renvoi, si elle est déjà « paid » pour cette référence ET que
-//      l'abonnement a déjà été validé à/après son paid_at (paiement
-//      SasPay), l'activation a déjà eu lieu — on clôt en doublon sans
-//      rajouter 30 jours. Sinon, l'activation est (re)faite normalement.
-//   3. Activation : même logique que validateSubscription() dans l'app —
-//      statut 'actif', fin = max(fin actuelle si encore valide,
-//      maintenant) + 30 jours, validated_at = maintenant,
-//      payment_method = 'saspay' (le réseau exact reste dans
-//      saspay_events.network + le payload brut).
-//   4. Parrainage (lot V4) : apply_referral_bonus() (+7 jours au parrain,
-//      une seule fois par filleul). Un échec du bonus ne fait JAMAIS
-//      échouer le paiement déjà activé.
-//   5. Échec / annulation : journalisés, rien n'est activé.
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+// Corrections audit 14 déc. 2026 :
+//   • Claim atomique de l'événement AVANT tout traitement
+//     (claim_saspay_event / saspay_events_processed) : un événement rejoué
+//     ou reçu en parallèle ne peut plus activer deux fois. Un événement
+//     « processing » récent renvoie 500 pour que SasPay réessaie ; un
+//     événement en échec / non rapproché / bloqué > 10 min est réclamable.
+//   • Réconciliation sur TOUTES les sessions pending, paginée (fini la
+//     fenêtre des 50 dernières qui perdait les paiements lents), avec
+//     nettoyage des sessions failed/expired anciennes à chaque événement.
+//   • Activation par la RPC atomique activate_subscription_atomic :
+//     idempotente par référence de paiement (même référence = jamais deux
+//     fois ; deux paiements distincts = deux activations légitimes),
+//     verrou de ligne, plafond now + 400 jours.
+//   • Le paiement ne pose PLUS verified = true : le badge « vérifié » est
+//     un contrôle admin des pièces (admin_verify_courier), pas un paiement.
+//   • Livreur suspendu : le paiement est enregistré et les jours conservés,
+//     mais le statut reste « suspendu » — payer ne lève pas une suspension.
+// Prérequis : migration_corrections_2026-12-14.sql appliquée.
+import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
 
 const SUBSCRIPTION_PRICE_FCFA = 2000;
 const EXPECTED_CURRENCY = 'XOF';
-const THIRTY_DAYS_MS = 30 * 24 * 3600_000;
 const TIMESTAMP_TOLERANCE_S = 300; // 5 minutes (doc SasPay)
 const DEFAULT_API_BASE = 'https://api.saspay.me/api/v1';
-const RECONCILE_MAX_SESSIONS = 50; // borne le temps de réponse (timeout webhook : 15 s)
-const RECONCILE_WINDOW_MS = 30 * 24 * 3600_000;
+const RECONCILE_PAGE_SIZE = 200;
+const RECONCILE_CONCURRENCY = 10;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -91,7 +72,9 @@ function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-type AdminClient = ReturnType<typeof createClient>;
+// Client service_role sans schéma typé généré : any explicite.
+// deno-lint-ignore no-explicit-any
+type AdminClient = SupabaseClient<any, any, any>;
 
 interface SaspaySessionRow {
   session_id: string;
@@ -101,12 +84,17 @@ interface SaspaySessionRow {
   paid_at: string | null;
 }
 
-/** Interroge le statut réel d'une session SasPay (filet de réconciliation). */
+const SESSION_COLUMNS =
+  'session_id, courier_id, status, transaction_reference, paid_at';
+
+/** Interroge le statut réel d'une session SasPay (réconciliation). */
 async function fetchSessionStatus(
   apiBase: string,
   secret: string,
   sessionId: string,
-): Promise<{ status?: string; transaction_id?: string | null; transaction_reference?: string | null } | null> {
+): Promise<
+  { status?: string; transaction_id?: string | null; transaction_reference?: string | null } | null
+> {
   try {
     const res = await fetch(`${apiBase}/checkout-sessions/${sessionId}/status/`, {
       headers: { Authorization: `Bearer ${secret}` },
@@ -127,6 +115,70 @@ async function fetchSessionStatus(
     return envelope?.data ?? null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Cherche, parmi TOUTES les sessions pending (pagination par pages de 200,
+ * vérifications de statut par lots parallèles), celle dont la transaction
+ * PAID correspond à l'événement. Aucune borne de fenêtre : un paiement lent
+ * ne sort plus du scan. Les sessions dont le statut SasPay est FAILED /
+ * EXPIRED / CANCELLED sont marquées comme telles au passage (nettoyage),
+ * pour qu'elles ne soient plus rescannées à chaque événement.
+ */
+async function reconcilePendingSession(
+  admin: AdminClient,
+  apiBase: string,
+  secret: string,
+  transactionId: string,
+  transactionReference: string,
+): Promise<SaspaySessionRow | null> {
+  let from = 0;
+  for (;;) {
+    const { data: rows, error } = await admin
+      .from('saspay_sessions')
+      .select(SESSION_COLUMNS)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true })
+      .range(from, from + RECONCILE_PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = (rows ?? []) as SaspaySessionRow[];
+    if (page.length === 0) return null;
+
+    for (let i = 0; i < page.length; i += RECONCILE_CONCURRENCY) {
+      const batch = page.slice(i, i + RECONCILE_CONCURRENCY);
+      const statuses = await Promise.all(
+        batch.map((row) => fetchSessionStatus(apiBase, secret, row.session_id)),
+      );
+      for (let j = 0; j < batch.length; j++) {
+        const st = statuses[j];
+        if (!st?.status) continue;
+        const upper = st.status.toUpperCase();
+        if (upper === 'PAID') {
+          const idMatches =
+            transactionId !== '' && st.transaction_id === transactionId;
+          const refMatches =
+            transactionReference !== '' &&
+            st.transaction_reference === transactionReference;
+          if (idMatches || refMatches) return batch[j];
+        } else if (
+          upper === 'FAILED' || upper === 'EXPIRED' || upper === 'CANCELLED'
+        ) {
+          // Session morte côté SasPay : on la sort du pending (best-effort).
+          await admin
+            .from('saspay_sessions')
+            .update({
+              status: upper.toLowerCase(),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('session_id', batch[j].session_id)
+            .eq('status', 'pending')
+            .then(undefined, () => undefined);
+        }
+      }
+    }
+    if (page.length < RECONCILE_PAGE_SIZE) return null;
+    from += RECONCILE_PAGE_SIZE;
   }
 }
 
@@ -193,35 +245,43 @@ Deno.serve(async (req: Request): Promise<Response> => {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
+  // Journal historique saspay_events (support / réconciliation admin).
+  // Upsert sur la référence unique : un rejeu met à jour, ne duplique pas.
   const journal = async (
     outcome: string,
     extra: { sessionId?: string | null; courierId?: string | null } = {},
   ): Promise<void> => {
-    await admin
-      .from('saspay_events')
-      .insert({
-        event: event || 'unknown',
-        transaction_id: transactionId || null,
-        transaction_reference: transactionReference || null,
-        session_id: extra.sessionId ?? null,
-        courier_id: extra.courierId ?? null,
-        amount: Number.isFinite(amountNumber) ? amountNumber : null,
-        currency: typeof data.currency === 'string' ? data.currency : null,
-        network: typeof data.network === 'string' ? data.network : null,
-        outcome,
-        raw: payload,
-      })
-      .then(undefined, () => undefined);
+    const row = {
+      event: event || 'unknown',
+      transaction_id: transactionId || null,
+      transaction_reference: transactionReference || null,
+      session_id: extra.sessionId ?? null,
+      courier_id: extra.courierId ?? null,
+      amount: Number.isFinite(amountNumber) ? amountNumber : null,
+      currency: typeof data.currency === 'string' ? data.currency : null,
+      network: typeof data.network === 'string' ? data.network : null,
+      outcome,
+      raw: payload,
+      updated_at: new Date().toISOString(),
+    };
+    if (transactionReference) {
+      await admin
+        .from('saspay_events')
+        .upsert(row, { onConflict: 'transaction_reference' })
+        .then(undefined, () => undefined);
+    } else {
+      await admin.from('saspay_events').insert(row).then(undefined, () => undefined);
+    }
   };
 
-  // Test depuis le tableau de bord + événements qui ne nous concernent pas.
   if (event === 'webhook.test') {
     await journal('ignored');
     return json({ received: true, test: true });
   }
   if (event !== 'transaction.success') {
-    // transaction.failed / transaction.cancelled / settlement.* / … :
-    // journalisés, jamais d'activation.
+    // transaction.failed / cancelled / settlement.* : journalisés, jamais
+    // d'activation. (Un remboursement ne désactive rien automatiquement :
+    // à traiter par l'admin, visible dans saspay_events.)
     await journal('ignored');
     return json({ received: true, ignored: event || null });
   }
@@ -236,249 +296,169 @@ Deno.serve(async (req: Request): Promise<Response> => {
     (data.status === undefined || data.status === 'SUCCESS');
 
   if (!isValidSubscriptionPayment) {
-    // Journalisé pour le support, mais 200 : rien à activer, inutile que
-    // SasPay réessaie.
     await journal('invalid');
     return json({ received: true, ignored: 'invalid_subscription_payment' });
   }
 
-  // ── 4. Résolution session → livreur ────────────────────────────────────────
-  let session: SaspaySessionRow | null = null;
-  let courierId = '';
-
-  const metadata = data.metadata;
-  if (metadata && typeof metadata.courier_id === 'string' && metadata.courier_id) {
-    // Lecture défensive (non documentée) : la metadata de la session
-    // ressortirait dans l'événement. On retrouve la session correspondante
-    // si elle est identifiable, sinon on fait confiance au courier_id
-    // APRÈS le verrou d'idempotence ci-dessous.
-    courierId = metadata.courier_id;
-    if (typeof metadata.session_id === 'string' && metadata.session_id) {
-      const { data: row } = await admin
-        .from('saspay_sessions')
-        .select('session_id, courier_id, status, transaction_reference, paid_at')
-        .eq('session_id', metadata.session_id)
-        .maybeSingle();
-      if (row) session = row as SaspaySessionRow;
-    }
-  }
-
-  if (!session) {
-    // Réconciliation : sessions encore « pending » des 30 derniers jours.
-    const sinceIso = new Date(Date.now() - RECONCILE_WINDOW_MS).toISOString();
-    const { data: pendingRows } = await admin
-      .from('saspay_sessions')
-      .select('session_id, courier_id, status, transaction_reference, paid_at')
-      .eq('status', 'pending')
-      .gte('created_at', sinceIso)
-      .order('created_at', { ascending: false })
-      .limit(RECONCILE_MAX_SESSIONS);
-    for (const row of (pendingRows ?? []) as SaspaySessionRow[]) {
-      const st = await fetchSessionStatus(apiBase, saspaySecret, row.session_id);
-      if (!st || st.status !== 'PAID') continue;
-      const idMatches = transactionId !== '' && st.transaction_id === transactionId;
-      const refMatches =
-        transactionReference !== '' && st.transaction_reference === transactionReference;
-      if (idMatches || refMatches) {
-        session = row;
-        break;
-      }
-    }
-    if (session) courierId = session.courier_id;
-  }
-
-  if (!courierId) {
-    // Paiement valide mais aucun livreur identifiable : journalisé pour
-    // traitement manuel par l'admin, 200 (un renvoi ne changerait rien
-    // tant que la session n'est pas retrouvée).
-    await journal('unmatched');
-    console.error('saspay-webhook: transaction sans session correspondante', transactionReference);
-    return json({ received: true, ignored: 'unmatched_session' });
-  }
-
-  // ── 5. Idempotence : réclamer la référence de transaction ─────────────────
-  let claimWasDuplicate = false;
-  const { error: claimError } = await admin.from('saspay_events').insert({
-    event,
-    transaction_id: transactionId || null,
-    transaction_reference: transactionReference,
-    session_id: session?.session_id ?? null,
-    courier_id: courierId,
-    amount: amountNumber,
-    currency: data.currency,
-    network: typeof data.network === 'string' ? data.network : null,
-    outcome: 'received',
-    raw: payload,
-  });
+  // ── 4. Claim atomique de l'événement AVANT tout traitement ────────────────
+  const eventId = transactionReference;
+  const { data: claim, error: claimError } = await admin.rpc(
+    'claim_saspay_event',
+    {
+      p_event_id: eventId,
+      p_event: event,
+      p_transaction_reference: transactionReference,
+    },
+  );
   if (claimError) {
-    if (claimError.code === '23505') {
-      // Référence déjà connue : déjà traitée → ne rien refaire ;
-      // restée en échec → on retente l'activation ci-dessous.
-      const { data: existing } = await admin
-        .from('saspay_events')
-        .select('outcome')
-        .eq('transaction_reference', transactionReference)
-        .maybeSingle();
-      if (existing?.outcome === 'processed') {
-        return json({ received: true, duplicate: true });
-      }
-      // Référence déjà réclamée mais traitement inachevé (incident lors
-      // d'une tentative précédente) : on retente, sous le contrôle du
-      // verrou « session déjà payée » ci-dessous.
-      claimWasDuplicate = true;
-    } else {
-      // Autre erreur (ex. migration non appliquée) : 500 pour que SasPay
-      // réessaie — jamais d'activation sans journal fiable.
-      console.error('saspay-webhook: claim impossible', claimError);
-      return json({ error: 'Journal de paiement indisponible.' }, 500);
-    }
+    // Migration non appliquée ou base indisponible : 500 pour que SasPay
+    // réessaie — jamais d'activation sans claim fiable.
+    console.error('saspay-webhook: claim impossible', claimError);
+    return json({ error: 'Journal de paiement indisponible.' }, 500);
   }
-
-  // En retentative, la session a pu échapper à la résolution de l'étape 4
-  // (la réconciliation ne scanne que les sessions « pending », et les
-  // metadata peuvent ne porter que le courier_id) : on la retrouve alors
-  // directement par la référence de transaction.
-  if (claimWasDuplicate && !session) {
-    const { data: paidRow } = await admin
-      .from('saspay_sessions')
-      .select('session_id, courier_id, status, transaction_reference, paid_at')
-      .eq('transaction_reference', transactionReference)
+  if (claim !== 'claimed') {
+    // Déjà traité, ou traitement concurrent en cours. Dans le second cas,
+    // un 500 fait réessayer SasPay : si le premier traitement a crashé,
+    // l'événement redevient réclamable après 10 minutes ; s'il a réussi,
+    // le rejeu tombera sur 'processed' et l'activation idempotente.
+    const { data: existing } = await admin
+      .from('saspay_events_processed')
+      .select('outcome')
+      .eq('event_id', eventId)
       .maybeSingle();
-    if (paidRow) session = paidRow as SaspaySessionRow;
-  }
-
-  // Deuxième verrou — chemin de RETENTATIVE après un incident : la session
-  // est marquée « paid » AVANT l'activation (étape 6). Si elle l'est déjà
-  // pour CETTE référence, deux cas :
-  //   - l'abonnement du livreur a déjà été validé à/après le paid_at de la
-  //     session, en paiement SasPay → l'activation a déjà eu lieu lors de
-  //     la tentative précédente : on clôt l'événement en « processed »
-  //     SANS rajouter 30 jours une seconde fois ;
-  //   - sinon, l'incident a eu lieu avant ou pendant l'activation → on
-  //     poursuit le traitement normal (étapes 6 et 7).
-  if (session && session.status === 'paid' && session.transaction_reference === transactionReference) {
-    let alreadyActivated = false;
-    if (session.paid_at) {
-      const { data: subRow } = await admin
-        .from('subscriptions')
-        .select('payment_method, validated_at')
-        .eq('courier_id', courierId)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const sub = subRow as { payment_method?: string; validated_at?: string | null } | null;
-      alreadyActivated = Boolean(
-        sub &&
-        sub.payment_method === 'saspay' &&
-        sub.validated_at &&
-        new Date(sub.validated_at).getTime() >= new Date(session.paid_at).getTime(),
-      );
-    }
-    if (alreadyActivated) {
-      await admin
-        .from('saspay_events')
-        .update({ outcome: 'processed', updated_at: new Date().toISOString() })
-        .eq('transaction_reference', transactionReference);
+    if (existing?.outcome === 'processed') {
       return json({ received: true, duplicate: true });
     }
+    return json({ error: 'Événement déjà en cours de traitement.' }, 500);
   }
 
-  // ── 6. Marquage de la session « paid » AVANT l'activation ─────────────────
-  // Si le traitement meurt après cette étape, le renvoi de SasPay
-  // retrouvera la session déjà payée et le verrou ci-dessus décidera — à
-  // partir de l'état réel de l'abonnement — s'il faut activer ou clore en
-  // doublon. (Avant : la session n'était marquée qu'à la toute fin, et un
-  // incident entre l'activation et ce marquage pouvait rajouter 30 jours.)
-  if (session && session.status !== 'paid') {
+  const completeEvent = async (outcome: string): Promise<void> => {
     await admin
-      .from('saspay_sessions')
-      .update({
-        status: 'paid',
-        transaction_id: transactionId || null,
-        transaction_reference: transactionReference,
-        paid_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('session_id', session.session_id)
+      .rpc('complete_saspay_event', { p_event_id: eventId, p_outcome: outcome })
       .then(undefined, () => undefined);
-  }
+  };
 
-  // ── 7. Activation de l'abonnement (+30 jours) ──────────────────────────────
   try {
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
+    // Nettoyage des vieilles sessions (best-effort, ne bloque jamais).
+    await admin.rpc('cleanup_saspay_sessions').then(undefined, () => undefined);
 
-    const { data: existing, error: selectError } = await admin
-      .from('subscriptions')
-      .select('*')
-      .eq('courier_id', courierId)
-      .order('created_at', { ascending: false })
-      .limit(1)
+    // ── 5. Résolution session → livreur ─────────────────────────────────────
+    let session: SaspaySessionRow | null = null;
+    let courierId = '';
+
+    // Rejeu après incident : la session est peut-être déjà marquée paid
+    // pour cette référence.
+    const { data: paidRow } = await admin
+      .from('saspay_sessions')
+      .select(SESSION_COLUMNS)
+      .eq('transaction_reference', transactionReference)
       .maybeSingle();
-    if (selectError) throw selectError;
-
-    if (existing) {
-      const base =
-        existing.ends_at && new Date(existing.ends_at).getTime() > nowMs
-          ? new Date(existing.ends_at).getTime()
-          : nowMs;
-      const { error: updateError } = await admin
-        .from('subscriptions')
-        .update({
-          status: 'actif',
-          starts_at: existing.starts_at ?? nowIso,
-          ends_at: new Date(base + THIRTY_DAYS_MS).toISOString(),
-          validated_at: nowIso,
-          payment_method: 'saspay',
-        })
-        .eq('id', existing.id);
-      if (updateError) throw updateError;
-    } else {
-      const { error: insertError } = await admin.from('subscriptions').insert({
-        courier_id: courierId,
-        amount: SUBSCRIPTION_PRICE_FCFA,
-        status: 'actif',
-        starts_at: nowIso,
-        ends_at: new Date(nowMs + THIRTY_DAYS_MS).toISOString(),
-        validated_at: nowIso,
-        payment_method: 'saspay',
-      });
-      if (insertError) throw insertError;
+    if (paidRow) {
+      session = paidRow as SaspaySessionRow;
+      courierId = session.courier_id;
     }
 
-    // Comme la validation manuelle par l'admin : un abonnement payé marque
-    // aussi le profil livreur comme vérifié (best-effort : voir la note
-    // « trigger protect_courier_columns » dans SASPAY_INTEGRATION.md).
+    const metadata = data.metadata;
+    if (!session && metadata && typeof metadata.session_id === 'string' && metadata.session_id) {
+      const { data: row } = await admin
+        .from('saspay_sessions')
+        .select(SESSION_COLUMNS)
+        .eq('session_id', metadata.session_id)
+        .maybeSingle();
+      if (row) {
+        session = row as SaspaySessionRow;
+        courierId = session.courier_id;
+      }
+    }
+
+    if (!session) {
+      session = await reconcilePendingSession(
+        admin, apiBase, saspaySecret, transactionId, transactionReference,
+      );
+      if (session) courierId = session.courier_id;
+    }
+
+    // Dernier recours défensif (non documenté) : metadata.courier_id.
+    if (!courierId && metadata && typeof metadata.courier_id === 'string' && metadata.courier_id) {
+      const { data: courier } = await admin
+        .from('couriers')
+        .select('id')
+        .eq('id', metadata.courier_id)
+        .maybeSingle();
+      if (courier) courierId = metadata.courier_id;
+    }
+
+    if (!courierId) {
+      // Paiement valide mais aucun livreur identifiable : événement marqué
+      // 'unmatched' (réclamable si SasPay renvoie, visible côté admin via
+      // admin_revenue_stats), 200 pour ne pas boucler sur un renvoi qui ne
+      // changerait rien tant que la session n'existe pas.
+      await journal('unmatched');
+      await completeEvent('unmatched');
+      console.error(
+        'saspay-webhook: transaction sans session correspondante',
+        transactionReference,
+      );
+      return json({ received: true, ignored: 'unmatched_session' });
+    }
+
+    // ── 6. Activation atomique (+30 jours), idempotente par référence ──────
+    // Gère verrou, plafond 400 jours et suspension (jours conservés, statut
+    // reste suspendu). Ne touche pas à verified.
+    const { data: activation, error: activationError } = await admin.rpc(
+      'activate_subscription_atomic',
+      { p_courier: courierId, p_days: 30, p_payment_ref: transactionReference },
+    );
+    if (activationError) throw activationError;
+    const result = (activation ?? {}) as {
+      activated?: boolean;
+      duplicate?: boolean;
+      suspended?: boolean;
+      ends_at?: string | null;
+    };
+
+    // ── 7. Session marquée paid (après activation : en cas de crash entre
+    //        les deux, le rejeu réactive en doublon idempotent puis marque).
+    if (session && session.status !== 'paid') {
+      await admin
+        .from('saspay_sessions')
+        .update({
+          status: 'paid',
+          transaction_id: transactionId || null,
+          transaction_reference: transactionReference,
+          paid_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('session_id', session.session_id)
+        .then(undefined, () => undefined);
+    }
+
+    // ── 8. Parrainage : +7 jours au parrain si le filleul a bien payé
+    //        (vérifié en SQL), idempotent, jamais bloquant.
     await admin
-      .from('couriers')
-      .update({ verified: true })
-      .eq('id', courierId)
-      .then(undefined, () => undefined);
+      .rpc('apply_referral_bonus', { p_referred: courierId })
+      .then(undefined, (err: unknown) => {
+        console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, err);
+      });
+
+    await journal('processed', {
+      sessionId: session?.session_id ?? null,
+      courierId,
+    });
+    await completeEvent('processed');
+
+    return json({
+      received: true,
+      activated: result.activated === true,
+      duplicate: result.duplicate === true,
+      suspended: result.suspended === true,
+    });
   } catch (err) {
-    console.error('saspay-webhook: activation échouée', transactionReference, err);
-    await admin
-      .from('saspay_events')
-      .update({ outcome: 'failed', updated_at: new Date().toISOString() })
-      .eq('transaction_reference', transactionReference)
-      .then(undefined, () => undefined);
-    // 500 → SasPay réessaiera ; la référence étant « failed » (et non
-    // « processed »), l'activation sera retentée au prochain essai.
+    console.error('saspay-webhook: traitement échoué', transactionReference, err);
+    await journal('failed');
+    await completeEvent('failed');
+    // 500 → SasPay réessaiera ; l'événement 'failed' est réclamable et
+    // l'activation est idempotente par référence.
     return json({ error: 'Activation échouée, nouvel essai attendu.' }, 500);
   }
-
-  // ── 8. Parrainage : bonus +7 jours au parrain (idempotent, non bloquant) ───
-  await admin
-    .rpc('apply_referral_bonus', { p_referred: courierId })
-    .then(undefined, (err: unknown) => {
-      console.error('saspay-webhook: bonus parrainage non appliqué', transactionReference, err);
-    });
-
-  // ── 9. Clôture : événement traité (la session a déjà été marquée « paid »
-  //        à l'étape 6, avant l'activation) ───────────────────────────────────
-  await admin
-    .from('saspay_events')
-    .update({ outcome: 'processed', updated_at: new Date().toISOString() })
-    .eq('transaction_reference', transactionReference);
-
-  return json({ received: true, activated: true });
 });

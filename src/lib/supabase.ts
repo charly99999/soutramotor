@@ -30,7 +30,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: false,
+        detectSessionInUrl: true, // requis pour le lien « mot de passe oublié » (session de récupération dans l'URL)
       },
     })
   : null;
@@ -77,4 +77,35 @@ export function toInternationalPhone(raw: string): string | null {
 export function syntheticEmail(rawPhone: string): string | null {
   const national = normalizeCiPhone(rawPhone);
   return national ? `phone${national}@${AUTH_EMAIL_DOMAIN}` : null;
+}
+
+/** Domaine public officiel (retours paiement, réinitialisation mot de passe). */
+export const SITE_URL = 'https://www.soutramotor.com';
+
+/**
+ * Vrai si l'erreur vient d'une RPC absente (migration pas encore
+ * appliquée) : permet un repli explicite et temporaire, jamais un
+ * contournement silencieux d'un refus serveur.
+ */
+export function isMissingRpcError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: string; message?: string };
+  if (e.code === 'PGRST202' || e.code === '42883') return true;
+  const msg = (e.message ?? '').toLowerCase();
+  return msg.includes('could not find the function') || msg.includes('function') && msg.includes('does not exist');
+}
+
+/**
+ * Suivi public d'UNE livraison via RPC get_public_tracking(p_token).
+ * Le jeton n'est jamais lu en direct dans la table deliveries.
+ * Retourne null en cas d'échec réseau/serveur (à distinguer d'un
+ * jeton inconnu, où la RPC répond { found: false }).
+ */
+export async function fetchPublicTracking<T = Record<string, unknown>>(
+  token: string,
+): Promise<T | null> {
+  const sb = requireSupabase();
+  const { data, error } = await sb.rpc('get_public_tracking', { p_token: token });
+  if (error) return null;
+  return (data as T) ?? null;
 }

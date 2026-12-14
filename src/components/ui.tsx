@@ -1,6 +1,219 @@
-import { Bike, MapPin, Package, Star } from 'lucide-react';
+import { useState } from 'react';
+import { BadgeCheck, Bike, Clock, MapPin, MessageCircle, Package, RefreshCw, Star } from 'lucide-react';
 import type { DeliveryStatus } from '../types';
-import { STATUS_LABELS } from '../types';
+import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
+import { useStore } from '../store';
+import { requireSupabase } from '../lib/supabase';
+
+// ─── Helpers partagés des écrans client / livreur ────────────────────────────
+
+/** Lien WhatsApp du support officiel, message pré-rempli (sans données sensibles). */
+export function supportWhatsAppUrl(message = 'Bonjour SOUTRAMOTOR, j’ai besoin d’aide.') {
+  return `https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${encodeURIComponent(message)}`;
+}
+
+export function SupportWhatsAppButton({
+  message,
+  label = 'Contacter le support sur WhatsApp',
+  className = '',
+}: {
+  message?: string;
+  label?: string;
+  className?: string;
+}) {
+  return (
+    <a
+      href={supportWhatsAppUrl(message)}
+      target="_blank"
+      rel="noreferrer"
+      className={`w-full bg-green-600 hover:bg-green-700 text-white font-black py-3 rounded-2xl flex items-center justify-center gap-2 transition ${className}`}
+    >
+      <MessageCircle className="w-5 h-5" /> {label}
+    </a>
+  );
+}
+
+/** Actualisation manuelle : utilise refresh() du store si présent, sinon refreshData(). */
+export function RefreshButton({ className = '' }: { className?: string }) {
+  const store = useStore() as unknown as Record<string, unknown>;
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const onClick = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const fn = (store.refresh ?? store.refreshData) as (() => Promise<void>) | undefined;
+      if (!fn) throw new Error('refresh indisponible');
+      await fn.call(store);
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className={`inline-flex flex-col items-end gap-1 ${className}`}>
+      <button
+        type="button"
+        onClick={() => void onClick()}
+        disabled={busy}
+        className="inline-flex items-center gap-1.5 bg-white border-2 border-neutral-200 hover:border-brand disabled:opacity-50 text-neutral-700 font-black text-xs px-3 py-2 rounded-xl transition"
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
+        {busy ? 'Actualisation…' : 'Actualiser'}
+      </button>
+      {failed && <span className="text-[11px] font-semibold text-red-600">Actualisation impossible : vérifie ta connexion.</span>}
+    </span>
+  );
+}
+
+/**
+ * Badge livreur honnête : « vérifié » seulement si l’administration a contrôlé
+ * les documents (verified=true côté serveur). Dossier complet mais pas encore
+ * contrôlé = « en attente de validation », jamais « vérifié ».
+ */
+export function CourierVerificationBadge({
+  verified,
+  docsComplete,
+  className = '',
+}: {
+  verified?: boolean | null;
+  docsComplete?: boolean;
+  className?: string;
+}) {
+  if (verified) {
+    return (
+      <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full ${className}`}>
+        <BadgeCheck className="w-3.5 h-3.5" /> Livreur vérifié
+      </span>
+    );
+  }
+  if (docsComplete) {
+    return (
+      <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ${className}`}>
+        <Clock className="w-3.5 h-3.5" /> En attente de validation par l’administration
+      </span>
+    );
+  }
+  return (
+    <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full ${className}`}>
+      <Clock className="w-3.5 h-3.5" /> Dossier à compléter
+    </span>
+  );
+}
+
+/** Course avec délai : rejette après `ms` au lieu d’attendre indéfiniment. */
+export function withTimeout<T>(promise: Promise<T>, ms = 12_000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms);
+    promise.then(
+      (value) => { window.clearTimeout(timer); resolve(value); },
+      (err) => { window.clearTimeout(timer); reject(err); },
+    );
+  });
+}
+
+/**
+ * Sécurité du compte (connecté) : e-mail de récupération + changement de mot
+ * de passe. Utilise les fonctions du store si elles existent, sinon les RPC /
+ * l’API Auth Supabase directement. Aucun succès n’est affiché sans réponse
+ * positive du serveur.
+ */
+export function AccountSecurity() {
+  const store = useStore() as unknown as Record<string, unknown>;
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
+  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState<'email' | 'password' | null>(null);
+
+  const saveEmail = async () => {
+    if (busy) return;
+    const value = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      setError('Entre un e-mail valide : il servira uniquement à récupérer ton mot de passe.');
+      return;
+    }
+    setBusy('email'); setError(''); setMsg('');
+    try {
+      const fn = store.setRecoveryEmail as ((e: string) => Promise<unknown>) | undefined;
+      if (fn) {
+        const res = await withTimeout(Promise.resolve(fn.call(store, value)));
+        if (res === false || (typeof res === 'string' && res)) throw new Error('refusé');
+      } else {
+        const { error: rpcError } = await withTimeout(
+          Promise.resolve(requireSupabase().rpc('set_recovery_email', { p_email: value })),
+        );
+        if (rpcError) throw rpcError;
+      }
+      setMsg('E-mail de récupération enregistré. Tu pourras l’utiliser si tu oublies ton mot de passe.');
+      setEmail('');
+    } catch {
+      setError('L’e-mail de récupération n’a pas pu être enregistré. Vérifie ta connexion et réessaie, ou contacte le support.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const savePassword = async () => {
+    if (busy) return;
+    if (password.length < 6) { setError('Mot de passe trop court : 6 caractères minimum.'); return; }
+    if (password !== password2) { setError('Les deux mots de passe ne sont pas identiques.'); return; }
+    setBusy('password'); setError(''); setMsg('');
+    try {
+      const fn = store.changePassword as ((p: string) => Promise<unknown>) | undefined;
+      if (fn) {
+        const res = await withTimeout(Promise.resolve(fn.call(store, password)));
+        if (res === false || (typeof res === 'string' && res)) throw new Error('refusé');
+      } else {
+        const { error: authError } = await withTimeout(
+          Promise.resolve(requireSupabase().auth.updateUser({ password })),
+        );
+        if (authError) throw authError;
+      }
+      setMsg('Mot de passe modifié. Utilise le nouveau à ta prochaine connexion.');
+      setPassword(''); setPassword2('');
+    } catch {
+      setError('Le mot de passe n’a pas pu être modifié. Vérifie ta connexion et réessaie.');
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const inputCls =
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+  return (
+    <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+      <h3 className="font-black text-neutral-900">Sécurité de ton compte</h3>
+      <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+        Ajoute un e-mail de récupération : si tu oublies ton mot de passe, tu pourras recevoir un lien
+        pour en choisir un nouveau. Sans e-mail, seul le support WhatsApp pourra t’aider.
+      </p>
+      <div className="flex gap-2 mt-3">
+        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
+          placeholder="Ton e-mail de récupération" className={`${inputCls} flex-1 min-w-0`} />
+        <button onClick={() => void saveEmail()} disabled={busy !== null}
+          className="bg-neutral-900 disabled:bg-neutral-300 text-white font-black px-3 rounded-xl text-sm shrink-0">
+          {busy === 'email' ? '…' : 'Enregistrer'}
+        </button>
+      </div>
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 mt-3">
+        <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="new-password"
+          placeholder="Nouveau mot de passe (6 min.)" className={inputCls} />
+        <input value={password2} onChange={(e) => setPassword2(e.target.value)} type="password" autoComplete="new-password"
+          placeholder="Confirme le nouveau mot de passe" className={inputCls} />
+      </div>
+      <button onClick={() => void savePassword()} disabled={busy !== null}
+        className="w-full mt-2 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm transition">
+        {busy === 'password' ? 'Modification…' : 'Changer mon mot de passe'}
+      </button>
+      {msg && <p className="text-xs font-semibold text-green-700 mt-2">{msg}</p>}
+      {error && <p className="text-xs font-semibold text-red-600 mt-2">{error}</p>}
+    </div>
+  );
+}
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
@@ -21,17 +234,30 @@ export function Logo({ light = false }: { light?: boolean }) {
 }
 
 export function StatusBadge({ status }: { status: DeliveryStatus }) {
-  const colors: Record<DeliveryStatus, string> = {
+  // Libellés locaux en repli : un statut ajouté côté serveur (ex. restitution)
+  // ne doit jamais casser l’affichage ni montrer un libellé mensonger.
+  const labels: Record<string, string> = {
+    ...STATUS_LABELS,
+    restitution: 'Restitution en cours',
+    en_restitution: 'Restitution en cours',
+    a_restituer: 'À restituer',
+    probleme: 'Problème signalé',
+  };
+  const colors: Record<string, string> = {
     en_attente: 'bg-amber-100 text-amber-800',
     acceptee: 'bg-blue-100 text-blue-800',
     recuperee: 'bg-indigo-100 text-indigo-800',
     en_route: 'bg-brand-light text-brand-dark',
     livree: 'bg-green-100 text-green-800',
     annulee: 'bg-neutral-200 text-neutral-600',
+    restitution: 'bg-red-100 text-red-700',
+    en_restitution: 'bg-red-100 text-red-700',
+    a_restituer: 'bg-red-100 text-red-700',
+    probleme: 'bg-red-100 text-red-700',
   };
   return (
-    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${colors[status]}`}>
-      {STATUS_LABELS[status]}
+    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${colors[status] ?? 'bg-neutral-100 text-neutral-600'}`}>
+      {labels[status] ?? status}
     </span>
   );
 }

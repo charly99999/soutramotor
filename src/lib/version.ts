@@ -5,7 +5,7 @@
 // publiée dans /apk/version.json et propose le nouvel APK à télécharger.
 // → À incrémenter uniquement lors d'une nouvelle génération d'APK
 //   (voir DEPLOIEMENT.md, section « Mises à jour de l'APK »).
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.2';
 
 /** Compare deux versions « x.y.z » : retourne true si `a` est plus récente que `b`. */
 export function isNewerVersion(a: string, b: string): boolean {

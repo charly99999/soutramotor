@@ -7,7 +7,7 @@ Application de mise en relation entre **clients** qui veulent faire livrer un co
 ## Le modèle (validé par Marc)
 
 - **Aucune commission** sur les livraisons : le client paie le livreur directement, le livreur garde **100 % du prix**.
-- Les livreurs paient un **abonnement de 1 500 FCFA / mois** (Wave / Orange Money vers le **0565242349**, validé par l'admin = +30 jours).
+- Les livreurs paient un **abonnement de 2 000 FCFA / mois** (Wave / Orange Money vers le **0565242349**, validé par l'admin = +30 jours).
 - L'application **apporte les clients aux livreurs** : les demandes des clients apparaissent en temps réel aux livreurs abonnés de leur ville.
 
 ## Fonctionnement (production)
@@ -17,7 +17,7 @@ Application de mise en relation entre **clients** qui veulent faire livrer un co
 | **Accueil / Connexion** | **Inscription et connexion par numéro de téléphone + mot de passe** (comptes Supabase Auth, e-mail synthétique `phone{numéro}@soutramotor.app`, inscription via l'Edge Function `register-user` — aucun SMS). Bouton **« 📲 Installer / Télécharger l'application »** (PWA + APK) et partage WhatsApp / Xender. |
 | **Client** | Créer une livraison (points posés sur la carte OpenStreetMap, description, prix proposé, destinataire) ; **code de confirmation à 4 chiffres** visible à tout moment ; suivi du livreur **en temps réel** sur la carte ; bouton **« Confirmer la réception »** (contournement si le code pose problème) ; notation 1–5 étoiles après livraison. |
 | **Livreur** | Inscription complète (immatriculation, ville/zone, photo + pièce d'identité) ; badge d'abonnement ; En ligne / Hors ligne ; **position GPS envoyée au serveur toutes les ~10 s** ; demandes de sa ville en temps réel (réservées aux abonnés actifs) ; flux **Accepter → Récupéré → En route → Livré** avec **code vérifié côté serveur** (tentatives autorisées, blocage après 5 échecs, bouton « Problème avec le code », photo de preuve) ; **Mes gains** (jour + semaine, 100 %) ; **Abonnement** (Wave / Orange Money + « J'ai payé »). |
-| **Admin** | Compte de Marc (`profiles.is_admin`) ; tableau de bord (livreurs, clients, abonnements actifs, revenus = validations × 1 500 F, livraisons du jour / au total) ; gestion des livreurs (vérifier, **valider = +30 jours**, prolonger, suspendre) ; toutes les livraisons avec **clôture manuelle** (motif obligatoire, après vérification téléphonique) et alertes code (échecs, problème signalé). |
+| **Admin** | Compte de Marc (`profiles.is_admin`) ; tableau de bord (livreurs, clients, abonnements actifs, revenus = validations × 2 000 F, livraisons du jour / au total) ; gestion des livreurs (vérifier, **valider = +30 jours**, prolonger, suspendre) ; toutes les livraisons avec **clôture manuelle** (motif obligatoire, après vérification téléphonique) et alertes code (échecs, problème signalé). |
 | **Carte / GPS** | Carte **OpenStreetMap via Leaflet**, 6 villes, points au toucher, itinéraire retrait → destination, positions des livreurs en ligne, progression réelle des courses « en route » (position GPS du livreur projetée sur le trajet). |
 
 ### Sécurité du code de confirmation

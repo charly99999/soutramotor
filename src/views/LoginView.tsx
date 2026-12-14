@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ArrowLeft, Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { useStore } from '../store';
-import { Logo } from '../components/ui';
+import { Logo, SupportWhatsAppButton, withTimeout } from '../components/ui';
+import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import InstallAppSection from '../components/InstallApp';
 
 // Écran d'accueil PRODUCTION : connexion / inscription par numéro de
@@ -17,27 +18,133 @@ export default function LoginView({
   initialRole?: 'client' | 'courier';
   onBack?: () => void;
 } = {}) {
-  const { signIn, signUp } = useStore();
+  const store = useStore();
+  const { signIn, signUp } = store;
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
   const [role, setRole] = useState<'client' | 'courier'>(initialRole);
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
+  const [password2, setPassword2] = useState('');
+  const [recoveryEmail, setRecoveryEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Validation locale AVANT tout appel réseau : numéro ivoirien à 10 chiffres
+  // (préfixes mobiles/fixes CI acceptés : 01, 05, 07, 21, 22, 23, 24, 25, 27…),
+  // nom, mot de passe et sa confirmation à l’inscription.
+  const validate = (): string | null => {
+    const national = normalizeCiPhone(phone);
+    if (!national) return 'Numéro invalide : entre un numéro ivoirien à 10 chiffres (ex. 07 07 07 07 07), avec ou sans +225.';
+    if (!/^(01|05|07|21|22|23|24|25|27)/.test(national)) {
+      return 'Ce numéro ne ressemble pas à un numéro ivoirien : vérifie les 10 chiffres (ex. 07 07 07 07 07).';
+    }
+    if (!password) return 'Entre ton mot de passe.';
+    if (mode === 'signup') {
+      if (!name.trim()) return 'Entre ton nom.';
+      if (password.length < 6) return 'Mot de passe trop court : 6 caractères minimum.';
+      if (password !== password2) return 'Les deux mots de passe ne sont pas identiques : vérifie la confirmation.';
+      if (recoveryEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail.trim())) {
+        return 'L’e-mail de récupération n’est pas valide : corrige-le ou laisse le champ vide.';
+      }
+    }
+    return null;
+  };
+
+  // Messages du serveur traduits sans énumération de comptes : on ne dit
+  // jamais si un numéro est déjà inscrit ou non, et on distingue un problème
+  // de connexion d’un refus d’identifiants.
+  const friendlyError = (raw: string): string => {
+    const t = raw.toLowerCase();
+    if (/fetch|network|connexion|internet|timeout|failed to|load failed/.test(t)) {
+      return 'Problème de connexion : vérifie ton internet puis réessaie. Ton compte n’est pas en cause.';
+    }
+    if (mode === 'login' && /incorrect|invalid|identifiant|mot de passe|numéro/.test(t)) {
+      return 'Numéro ou mot de passe incorrect. Vérifie tes informations, ou utilise « Mot de passe oublié ? » ci-dessous.';
+    }
+    if (mode === 'signup' && /déjà|already|existe|409|registered|utilisé/.test(t)) {
+      return 'L’inscription n’a pas pu aboutir avec ces informations. Si tu as déjà un compte, connecte-toi ; sinon, vérifie ton numéro et réessaie.';
+    }
+    return raw;
+  };
+
   const submit = async () => {
     if (busy) return;
+    const invalid = validate();
+    if (invalid) { setError(invalid); return; }
     setError('');
     setBusy(true);
-    const err =
-      mode === 'login'
-        ? await signIn(phone, password)
-        : await signUp(phone, password, name, role);
-    setBusy(false);
-    if (err) setError(err);
-    // En cas de succès, la session change et App.tsx affiche l'espace du rôle.
+    try {
+      const err = await withTimeout(
+        mode === 'login' ? signIn(phone, password) : signUp(phone, password, name, role),
+        20_000,
+      );
+      if (err) {
+        setError(friendlyError(err));
+        return;
+      }
+      // Inscription réussie : enregistrer l’e-mail de récupération si fourni
+      // (fonction du store si présente, sinon RPC). Échec non bloquant ici :
+      // l’utilisateur pourra l’ajouter dans la sécurité de son compte.
+      if (mode === 'signup' && recoveryEmail.trim()) {
+        const value = recoveryEmail.trim().toLowerCase();
+        try {
+          const anyStore = store as unknown as Record<string, unknown>;
+          const fn = anyStore.setRecoveryEmail as ((e: string) => Promise<unknown>) | undefined;
+          if (fn) await withTimeout(Promise.resolve(fn.call(anyStore, value)), 8_000);
+          else await withTimeout(Promise.resolve(requireSupabase().rpc('set_recovery_email', { p_email: value })), 8_000);
+        } catch {
+          /* à réessayer depuis l’écran de sécurité du compte */
+        }
+      }
+      // En cas de succès, la session change et App.tsx affiche l'espace du rôle.
+    } catch {
+      setError('Problème de connexion : le serveur n’a pas répondu. Vérifie ton internet puis réessaie.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // Mot de passe oublié : lien envoyé à l’e-mail de récupération du compte.
+  // Message TOUJOURS générique (aucune énumération) ; le support WhatsApp
+  // reste l’issue si aucun e-mail n’avait été enregistré.
+  const submitForgot = async () => {
+    if (forgotBusy) return;
+    const email = forgotEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setForgotMsg('Entre l’e-mail de récupération que tu avais enregistré sur ton compte.');
+      return;
+    }
+    setForgotBusy(true);
+    setForgotMsg('');
+    try {
+      const anyStore = store as unknown as Record<string, unknown>;
+      const fn = anyStore.requestPasswordReset as ((...a: unknown[]) => Promise<unknown>) | undefined;
+      if (fn) {
+        await withTimeout(Promise.resolve(fn.call(anyStore, email)), 15_000);
+      } else {
+        await withTimeout(
+          Promise.resolve(
+            requireSupabase().auth.resetPasswordForEmail(email, {
+              redirectTo: `${window.location.origin}/`,
+            }),
+          ),
+          15_000,
+        );
+      }
+    } catch {
+      // Même message dans tous les cas : ne pas révéler si le compte existe.
+    } finally {
+      setForgotBusy(false);
+      setForgotMsg(
+        'Si un compte SOUTRAMOTOR est lié à cet e-mail de récupération, un lien pour choisir un nouveau mot de passe vient d’y être envoyé. Vérifie aussi tes spams. Sans e-mail enregistré, contacte le support ci-dessous.',
+      );
+    }
   };
 
   const inputWrap =
@@ -57,16 +164,16 @@ export default function LoginView({
         )}
         <Logo light />
         <h1 className="text-white text-2xl font-black mt-8 leading-tight">
-          Vos colis livrés en moto,<br />partout en <span className="text-brand">Côte d'Ivoire</span>.
+          Tes colis livrés en moto,<br />dans <span className="text-brand">6 villes de Côte d’Ivoire</span>.
         </h1>
         <p className="text-neutral-400 text-sm mt-3 leading-relaxed">
-          Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa…
-          Les clients postent leur livraison, les livreurs abonnés la prennent en charge.
+          Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
+          Les clients postent leur livraison, les livreurs abonnés en ligne la prennent en charge.
         </p>
         <div className="grid grid-cols-3 gap-2 mt-6 text-center">
           {[
             { icon: Package, label: '0 % de commission' },
-            { icon: Bike, label: 'Livreurs vérifiés' },
+            { icon: Bike, label: 'Documents des livreurs contrôlés' },
             { icon: ShieldCheck, label: 'Code de confirmation' },
           ].map(({ icon: Icon, label }) => (
             <div key={label} className="bg-neutral-900 rounded-xl py-3 px-1">
@@ -114,7 +221,7 @@ export default function LoginView({
 
         {mode === 'signup' && (
           <label className="block mt-5">
-            <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Votre nom</span>
+            <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ton nom</span>
             <div className={inputWrap}>
               <User className="w-5 h-5 text-neutral-400 shrink-0" />
               <input
@@ -150,7 +257,7 @@ export default function LoginView({
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'signup' ? '6 caractères minimum' : 'Votre mot de passe'}
+              placeholder={mode === 'signup' ? '6 caractères minimum' : 'Ton mot de passe'}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
               className={inputCls}
@@ -166,6 +273,87 @@ export default function LoginView({
           </div>
         </label>
 
+        {mode === 'signup' && (
+          <>
+            <label className="block mt-4">
+              <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Confirme ton mot de passe</span>
+              <div className={inputWrap}>
+                <Lock className="w-5 h-5 text-neutral-400 shrink-0" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password2}
+                  onChange={(e) => setPassword2(e.target.value)}
+                  placeholder="Retape le même mot de passe"
+                  autoComplete="new-password"
+                  onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+                  className={inputCls}
+                />
+              </div>
+            </label>
+            <label className="block mt-4">
+              <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">E-mail de récupération (recommandé)</span>
+              <div className={inputWrap}>
+                <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
+                <input
+                  type="email"
+                  value={recoveryEmail}
+                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  placeholder="ton@email.ci — pour récupérer ton mot de passe"
+                  autoComplete="email"
+                  className={inputCls}
+                />
+              </div>
+              <span className="text-[11px] text-neutral-400 mt-1 block">
+                Sans e-mail de récupération, un mot de passe oublié ne pourra être réglé que par le support.
+              </span>
+            </label>
+          </>
+        )}
+
+        {mode === 'login' && (
+          <button
+            type="button"
+            onClick={() => { setShowForgot((v) => !v); setForgotMsg(''); }}
+            className="mt-3 text-sm font-black text-brand-dark underline underline-offset-4"
+          >
+            Mot de passe oublié ?
+          </button>
+        )}
+        {mode === 'login' && showForgot && (
+          <div className="mt-3 bg-brand-light border border-brand/30 rounded-2xl p-4">
+            <p className="text-sm font-black text-neutral-900">Récupérer ton mot de passe</p>
+            <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+              Entre l’e-mail de récupération enregistré sur ton compte : tu recevras un lien pour
+              choisir un nouveau mot de passe.
+            </p>
+            <input
+              type="email"
+              value={forgotEmail}
+              onChange={(e) => setForgotEmail(e.target.value)}
+              placeholder="Ton e-mail de récupération"
+              autoComplete="email"
+              className="mt-3 w-full border-2 border-white rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm bg-white"
+            />
+            <button
+              type="button"
+              onClick={() => void submitForgot()}
+              disabled={forgotBusy}
+              className="w-full mt-2 bg-neutral-900 disabled:bg-neutral-400 text-white font-black py-3 rounded-xl text-sm transition"
+            >
+              {forgotBusy ? 'Envoi…' : 'Recevoir le lien de récupération'}
+            </button>
+            {forgotMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{forgotMsg}</p>}
+            <p className="text-xs text-neutral-600 mt-3 leading-relaxed">
+              Tu n’avais pas enregistré d’e-mail ? Le support peut t’aider sur WhatsApp.
+              Ne communique jamais ton mot de passe, même au support.
+            </p>
+            <SupportWhatsAppButton
+              className="mt-2"
+              message={`Bonjour SOUTRAMOTOR, j’ai oublié mon mot de passe${normalizeCiPhone(phone) ? ` (mon numéro : ${normalizeCiPhone(phone)})` : ''}. Pouvez-vous m’aider ?`}
+            />
+          </div>
+        )}
+
         {error && <p className="text-red-600 text-sm mt-3 font-medium">{error}</p>}
 
         <button
@@ -174,7 +362,7 @@ export default function LoginView({
           className="w-full mt-6 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl text-base transition"
         >
           {busy
-            ? 'Patientez…'
+            ? 'Patiente…'
             : mode === 'login'
               ? 'Se connecter'
               : role === 'courier'
@@ -185,16 +373,16 @@ export default function LoginView({
         <div className="mt-6 bg-brand-light rounded-2xl p-4 text-xs text-neutral-600 leading-relaxed">
           {mode === 'signup' ? (
             <>
-              <p className="font-bold text-neutral-800 mb-1">Votre compte est lié à votre numéro</p>
-              <p>Pas d’e-mail, pas de SMS : votre numéro de téléphone et votre mot de passe suffisent, ici et à chaque connexion.</p>
+              <p className="font-bold text-neutral-800 mb-1">Ton compte est lié à ton numéro</p>
+              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération pour pouvoir réinitialiser ton mot de passe tout seul en cas d’oubli.</p>
               {role === 'courier' && (
-                <p className="mt-1">Livreurs : après l’inscription, complétez votre profil (moto, photo, pièce d’identité) puis activez l’abonnement de <b>2 000 F / mois</b> — 0 % de commission, vous gardez 100 % du prix de vos livraisons.</p>
+                <p className="mt-1">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « livreur vérifié » arrive après le contrôle de tes documents par l’administration.</p>
               )}
             </>
           ) : (
             <>
               <p className="font-bold text-neutral-800 mb-1">Mot de passe oublié ?</p>
-              <p>Contactez l’administration SOUTRAMOTOR en donnant votre numéro : votre compte y est lié, la réinitialisation se fait par l’admin.</p>
+              <p>Utilise « Mot de passe oublié ? » ci-dessus avec ton e-mail de récupération, ou contacte le support sur WhatsApp.</p>
             </>
           )}
         </div>

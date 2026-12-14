@@ -125,7 +125,7 @@ Checklist à dérouler dans l'ordre (téléphone A = client, téléphone B = liv
 - [ ] B : Inscription en **livreur** → compléter le profil livreur
       (immatriculation, ville, zone, photo, pièce d'identité).
 - [ ] A : Inscription en **client**.
-- [ ] B : onglet **Abonnement** → envoyer 1 500 F au numéro affiché
+- [ ] B : onglet **Abonnement** → envoyer 2 000 F au numéro affiché
       (ou simuler pour le test) → **« J'ai payé »**.
 - [ ] Admin (Marc) : onglet **Livreurs** → le paiement est « en attente » →
       **Valider +30 jours** → B voit « Abonnement actif ».

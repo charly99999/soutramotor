@@ -1,44 +1,41 @@
 // ─── SOUTRAMOTOR — Edge Function « saspay-create-checkout » ─────────────────
 // Démarre le paiement en ligne de l'abonnement livreur (2 000 F) via
-// SasPay : crée une session de checkout hébergée et renvoie son URL.
-// Appelée par l'application (bouton « Payer 2 000 F avec Mobile Money »
-// de l'écran Abonnement) avec le JWT du livreur connecté.
+// SasPay : crée (ou réutilise) une session de checkout hébergée et renvoie
+// son URL. Appelée par l'application avec le JWT du livreur connecté.
 //
 // Sécurité :
 //   • Le livreur est déduit EXCLUSIVEMENT du JWT vérifié (API Admin) :
-//     aucun identifiant envoyé par le client n'est lu ni accepté — il est
-//     donc impossible de payer (ou de faire activer) l'abonnement d'un
-//     autre livreur en trafiquant la requête.
-//   • La clé secrète SasPay vit dans le secret SASPAY_SECRET_KEY
-//     (Supabase → Edge Functions → Secrets) ; elle n'est JAMAIS dans le
-//     code client ni dans le dépôt.
-//   • Le montant est fixé ICI, côté serveur, en dur (2 000 XOF) : la
-//     requête du client ne contient aucun montant, personne ne peut
-//     payer moins en modifiant l'appel.
+//     aucun identifiant envoyé par le client n'est lu ni accepté.
+//   • La clé secrète SasPay vit dans le secret SASPAY_SECRET_KEY.
+//   • Le montant est fixé ICI, côté serveur (2 000 XOF).
+//   • return_url FORCÉ à https://www.soutramotor.com/?saspay=retour :
+//     plus d'URL de retour arbitraire fournie par le client.
+//
+// Validation AVANT paiement (Marc, 14 déc. 2026) : un livreur non
+// vérifié (ou suspendu) ne peut créer AUCUN checkout — si l'admin refuse
+// son dossier, aucun argent n'a été pris, rien à rembourser.
+//
+// Corrections audit 14 déc. 2026 (double paiement) :
+//   • Une session pending récente (< 30 min) du même livreur est
+//     RÉUTILISÉE (même checkout_url) au lieu d'en créer une nouvelle à
+//     chaque clic — fini l'accumulation de sessions abandonnées qui
+//     noyait la réconciliation du webhook.
+//   • Si un paiement a déjà été activé il y a moins de 10 minutes,
+//     refus clair (409, code 'recent_payment') : pas de second débit
+//     par double clic / retour arrière / impatience.
+//   • L'URL de checkout est stockée dans saspay_sessions.checkout_url
+//     (migration_corrections_2026-12-14.sql, prérequis).
 //
 // API SasPay (doc officielle, https://docs.saspay.me) :
 //   POST https://api.saspay.me/api/v1/checkout-sessions/  (slash final)
-//   Corps : amount en CHAÎNE décimale (« 2000.00 » — le XOF n'est PAS
-//   multiplié par 100, contrairement à Paystack), currency « XOF »,
+//   Corps : amount en CHAÎNE décimale (« 2000.00 »), currency « XOF »,
 //   customer_email et customer_name REQUIS, metadata libre.
 //   Réponse 201 : enveloppe { success: true, data: { id, checkout_url,
-//   status: « PENDING », … }, code: 201 } — l'objet session est dans
-//   « data », JAMAIS au premier niveau (vérifié en réel le 2026-12-02 ;
-//   lire id/checkout_url au premier niveau faisait échouer CHAQUE
-//   création avec un faux « échec création session 201 201 undefined »).
-//   L'endpoint ne prend pas de header Idempotency-Key : un double appel
-//   crée deux sessions — sans conséquence, une session non payée ne
-//   débite rien (elle expire côté SasPay).
+//   status: « PENDING », … }, code: 201 } — session dans « data ».
 //
-// Traçabilité : la session créée est enregistrée dans la table
-// saspay_sessions (voir migration_saspay.sql) AVANT de répondre. C'est
-// indispensable : le webhook « transaction.success » de SasPay ne
-// contient ni les metadata ni l'id de la session — la fonction
-// « saspay-webhook » réconcilie la transaction avec cette table.
-//
-// L'activation de l'abonnement ne se fait PAS ici : elle est déclenchée
-// par l'événement « transaction.success » reçu par « saspay-webhook »
-// (signature vérifiée), jamais par le simple retour du navigateur.
+// L'activation ne se fait PAS ici : elle est déclenchée par l'événement
+// « transaction.success » reçu par « saspay-webhook » (signature vérifiée),
+// jamais par le simple retour du navigateur.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const corsHeaders = {
@@ -51,7 +48,9 @@ const SUBSCRIPTION_PRICE_FCFA = 2000;
 const SASPAY_AMOUNT = '2000.00'; // chaîne décimale (doc SasPay)
 const SASPAY_CURRENCY = 'XOF';
 const DEFAULT_API_BASE = 'https://api.saspay.me/api/v1';
-const DEFAULT_RETURN_URL = 'https://soutramotor.ai.studio/?saspay=retour';
+const RETURN_URL = 'https://www.soutramotor.com/?saspay=retour';
+const REUSE_SESSION_MS = 30 * 60_000; // session pending réutilisable 30 min
+const RECENT_PAYMENT_MS = 10 * 60_000; // anti double-paiement 10 min
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -65,7 +64,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method !== 'POST') return json({ error: 'Méthode non autorisée.' }, 405);
 
   try {
-    // ── Configuration ───────────────────────────────────────────────────────
     const saspaySecret = Deno.env.get('SASPAY_SECRET_KEY');
     const supabaseUrl = Deno.env.get('SUPABASE_URL');
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -88,22 +86,50 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const user = userData.user;
 
-    // ── Le livreur = l'utilisateur du JWT vérifié, et rien d'autre ─────────
-    // Aucun identifiant n'est lu dans le corps de la requête : seul un
-    // return_url (https) peut être suggéré par l'application.
-    const payload = (await req.json().catch(() => ({}))) as {
-      return_url?: unknown;
-    };
-    // La table couriers ne contient ni le nom ni le téléphone (ils vivent
-    // dans profiles) : on vérifie l'existence du livreur ici, puis on lit
-    // ses coordonnées dans profiles, sous le même id.
-    const { data: courier, error: courierError } = await admin
+    // Le corps n'est pas lu : ni identifiant, ni montant, ni return_url
+    // ne viennent du client.
+    let { data: courier, error: courierError } = await admin
       .from('couriers')
-      .select('id')
+      .select('id, suspended, verified, verification_refused_at')
       .eq('id', user.id)
       .maybeSingle();
+    // Repli si migration_validation_avant_paiement.sql pas encore appliquée :
+    // le garde verified/suspended s'applique quand même.
+    if (courierError && String(courierError.message ?? '').includes('verification_refused_at')) {
+      const retry = await admin
+        .from('couriers')
+        .select('id, suspended, verified')
+        .eq('id', user.id)
+        .maybeSingle();
+      courier = retry.data ? { ...retry.data, verification_refused_at: null } : null;
+      courierError = retry.error;
+    }
     if (courierError || !courier) {
       return json({ error: 'Compte livreur introuvable.' }, 403);
+    }
+    // Défense en profondeur : l'UI masque déjà le bouton, le serveur refuse
+    // aussi (appel direct à l'Edge Function, ancienne version de l'app…).
+    // Avant tout réemploi de session pending : une session créée avant ce
+    // garde-fou ne doit pas redevenir payable.
+    if (courier.suspended === true) {
+      return json(
+        {
+          error: 'Ton compte livreur est suspendu : contacte l’administration. Aucun paiement n’est possible pendant la suspension.',
+          code: 'suspended',
+        },
+        403,
+      );
+    }
+    if (courier.verified !== true) {
+      return json(
+        {
+          error: courier.verification_refused_at
+            ? 'Ton dossier a été refusé par l’administration : corrige ta photo ou ta pièce d’identité, puis contacte le support. Aucun paiement n’est possible pour le moment.'
+            : 'Dossier en cours de vérification par SOUTRAMOTOR. Tu pourras payer ton abonnement dès validation.',
+          code: courier.verification_refused_at ? 'verification_refused' : 'not_verified',
+        },
+        403,
+      );
     }
     const { data: profile } = await admin
       .from('profiles')
@@ -111,17 +137,75 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq('id', user.id)
       .maybeSingle();
 
-    // SasPay exige un e-mail et un nom de client : on réutilise l'e-mail
-    // synthétique du compte (phone…@soutramotor.app) et le nom du livreur.
-    // Aucun reçu n'a besoin de parvenir à l'e-mail : la preuve du paiement
-    // arrive par le webhook signé.
     const email = user.email;
     if (!email) return json({ error: 'Compte incomplet (e-mail absent).' }, 500);
 
-    const returnUrl =
-      typeof payload.return_url === 'string' && payload.return_url.startsWith('https://')
-        ? payload.return_url
-        : DEFAULT_RETURN_URL;
+    // ── Anti double-paiement : activation SasPay il y a < 10 minutes ──────
+    const recentSince = new Date(Date.now() - RECENT_PAYMENT_MS).toISOString();
+    const { data: recentActivation } = await admin
+      .from('payment_activations')
+      .select('id, created_at')
+      .eq('courier_id', user.id)
+      .eq('source', 'saspay')
+      .gte('created_at', recentSince)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (recentActivation) {
+      return json(
+        {
+          error:
+            'Ton paiement vient d’être reçu et ton abonnement est déjà activé. ' +
+            'Ne paie pas une deuxième fois. Si ton abonnement ne s’affiche pas, ' +
+            'ferme et rouvre l’application.',
+          code: 'recent_payment',
+        },
+        409,
+      );
+    }
+    // Filet historique (paiements d'avant payment_activations).
+    const { data: recentSub } = await admin
+      .from('subscriptions')
+      .select('validated_at')
+      .eq('courier_id', user.id)
+      .eq('payment_method', 'saspay')
+      .gte('validated_at', recentSince)
+      .order('validated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (recentSub) {
+      return json(
+        {
+          error:
+            'Ton paiement vient d’être reçu et ton abonnement est déjà activé. ' +
+            'Ne paie pas une deuxième fois. Si ton abonnement ne s’affiche pas, ' +
+            'ferme et rouvre l’application.',
+          code: 'recent_payment',
+        },
+        409,
+      );
+    }
+
+    // ── Réutilisation d'une session pending récente du même livreur ────────
+    const reuseSince = new Date(Date.now() - REUSE_SESSION_MS).toISOString();
+    const { data: pendingSession } = await admin
+      .from('saspay_sessions')
+      .select('session_id, checkout_url, created_at')
+      .eq('courier_id', user.id)
+      .eq('status', 'pending')
+      .gte('created_at', reuseSince)
+      .not('checkout_url', 'is', null)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (pendingSession?.checkout_url) {
+      return json({
+        checkout_url: pendingSession.checkout_url,
+        session_id: pendingSession.session_id,
+        reused: true,
+        suspended: courier.suspended === true,
+      });
+    }
 
     // ── Création de la session de checkout SasPay ───────────────────────────
     const createResponse = await fetch(`${apiBase}/checkout-sessions/`, {
@@ -134,15 +218,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
         amount: SASPAY_AMOUNT,
         currency: SASPAY_CURRENCY,
         description: 'Abonnement SOUTRAMOTOR — 30 jours',
-        country: 'CI', // présélectionne la Côte d'Ivoire sur la page de paiement
+        country: 'CI',
         customer_email: email,
         customer_name: profile?.name ?? 'Livreur SOUTRAMOTOR',
         customer_phone: profile?.phone ?? '',
-        return_url: returnUrl,
+        return_url: RETURN_URL,
         metadata: { courier_id: user.id, purpose: 'subscription' },
       }),
     });
-    // Enveloppe SasPay réelle : { success, data: {…session…}, code }.
     const envelope = (await createResponse.json().catch(() => null)) as {
       success?: boolean;
       code?: number;
@@ -169,15 +252,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     // ── Traçabilité : enregistrer la session AVANT de répondre ─────────────
-    // Si cet enregistrement échoue, le webhook ne pourra pas relier le
-    // paiement au livreur : on préfère échouer ici (le livreur n'a encore
-    // rien payé, la session SasPay orpheline expirera toute seule).
+    // Sans cet enregistrement, le webhook ne peut pas relier le paiement au
+    // livreur : on préfère échouer ici (rien n'est encore payé).
     const { error: sessionError } = await admin.from('saspay_sessions').insert({
       session_id: sessionData.id,
       courier_id: user.id,
       amount: SUBSCRIPTION_PRICE_FCFA,
       currency: SASPAY_CURRENCY,
       status: 'pending',
+      checkout_url: sessionData.checkout_url,
     });
     if (sessionError) {
       console.error('saspay-create-checkout: session non journalisée', sessionError);
@@ -187,7 +270,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    return json({ checkout_url: sessionData.checkout_url, session_id: sessionData.id });
+    return json({
+      checkout_url: sessionData.checkout_url,
+      session_id: sessionData.id,
+      reused: false,
+      // Payé pendant une suspension : les jours sont conservés mais le
+      // compte reste suspendu jusqu'à décision de l'admin (l'app peut
+      // l'afficher honnêtement).
+      suspended: courier.suspended === true,
+    });
   } catch (err) {
     console.error('saspay-create-checkout: erreur inattendue', err);
     return json({ error: 'Erreur serveur. Réessayez dans un instant.' }, 500);

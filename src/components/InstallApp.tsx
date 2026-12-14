@@ -15,7 +15,7 @@ import { APP_VERSION, isNewerVersion } from '../lib/version';
 // Ce bloc est affiché sur l'écran d'accueil (connexion) et dans le pied de
 // page de l'application connectée.
 
-export const APK_URL = 'https://soutramotor.ai.studio/apk/soutramotor.apk';
+export const APK_URL = 'https://www.soutramotor.com/apk/soutramotor.apk';
 
 function appPublicUrl(): string {
   return typeof window !== 'undefined' ? window.location.origin : '';
@@ -26,9 +26,25 @@ const SHARE_TEXT =
 
 export default function InstallAppSection() {
   const promptAvailable = useSyncExternalStore(subscribeInstall, canPromptInstall, () => false);
-  const [installed] = useState(() => isStandalone() || isNativeShell());
+  // État « installé » RÉACTIF (audit : il était figé au premier affichage) :
+  // on écoute appinstalled + les changements de display-mode.
+  const [installed, setInstalled] = useState(() => isStandalone() || isNativeShell());
+  useEffect(() => {
+    const check = () => setInstalled(isStandalone() || isNativeShell());
+    const mq = window.matchMedia('(display-mode: standalone)');
+    mq.addEventListener?.('change', check);
+    window.addEventListener('appinstalled', check);
+    window.addEventListener('focus', check);
+    check();
+    return () => {
+      mq.removeEventListener?.('change', check);
+      window.removeEventListener('appinstalled', check);
+      window.removeEventListener('focus', check);
+    };
+  }, []);
   const [showHelp, setShowHelp] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [shareMsg, setShareMsg] = useState('');
 
   const onInstall = async () => {
     if (promptAvailable) {
@@ -43,20 +59,30 @@ export default function InstallAppSection() {
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(`${SHARE_TEXT} ${shareUrl}`)}`;
 
   const shareNative = async () => {
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: 'SOUTRAMOTOR', text: SHARE_TEXT, url: shareUrl });
-        return;
-      }
-      throw new Error('no native share');
-    } catch {
+    setShareMsg('');
+    // Partage natif disponible : si l'utilisateur ANNULE, on ne copie rien
+    // en silence (audit : annuler le partage copiait le lien sans le dire).
+    if (navigator.share) {
       try {
-        await navigator.clipboard.writeText(`${SHARE_TEXT} ${shareUrl}`);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2500);
-      } catch {
-        /* presse-papiers indisponible : l'utilisateur peut copier l'adresse du navigateur */
+        await navigator.share({ title: 'SOUTRAMOTOR', text: SHARE_TEXT, url: shareUrl });
+        setShareMsg('✅ Lien partagé.');
+      } catch (e) {
+        if ((e as { name?: string })?.name === 'AbortError') {
+          setShareMsg('Partage annulé — rien n’a été envoyé ni copié.');
+        } else {
+          setShareMsg('Le partage a échoué. Utilisez le bouton WhatsApp ou copiez l’adresse du navigateur.');
+        }
       }
+      return;
+    }
+    // Pas de partage natif : copie explicite, annoncée comme telle.
+    try {
+      await navigator.clipboard.writeText(`${SHARE_TEXT} ${shareUrl}`);
+      setCopied(true);
+      setShareMsg('✅ Lien copié — collez-le où vous voulez.');
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setShareMsg(`Copie impossible sur cet appareil. Copiez l’adresse manuellement : ${shareUrl}`);
     }
   };
 
@@ -69,7 +95,7 @@ export default function InstallAppSection() {
 
       {installed ? (
         <p className="flex items-center gap-1.5 text-sm text-green-700 font-semibold mt-3">
-          <CheckCircle2 className="w-4 h-4" /> Application installée sur ce téléphone ✅
+          <CheckCircle2 className="w-4 h-4" /> Application installée sur cet appareil ✅
         </p>
       ) : (
         <>
@@ -88,8 +114,17 @@ export default function InstallAppSection() {
                 puis <b>« Installer l’application »</b> ou <b>« Ajouter à l’écran d’accueil »</b>.
               </p>
               <p className="mt-1.5">
-                <b>Sur iPhone (Safari) :</b> touchez le bouton <b>Partager</b>, puis
-                <b> « Sur l’écran d’accueil »</b>.
+                <b>Sur iPhone (Safari) :</b> touchez le bouton <b>Partager</b> (carré avec flèche, en bas),
+                puis <b>« Sur l’écran d’accueil »</b>, puis <b>« Ajouter »</b>.
+              </p>
+              <p className="mt-1.5">
+                <b>Sur iPad (Safari) :</b> touchez le bouton <b>Partager</b> en haut à droite de la barre
+                d’adresse, puis <b>« Sur l’écran d’accueil »</b>, puis <b>« Ajouter »</b>.
+                L’APK Android ne s’installe pas sur iPad/iPhone : c’est cette installation Safari qu’il faut utiliser.
+              </p>
+              <p className="mt-1.5">
+                Sur iPhone/iPad, ouvrez bien le lien dans <b>Safari</b> (pas dans WhatsApp ou Facebook) :
+                le bouton « Sur l’écran d’accueil » n’existe que dans Safari.
               </p>
               <p className="mt-1.5">
                 L’icône SOUTRAMOTOR apparaîtra sur votre écran d’accueil, comme une vraie application —
@@ -135,6 +170,9 @@ export default function InstallAppSection() {
             {copied ? 'Lien copié ✓' : 'Partager le lien'}
           </button>
         </div>
+        {shareMsg && (
+          <p className="text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{shareMsg}</p>
+        )}
         <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
           Astuce : le fichier APK peut aussi passer de téléphone à téléphone par Xender —
           pratique pour les livreurs sans connexion.

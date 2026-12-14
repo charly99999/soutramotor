@@ -1,22 +1,86 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Briefcase, Building2, ChevronRight, Clock, HelpCircle, Home,
-  KeyRound, LifeBuoy, LogOut, MapPin, Plus, Settings, ShieldCheck, Star, Trash2,
+  ArrowLeft, Bell, Bike, Briefcase, Building2, ChevronRight, Clock, FileText,
+  HelpCircle, Home, KeyRound, LifeBuoy, LogOut, Mail, MapPin, Plus, Settings,
+  ShieldCheck, Star, Trash2,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
 import type { AddressLabel, Delivery } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { geocodeAddress } from '../lib/geo';
+import { supabase, syntheticEmail } from '../lib/supabase';
+import { CITIES } from '../data';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRow = Record<string, any>;
+function errText(e: unknown): string {
+  if (!e) return 'Erreur inconnue.';
+  if (typeof e === 'string') return e;
+  const o = e as AnyRow;
+  return String(o.message ?? o.error_description ?? o.details ?? JSON.stringify(e));
+}
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
 // Esprit « écran compte » des grandes applications de VTC/livraison, design
 // SOUTRAMOTOR : Historique, Mes adresses, Assistance, Entreprise,
 // Paramètres, Sécurité.
 
-type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite';
+type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal';
 
 const NOTIF_KEY = 'soutramotor.notifications';
+
+// ─── Notifications RÉELLES (audit 2026-12-14) ────────────────────────────────
+// Avant : un interrupteur décoratif dans localStorage, lu par rien.
+// Maintenant : Notification API du navigateur. Honnêteté du libellé : ces
+// alertes ne fonctionnent que lorsque l'application est OUVERTE (pas de
+// notifications push serveur pour le moment) et si l'utilisateur a accordé
+// la permission du navigateur.
+export function notificationsSupported(): boolean {
+  return typeof window !== 'undefined' && 'Notification' in window;
+}
+export function notificationsEnabled(): boolean {
+  if (!notificationsSupported() || Notification.permission !== 'granted') return false;
+  try { return window.localStorage.getItem(NOTIF_KEY) === 'on'; } catch { return false; }
+}
+function showBrowserNotification(title: string, body: string) {
+  if (!notificationsEnabled()) return;
+  try {
+    const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag: 'soutramotor' });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch { /* navigateur qui refuse malgré la permission : on n'insiste pas */ }
+}
+
+/** Surveille les changements de statut de MES livraisons et notifie. */
+/** Exporté pour pouvoir être monté aussi au niveau App (toute l’app ouverte). */
+export function useDeliveryNotifications() {
+  const { state, currentProfile } = useStore();
+  const prevRef = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!currentProfile) return;
+    const mine = state.deliveries.filter(
+      (d) => d.clientId === currentProfile.id || d.courierId === currentProfile.id,
+    );
+    const prev = prevRef.current;
+    if (prev) {
+      for (const d of mine) {
+        const before = prev.get(d.id);
+        if (before && before !== d.status) {
+          const messages: Record<string, [string, string]> = {
+            acceptee: ['🏍️ Livreur trouvé !', `Votre livraison vers ${d.dropoffLabel} a été acceptée.`],
+            recuperee: ['📦 Colis récupéré', 'Le livreur a récupéré votre colis.'],
+            en_route: ['🚀 Livreur en route', `Direction ${d.dropoffLabel}. Suivez-le sur la carte.`],
+            livree: ['✅ Livraison terminée', 'Votre colis a été remis. Merci !'],
+            annulee: ['⚠️ Livraison annulée', 'Votre demande a été annulée ou relancée — ouvrez l’application pour voir.'],
+          };
+          const m = messages[d.status];
+          if (m) showBrowserNotification(m[0], m[1]);
+        }
+      }
+    }
+    prevRef.current = new Map(mine.map((d) => [d.id, d.status]));
+  }, [state.deliveries, currentProfile]);
+}
 
 const REPORT_CATEGORIES = [
   { value: 'retard', label: 'Livraison en retard' },
@@ -54,17 +118,27 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Comment devenir livreur ?',
-    a: 'Créez un compte avec le rôle « Livreur », complétez votre profil (moto, ville, zone, photo, pièce d’identité), puis activez l’abonnement de 2 000 F/mois dans l’onglet Abonnement. Vous pourrez alors accepter les demandes des clients, sans aucune commission sur vos courses.',
+    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil, complétez votre dossier (plaque, ville, zone, photo, pièce d’identité), puis activez l’abonnement de 2 000 F/mois. Le badge « Vérifié » n’est accordé qu’après contrôle de vos documents par notre équipe. Vous pourrez alors accepter les demandes des clients, sans aucune commission sur vos courses.',
   },
   {
     q: 'Un problème avec une livraison ?',
     a: 'Utilisez « Signaler un problème » ci-dessous ou dans le détail de la livraison : notre équipe reçoit votre message et peut vous recontacter. Pour une urgence, le bouton WhatsApp du support est le plus rapide.',
+  },
+  {
+    q: 'Mot de passe oublié, que faire ?',
+    a: 'Si vous avez enregistré un e-mail de récupération (Profil → Sécurité), il servira à prouver que le compte est à vous. Sinon, contactez le support sur WhatsApp depuis le numéro du compte : l’administration vérifie votre identité avant toute réinitialisation. Ne créez pas un deuxième compte avec un autre numéro sans nous prévenir.',
+  },
+  {
+    q: 'Les notifications fonctionnent-elles application fermée ?',
+    a: 'Non, pas encore : les alertes (livreur accepté, en route, livré) s’affichent uniquement quand l’application est ouverte et que vous avez autorisé les notifications dans votre navigateur. Activez-les dans Profil → Paramètres.',
   },
 ];
 
 export default function ClientProfile({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile, logout } = useStore();
   const [section, setSection] = useState<Section>('menu');
+  useDeliveryNotifications();
+  void state;
 
   if (!currentProfile) return null;
 
@@ -83,6 +157,8 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
         {section === 'entreprise' && <BusinessSection />}
         {section === 'parametres' && <SettingsSection onLogout={logout} />}
         {section === 'securite' && <SecuritySection />}
+        {section === 'livreur' && <BecomeCourierSection />}
+        {section === 'legal' && <LegalSection />}
       </div>
     );
   }
@@ -92,8 +168,12 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
     { key: 'adresses', icon: MapPin, label: 'Mes adresses', sub: 'Maison, Bureau… en un toucher' },
     { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
     { key: 'entreprise', icon: Building2, label: 'SOUTRAMOTOR Entreprise', sub: 'Livraisons régulières pour votre activité' },
-    { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, notifications, déconnexion' },
-    { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Code de confirmation et suivi partagé' },
+    { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, notifications (app ouverte), déconnexion' },
+    { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
+    ...(currentProfile.role === 'client'
+      ? [{ key: 'livreur' as Section, icon: Bike, label: 'Devenir livreur', sub: 'Avec ce même compte — 0 % de commission' }]
+      : []),
+    { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU, données personnelles, pièces d’identité' },
   ];
 
   return (
@@ -139,8 +219,25 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
 
 // ─── Historique ──────────────────────────────────────────────────────────────
 
+const HISTORY_PAGE = 20;
+
 function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
-  const { state, currentProfile } = useStore();
+  const store = useStore();
+  const { state, currentProfile } = store;
+  const [visible, setVisible] = useState(HISTORY_PAGE);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const hasMore = Boolean((store as AnyRow).hasMoreDeliveries);
+  const showMore = async () => {
+    if (visible < past.length) { setVisible((v) => v + HISTORY_PAGE); return; }
+    const loadMore = (store as AnyRow).loadMoreDeliveries;
+    if (typeof loadMore === 'function') {
+      setLoadingMore(true);
+      try {
+        await loadMore(HISTORY_PAGE);
+        setVisible((v) => v + HISTORY_PAGE);
+      } finally { setLoadingMore(false); }
+    }
+  };
   const past = useMemo(
     () =>
       state.deliveries
@@ -155,7 +252,12 @@ function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void 
 
   return (
     <div className="space-y-3">
-      {past.map((d) => {
+      <p className="text-xs text-neutral-500">
+        {past.length} livraison(s) terminée(s) chargée(s), de la plus récente à la plus ancienne.
+        L’application charge vos livraisons récentes : si une très ancienne livraison n’apparaît pas,
+        demandez-la au support WhatsApp.
+      </p>
+      {past.slice(0, visible).map((d) => {
         const courier = state.couriers.find((c) => c.id === d.courierId);
         const rating = state.ratings.find((r) => r.deliveryId === d.id);
         return (
@@ -186,11 +288,19 @@ function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void 
           </button>
         );
       })}
+      {(visible < past.length || hasMore) && (
+        <button onClick={() => void showMore()} disabled={loadingMore}
+          className="w-full py-3 rounded-2xl border-2 border-neutral-200 font-black text-sm text-neutral-700 bg-white disabled:opacity-50">
+          {loadingMore ? 'Chargement…' : visible < past.length
+            ? `Afficher plus (${past.length - visible} restante(s) chargée(s))`
+            : 'Charger les livraisons plus anciennes'}
+        </button>
+      )}
     </div>
   );
 }
 
-// ─── Mes adresses ────────────────────────────────────────────────────────────
+// ─── Mes adresses favorites ──────────────────────────────────────────────────
 
 function AddressesSection() {
   const store = useStore();
@@ -224,16 +334,30 @@ function AddressesSection() {
     if (!text.trim()) return setError('L’adresse est obligatoire (quartier, repère…).');
     setSaving(true);
     setError('');
-    // Point GPS optionnel : on géocode l'adresse saisie (dictionnaire
-    // d'Abidjan + OpenStreetMap) pour pouvoir poser le point en un toucher.
-    const point = await geocodeAddress(text.trim(), 'Abidjan');
-    if (editingId) {
-      await store.updateAddress(editingId, { label, addressText: text, point });
-    } else {
-      await store.addAddress({ label, addressText: text, point });
+    try {
+      // Point GPS optionnel : on géocode l'adresse saisie (dictionnaire
+      // d'Abidjan + OpenStreetMap) pour pouvoir poser le point en un toucher.
+      const point = await geocodeAddress(text.trim(), 'Abidjan');
+      const applied = editingId
+        ? await store.updateAddress(editingId, { label, addressText: text, point })
+        : await store.addAddress({ label, addressText: text, point });
+      if (applied === false) throw new Error('enregistrement refusé par le serveur');
+      resetForm();
+    } catch (e) {
+      setError(`Enregistrement impossible : ${errText(e)}. Vérifiez votre connexion et réessayez.`);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
-    resetForm();
+  };
+
+  const remove = async (id: string) => {
+    if (!window.confirm('Supprimer cette adresse favorite ?')) return;
+    try {
+      const applied = await store.deleteAddress(id);
+      if (applied === false) throw new Error('suppression refusée par le serveur');
+    } catch (e) {
+      setError(`Suppression impossible : ${errText(e)}`);
+    }
   };
 
   const labelIcon = (l: AddressLabel) =>
@@ -245,9 +369,10 @@ function AddressesSection() {
   return (
     <div>
       <p className="text-sm text-neutral-500 mb-3">
-        Enregistrez vos lieux habituels : dans le formulaire de commande, un toucher suffit pour
-        remplir le retrait ou la destination.
+        ⭐ Vos adresses favorites : enregistrez vos lieux habituels (Maison, Bureau…), puis dans le
+        formulaire de commande, un toucher suffit pour remplir le retrait ou la destination.
       </p>
+      {error && !showForm && <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{error}</p>}
 
       {state.addresses.length === 0 && !showForm ? (
         <EmptyState text="Aucune adresse enregistrée pour le moment." />
@@ -268,7 +393,7 @@ function AddressesSection() {
                   Modifier
                 </button>
                 <button
-                  onClick={() => void store.deleteAddress(a.id)}
+                  onClick={() => void remove(a.id)}
                   className="text-xs font-bold text-red-500 px-2 py-1 flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Supprimer
@@ -332,6 +457,30 @@ function AddressesSection() {
 export function SupportSection({ deliveryId }: { deliveryId?: string }) {
   const store = useStore();
   const { state, currentProfile } = store;
+  // Mes signalements rechargés directement : le suivi ne doit pas rester vide
+  // si le chargement principal ne les a pas inclus (audit 2026-12-14).
+  const [fetchedReports, setFetchedReports] = useState<AnyRow[]>([]);
+  useEffect(() => {
+    if (!supabase || !currentProfile) return;
+    let cancelled = false;
+    supabase.from('support_reports').select('id, reporter_id, delivery_id, category, message, status, created_at')
+      .eq('reporter_id', currentProfile.id)
+      .order('created_at', { ascending: false }).range(0, 49)
+      .then(({ data, error }) => {
+        if (!cancelled && !error && data) setFetchedReports(data as AnyRow[]);
+      });
+    return () => { cancelled = true; };
+  }, [currentProfile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myReports = useMemo(() => {
+    const byId = new Map<string, AnyRow>();
+    for (const r of fetchedReports) {
+      byId.set(r.id, { id: r.id, category: r.category, message: r.message, status: r.status, createdAt: r.created_at });
+    }
+    for (const r of state.supportReports) {
+      if (r.reporterId === currentProfile?.id) byId.set(r.id, r as unknown as AnyRow);
+    }
+    return [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [fetchedReports, state.supportReports, currentProfile?.id]);
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const [category, setCategory] = useState('autre');
   const [message, setMessage] = useState('');
@@ -452,11 +601,11 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
       )}
 
       {/* Mes signalements */}
-      {state.supportReports.length > 0 && (
+      {myReports.length > 0 && (
         <div className="mt-5">
-          <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements</h4>
+          <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements et leur suivi</h4>
           <div className="space-y-2">
-            {state.supportReports.map((r) => (
+            {myReports.map((r) => (
               <div key={r.id} className="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-neutral-700">
@@ -498,7 +647,31 @@ function BusinessSection() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
 
-  const myRequests = state.businessRequests.filter((b) => b.profileId === currentProfile?.id);
+  // Mes demandes rechargées directement (audit : le suivi restait toujours
+  // vide côté client car elles n'étaient pas chargées).
+  const [fetched, setFetched] = useState<AnyRow[]>([]);
+  const [fetchTick, setFetchTick] = useState(0);
+  useEffect(() => {
+    if (!supabase || !currentProfile) return;
+    let cancelled = false;
+    supabase.from('business_requests').select('id, profile_id, company_name, phone, estimated_volume, message, status, created_at')
+      .eq('profile_id', currentProfile.id)
+      .order('created_at', { ascending: false }).range(0, 49)
+      .then(({ data, error }) => {
+        if (!cancelled && !error && data) setFetched(data as AnyRow[]);
+      });
+    return () => { cancelled = true; };
+  }, [currentProfile?.id, fetchTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myRequests = useMemo(() => {
+    const byId = new Map<string, AnyRow>();
+    for (const b of fetched) {
+      byId.set(b.id, { id: b.id, companyName: b.company_name, status: b.status, createdAt: b.created_at });
+    }
+    for (const b of state.businessRequests) {
+      if (b.profileId === currentProfile?.id) byId.set(b.id, b as unknown as AnyRow);
+    }
+    return [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [fetched, state.businessRequests, currentProfile?.id]);
 
   const submit = async () => {
     if (!company.trim()) return setError('Le nom de votre entreprise est obligatoire.');
@@ -514,6 +687,7 @@ function BusinessSection() {
       setCompany('');
       setVolume('');
       setMessage('');
+      setFetchTick((t) => t + 1);
     } else {
       setError('L’envoi a échoué (problème de connexion). Réessayez.');
     }
@@ -530,14 +704,18 @@ function BusinessSection() {
         </div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
           Boutiques, restaurants, pharmacies, e-commerce : confiez vos livraisons quotidiennes à
-          notre réseau de livreurs moto vérifiés, partout à Abidjan et en Côte d’Ivoire.
+          notre réseau de livreurs moto dans les villes couvertes (Abidjan, Bouaké, Yamoussoukro,
+          San Pedro, Korhogo, Daloa).
         </p>
         <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
-          <li>✅ Demandes traitées en <b className="text-white">priorité</b> par les livreurs</li>
           <li>✅ Prix calculés automatiquement selon la distance — sans commission cachée</li>
           <li>✅ Suivi en direct partageable avec vos propres clients</li>
-          <li>✅ Un interlocuteur dédié pour organiser vos tournées</li>
+          <li>✅ Notre équipe vous recontacte pour organiser vos tournées régulières</li>
         </ul>
+        <p className="text-xs text-neutral-400 mt-3 leading-relaxed">
+          Honnêtement : le compte entreprise se met en place avec notre équipe après votre demande —
+          il n’y a pas encore de file « prioritaire » automatique dans l’application.
+        </p>
       </div>
 
       <h3 className="font-black text-neutral-900 mt-5 mb-2">Demander l’ouverture d’un compte entreprise</h3>
@@ -600,28 +778,60 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
   const [name, setName] = useState(currentProfile?.name ?? '');
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [notif, setNotif] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(NOTIF_KEY) !== 'off';
-    } catch {
-      return true;
-    }
-  });
+  const [nameError, setNameError] = useState('');
+  // Notifications réelles : permission navigateur + préférence locale.
+  const supported = notificationsSupported();
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
+    supported ? Notification.permission : 'unsupported',
+  );
+  const [notif, setNotif] = useState<boolean>(() => notificationsEnabled());
+  const [notifMsg, setNotifMsg] = useState('');
 
-  const toggleNotif = (value: boolean) => {
-    setNotif(value);
-    try {
-      window.localStorage.setItem(NOTIF_KEY, value ? 'on' : 'off');
-    } catch {
-      /* stockage indisponible : préférence non conservée */
+  const toggleNotif = async () => {
+    setNotifMsg('');
+    if (!supported) {
+      setNotifMsg('Les notifications ne sont pas disponibles dans ce navigateur. Sur iPhone/iPad, installez d’abord l’application sur l’écran d’accueil, puis rouvrez-la depuis son icône.');
+      return;
     }
+    if (notif) {
+      setNotif(false);
+      try { window.localStorage.setItem(NOTIF_KEY, 'off'); } catch { /* préférence non conservée */ }
+      setNotifMsg('Notifications coupées pour cet appareil.');
+      return;
+    }
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch { /* refus navigateur */ }
+      setPermission(perm);
+    }
+    if (perm !== 'granted') {
+      setNotif(false);
+      setNotifMsg('Permission refusée par le navigateur : les notifications restent coupées. Pour les autoriser, ouvrez les réglages du navigateur pour ce site (icône cadenas / « aA »), puis revenez ici.');
+      return;
+    }
+    try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
+    setNotif(true);
+    setNotifMsg('✅ Notifications activées sur cet appareil, quand l’application est ouverte.');
+    try {
+      new Notification('🐘 SOUTRAMOTOR', {
+        body: 'Notifications activées : vous serez alerté quand un livreur accepte, part et livre — application ouverte.',
+        icon: '/icons/icon-192.png',
+      });
+    } catch { /* notification de test refusée malgré la permission */ }
   };
 
   const saveName = async () => {
     setSaving(true);
-    const ok = await store.updateMyName(name);
-    setSaving(false);
-    setSaved(ok);
+    setNameError('');
+    try {
+      const ok = await store.updateMyName(name);
+      setSaved(ok);
+      if (!ok) setNameError('Le nom n’a pas pu être enregistré. Vérifiez votre connexion et réessayez.');
+    } catch (e) {
+      setNameError(`Le nom n’a pas pu être enregistré : ${errText(e)}`);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const inputCls =
@@ -639,25 +849,37 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
         >
           {saving ? 'Enregistrement…' : saved ? '✅ Nom mis à jour' : 'Enregistrer'}
         </button>
+        {nameError && <p className="text-red-600 text-sm font-semibold mt-2">{nameError}</p>}
         <p className="text-[11px] text-neutral-400 mt-2">
           Votre numéro de téléphone ({currentProfile?.phone}) est votre identifiant de connexion : il ne peut pas être modifié ici.
+          Pour le mot de passe et l’e-mail de récupération, allez dans Profil → Sécurité.
         </p>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm flex items-center gap-3">
-        <div className="flex-1">
-          <div className="font-bold text-sm text-neutral-900">Notifications dans l’application</div>
-          <div className="text-xs text-neutral-500 mt-0.5">
-            Alertes affichées dans l’application (course acceptée, livreur en route, livraison terminée).
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex-1">
+            <div className="font-bold text-sm text-neutral-900 flex items-center gap-1.5">
+              <Bell className="w-4 h-4 text-brand" /> Notifications quand l’application est ouverte
+            </div>
+            <div className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
+              Alerte du navigateur quand un livreur accepte votre course, récupère le colis,
+              part en livraison ou la termine. <b>Application fermée, aucune alerte n’est envoyée</b> pour
+              le moment — gardez l’application ouverte pendant votre livraison.
+              {permission === 'denied' && ' Permission actuellement refusée dans ce navigateur.'}
+              {permission === 'unsupported' && ' Non disponible dans ce navigateur.'}
+            </div>
           </div>
+          <button
+            onClick={() => void toggleNotif()}
+            className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-green-500' : 'bg-neutral-300'}`}
+            aria-label="Activer ou couper les notifications quand l’application est ouverte"
+            aria-pressed={notif}
+          >
+            <span className={`block w-5 h-5 bg-white rounded-full shadow transition-transform ${notif ? 'translate-x-5' : ''}`} />
+          </button>
         </div>
-        <button
-          onClick={() => toggleNotif(!notif)}
-          className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-green-500' : 'bg-neutral-300'}`}
-          aria-label="Activer ou couper les notifications"
-        >
-          <span className={`block w-5 h-5 bg-white rounded-full shadow transition-transform ${notif ? 'translate-x-5' : ''}`} />
-        </button>
+        {notifMsg && <p className="text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-3">{notifMsg}</p>}
       </div>
 
       <button
@@ -673,8 +895,150 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
 // ─── Sécurité ────────────────────────────────────────────────────────────────
 
 function SecuritySection() {
+  const store = useStore();
+  const { currentProfile } = store;
+  const profileAny = (currentProfile ?? {}) as AnyRow;
+  const [email, setEmail] = useState<string>(
+    profileAny.recoveryEmail ?? profileAny.recovery_email ?? '',
+  );
+  const [emailMsg, setEmailMsg] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+
+  const whatsappText = encodeURIComponent(
+    `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}). J’ai besoin d’aide pour mon compte : `,
+  );
+
+  /** E-mail de récupération : store si prévu, sinon RPC, sinon message honnête. */
+  const saveEmail = async () => {
+    const value = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+      setEmailMsg('Adresse e-mail invalide : vérifiez-la (ex. nom@exemple.com).');
+      return;
+    }
+    setEmailBusy(true);
+    setEmailMsg('');
+    try {
+      const fn = (store as AnyRow).setRecoveryEmail;
+      if (typeof fn === 'function') {
+        const res = await fn(value);
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('enregistrement refusé par le serveur');
+      } else if (supabase) {
+        const { error } = await supabase.rpc('set_recovery_email', { p_email: value });
+        if (error) throw error;
+      } else {
+        throw new Error('configuration serveur manquante');
+      }
+      setEmailMsg('✅ E-mail de récupération enregistré. Il servira à prouver que le compte est à vous si vous perdez votre mot de passe.');
+    } catch (e) {
+      setEmailMsg(`Enregistrement impossible pour le moment : ${errText(e)}. Votre e-mail n’est pas encore sauvegardé — réessayez plus tard ou transmettez-le au support WhatsApp.`);
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
+  /** Changement de mot de passe connecté, mot de passe actuel vérifié. */
+  const changePassword = async () => {
+    setPwMsg('');
+    if (!currentPw) return setPwMsg('Saisissez votre mot de passe actuel.');
+    if (newPw.length < 8) return setPwMsg('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+    if (newPw !== confirmPw) return setPwMsg('La confirmation ne correspond pas au nouveau mot de passe.');
+    if (newPw === currentPw) return setPwMsg('Le nouveau mot de passe doit être différent de l’actuel.');
+    setPwBusy(true);
+    try {
+      const fn = (store as AnyRow).changePassword;
+      if (typeof fn === 'function') {
+        // Le store ne prend que le NOUVEAU mot de passe : on vérifie
+        // d'abord l'actuel par une reconnexion, sinon n'importe qui avec
+        // le téléphone déverrouillé pourrait le changer.
+        if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
+        const authEmail = syntheticEmail(currentProfile.phone);
+        if (!authEmail) throw new Error('numéro du compte illisible');
+        const { error: signErr } = await supabase.auth.signInWithPassword({
+          email: authEmail, password: currentPw,
+        });
+        if (signErr) throw new Error('mot de passe actuel incorrect');
+        const res = await fn(newPw);
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('changement refusé par le serveur');
+      } else {
+        if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
+        const authEmail = syntheticEmail(currentProfile.phone);
+        if (!authEmail) throw new Error('numéro du compte illisible');
+        // Vérifier le mot de passe actuel avant de le changer.
+        const { error: signErr } = await supabase.auth.signInWithPassword({
+          email: authEmail, password: currentPw,
+        });
+        if (signErr) throw new Error('mot de passe actuel incorrect');
+        const { error } = await supabase.auth.updateUser({ password: newPw });
+        if (error) throw error;
+      }
+      setCurrentPw(''); setNewPw(''); setConfirmPw('');
+      setPwMsg('✅ Mot de passe changé. Utilisez le nouveau à votre prochaine connexion.');
+    } catch (e) {
+      setPwMsg(`Changement impossible : ${errText(e)}. Votre mot de passe actuel reste valable.`);
+    } finally {
+      setPwBusy(false);
+    }
+  };
+
+  const inputCls =
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+
   return (
     <div className="space-y-3">
+      {/* E-mail de récupération */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <div className="font-black text-neutral-900 flex items-center gap-2">
+          <Mail className="w-4 h-4 text-brand" /> E-mail de récupération
+        </div>
+        <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
+          Votre connexion se fait par numéro de téléphone. Ajoutez un e-mail que vous consultez
+          vraiment : il permettra de prouver que le compte est à vous en cas de mot de passe perdu.
+        </p>
+        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email"
+          autoComplete="email" placeholder="votre@email.com" className={`${inputCls} mt-3`} />
+        {emailMsg && <p className="text-sm font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{emailMsg}</p>}
+        <button onClick={() => void saveEmail()} disabled={emailBusy || !email.trim()}
+          className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm">
+          {emailBusy ? 'Enregistrement…' : 'Enregistrer l’e-mail de récupération'}
+        </button>
+      </div>
+
+      {/* Changement de mot de passe */}
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <div className="font-black text-neutral-900 flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-brand" /> Changer mon mot de passe
+        </div>
+        <div className="space-y-2.5 mt-3">
+          <input value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} type="password"
+            autoComplete="current-password" placeholder="Mot de passe actuel" className={inputCls} />
+          <input value={newPw} onChange={(e) => setNewPw(e.target.value)} type="password"
+            autoComplete="new-password" placeholder="Nouveau mot de passe (8 caractères minimum)" className={inputCls} />
+          <input value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} type="password"
+            autoComplete="new-password" placeholder="Confirmez le nouveau mot de passe" className={inputCls} />
+        </div>
+        {pwMsg && <p className="text-sm font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{pwMsg}</p>}
+        <button onClick={() => void changePassword()} disabled={pwBusy}
+          className="w-full mt-3 bg-brand disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm">
+          {pwBusy ? 'Changement…' : 'Changer le mot de passe'}
+        </button>
+        <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
+          Mot de passe oublié et impossible de vous connecter ? Contactez le support sur WhatsApp
+          depuis le numéro du compte : l’administration vérifie votre identité (e-mail de récupération,
+          pièce d’identité si livreur) avant toute réinitialisation.
+        </p>
+        <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+          className="w-full mt-2 bg-green-600 text-white font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2">
+          💬 Support WhatsApp — aide compte
+        </a>
+      </div>
+
       <div className="bg-neutral-950 rounded-2xl p-4">
         <div className="flex items-center gap-1.5 text-neutral-400 text-xs font-bold uppercase tracking-widest">
           <KeyRound className="w-4 h-4" /> Le code de confirmation
@@ -682,12 +1046,11 @@ function SecuritySection() {
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
           Chaque livraison génère un <b className="text-white">code à 4 chiffres</b>, visible dans le
           détail de la livraison. Communiquez-le uniquement au destinataire du colis : le livreur
-          doit le saisir à la remise, et c’est ce code — vérifié par nos serveurs — qui clôture la
-          course et déclenche son paiement.
+          doit le saisir à la remise, et c’est ce code — vérifié par nos serveurs — qui clôture la course.
         </p>
         <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
           <li>🔒 Après 5 codes incorrects, la saisie se bloque et vous êtes alerté.</li>
-          <li>🆘 Le livreur peut signaler un « problème de code » : vous en êtes informé en direct.</li>
+          <li>🆘 Le livreur peut signaler un « problème de code » : vous en êtes informé dans l’application.</li>
           <li>✅ Filet de sécurité : vous pouvez confirmer la réception vous-même dans le détail.</li>
           <li>⚠️ SOUTRAMOTOR ne vous demandera jamais ce code par téléphone ou par message.</li>
         </ul>
@@ -700,20 +1063,243 @@ function SecuritySection() {
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
           Le bouton « Partager le suivi » (détail d’une livraison) envoie au destinataire un lien
           personnel et unique. Il affiche uniquement le statut de la livraison, les adresses et la
-          position du livreur en direct — <b>jamais</b> votre code de confirmation, vos coordonnées
-          complètes ni vos autres livraisons. Ne partagez ce lien qu’avec les personnes concernées
-          par la livraison.
+          position du livreur en direct — <b>jamais</b> votre code de confirmation ni vos autres
+          livraisons. Ne partagez ce lien qu’avec les personnes concernées par la livraison.
         </p>
+      </div>
+    </div>
+  );
+}
+
+// ─── Devenir livreur avec le même compte ────────────────────────────────────
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('lecture du fichier impossible'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function BecomeCourierSection() {
+  const store = useStore();
+  const { currentProfile } = store;
+  const [plate, setPlate] = useState('');
+  const [city, setCity] = useState(CITIES[0]?.name ?? 'Abidjan');
+  const [zone, setZone] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [idCard, setIdCard] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [done, setDone] = useState(false);
+
+  const pick = async (file: File | undefined, setter: (v: string) => void, label: string) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setMsg(`${label} : choisissez une image (photo).`); return; }
+    if (file.size > 4 * 1024 * 1024) {
+      setMsg(`${label} : image trop lourde (4 Mo maximum). Reprenez la photo de plus loin ou réduisez-la.`);
+      return;
+    }
+    try { setter(await readFileAsDataUrl(file)); setMsg(''); }
+    catch (e) { setMsg(`${label} : ${errText(e)}`); }
+  };
+
+  const submit = async () => {
+    setMsg('');
+    if (!plate.trim()) return setMsg('La plaque de la moto est obligatoire.');
+    if (!zone.trim()) return setMsg('Votre zone / quartier d’activité est obligatoire.');
+    if (!photo) return setMsg('Votre photo est obligatoire (visage bien visible).');
+    if (!idCard) return setMsg('La photo de votre pièce d’identité (CNI ou permis) est obligatoire.');
+    setBusy(true);
+    try {
+      const anyStore = store as AnyRow;
+      const become = anyStore.becomeCourier ?? anyStore.requestCourierRole ?? anyStore.convertToCourier;
+      if (typeof become === 'function') {
+        const res = await become({
+          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard,
+        });
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('demande refusée par le serveur');
+      } else {
+        // Même compte, même numéro : on crée le dossier livreur rattaché à
+        // ce profil. Le rôle et l’abonnement s’activent ensuite côté serveur.
+        const res = await (store as AnyRow).registerCourier({
+          name: currentProfile?.name ?? '', phone: currentProfile?.phone ?? '',
+          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard,
+        });
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('dossier refusé par le serveur');
+      }
+      setDone(true);
+      setMsg('✅ Dossier livreur enregistré sur ce même compte. Déconnectez-vous puis reconnectez-vous avec le même numéro : si l’écran livreur n’apparaît pas encore, notre équipe doit d’abord activer le rôle et contrôler vos documents — contactez le support WhatsApp avec votre numéro. Le badge « Vérifié » n’est accordé qu’après ce contrôle, et l’abonnement de 2 000 F/mois s’active dans l’onglet Abonnement.');
+    } catch (e) {
+      setMsg(`Enregistrement impossible : ${errText(e)}. Votre compte client reste intact. Réessayez, ou envoyez votre dossier au support WhatsApp (plaque, ville, zone, photo, pièce) en précisant votre numéro de compte : l’équipe rattachera le dossier à ce même compte.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inputCls =
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+  const whatsappText = encodeURIComponent(
+    `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}), client, et je veux devenir livreur avec ce même compte.`,
+  );
+
+  return (
+    <div className="space-y-3">
+      <div className="bg-neutral-950 rounded-3xl p-5">
+        <div className="flex items-center gap-2 text-brand font-black"><Bike className="w-5 h-5" /> DEVENIR LIVREUR</div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          Avec <b className="text-white">ce même compte et ce même numéro</b> ({currentProfile?.phone}) :
+          pas besoin de créer un deuxième compte. Abonnement 2 000 F/mois, <b className="text-white">0 % de
+          commission</b> — le prix de chaque course est pour vous.
+        </p>
+        <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
+          <li>1️⃣ Complétez le dossier ci-dessous (plaque, ville, zone, photo, pièce d’identité).</li>
+          <li>2️⃣ Notre équipe contrôle vos documents : le badge « Vérifié » vient après ce contrôle, pas avant.</li>
+          <li>3️⃣ Activez l’abonnement, passez en ligne, acceptez des courses.</li>
+        </ul>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-        <div className="font-black text-neutral-900">Votre compte</div>
-        <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
-          Votre compte est protégé par votre numéro de téléphone et votre mot de passe. Ne les
-          partagez avec personne. Mot de passe oublié ? Contactez le support via la section
-          Assistance : l’administration peut le réinitialiser après vérification.
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+          placeholder="Plaque de la moto (ex. 1234 AB 01)" className={`${inputCls} uppercase`} />
+        <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>
+          {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+        </select>
+        <input value={zone} onChange={(e) => setZone(e.target.value)}
+          placeholder="Zone / quartier d’activité (ex. Yopougon, Cocody…)" className={inputCls} />
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
+            {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => void pick(e.target.files?.[0], setPhoto, 'Photo')} />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce d’identité *</span>
+            {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => void pick(e.target.files?.[0], setIdCard, 'Pièce d’identité')} />
+          </label>
+        </div>
+        <p className="text-[11px] text-neutral-400 leading-relaxed">
+          Photo et pièce d’identité obligatoires : aucun livreur n’est anonyme sur SOUTRAMOTOR.
+          Ces documents ne sont visibles que par l’administration pour le contrôle — pas par les
+          clients ni les autres livreurs. Voir « Conditions et confidentialité ».
+        </p>
+        {msg && <p className={`text-sm font-semibold rounded-xl px-3 py-2 border ${done ? 'text-green-800 bg-green-50 border-green-200' : 'text-red-700 bg-red-50 border-red-200'}`}>{msg}</p>}
+        <button onClick={() => void submit()} disabled={busy || done}
+          className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3 rounded-xl text-sm">
+          {busy ? 'Envoi du dossier…' : done ? 'Dossier envoyé ✅' : 'Envoyer mon dossier livreur'}
+        </button>
+        <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+          className="w-full bg-green-600 text-white font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2">
+          💬 Aide WhatsApp — devenir livreur
+        </a>
+      </div>
+    </div>
+  );
+}
+
+// ─── Conditions d’utilisation et confidentialité ────────────────────────────
+
+function LegalSection() {
+  const whatsappText = encodeURIComponent('Bonjour SOUTRAMOTOR, question sur les conditions / mes données personnelles : ');
+  const blocks: { title: string; body: string[] }[] = [
+    {
+      title: '1. Le service',
+      body: [
+        'SOUTRAMOTOR met en relation des clients qui veulent envoyer un colis et des livreurs moto indépendants, dans les villes couvertes par l’application (Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa). SOUTRAMOTOR fournit l’application de mise en relation, le calcul du prix, le suivi et le code de confirmation ; la livraison elle-même est réalisée par le livreur.',
+        'Le prix d’une livraison est calculé automatiquement selon la distance (600 F de prise en charge + 90 F/km, minimum 800 F) et affiché avant la publication. 100 % du prix revient au livreur : SOUTRAMOTOR ne prélève aucune commission sur les courses. Les livreurs paient un abonnement de 2 000 F/mois pour utiliser l’application.',
+      ],
+    },
+    {
+      title: '2. Votre compte',
+      body: [
+        'Votre compte est identifié par votre numéro de téléphone et protégé par votre mot de passe. Vous êtes responsable de la confidentialité de votre mot de passe et de l’exactitude des informations fournies (nom, numéro, adresses, destinataire). Un seul compte par personne ; le même compte peut servir de client puis de livreur.',
+        'SOUTRAMOTOR peut suspendre un compte en cas de fraude, de colis détourné, de comportement dangereux ou d’abus répétés. Un livreur suspendu ne peut plus accepter de course, même en payant un abonnement, jusqu’à décision de l’administration.',
+      ],
+    },
+    {
+      title: '3. Livraisons et code de confirmation',
+      body: [
+        'Chaque livraison génère un code de confirmation à 4 chiffres, à communiquer uniquement au destinataire. La saisie du code par le livreur à la remise, ou la confirmation de réception par le client, clôture la course. Ne transportez pas de produits interdits par la loi, dangereux, ou dont la valeur n’a pas été déclarée au livreur ; déclarez honnêtement le contenu du colis.',
+        'En cas de problème (retard, colis perdu ou abîmé, code bloqué), signalez-le dans l’application ou au support WhatsApp le plus tôt possible, avec la livraison concernée.',
+      ],
+    },
+    {
+      title: '4. Livreurs : documents et vérification',
+      body: [
+        'Pour accepter des courses, un livreur doit fournir une photo et une pièce d’identité (CNI ou permis de conduire), une plaque de moto, une ville et une zone d’activité, et avoir un abonnement actif. Le badge « Vérifié » n’est accordé qu’après contrôle de ces documents : un contrôle automatique par intelligence artificielle compare la photo et la pièce (visage, nom, lisibilité) et peut valider le dossier ; en cas de doute, l’administration tranche. Le badge peut être retiré si les informations deviennent fausses ou périmées.',
+        'Le livreur est responsable de sa conduite, de son véhicule, de ses assurances et du respect du code de la route.',
+      ],
+    },
+    {
+      title: '5. Données personnelles collectées',
+      body: [
+        'Nous collectons : nom, numéro de téléphone, e-mail de récupération si vous l’ajoutez, adresses de retrait et de destination, informations sur le colis et le destinataire, historique des livraisons et des notes, messages de support. Pour les livreurs, en plus : plaque, ville, zone, photo, pièce d’identité et position GPS pendant l’activité.',
+        'Ces données servent uniquement à faire fonctionner le service : créer les courses, mettre client et livreur en relation, suivre la livraison, sécuriser la remise par code, gérer les abonnements et le support, prévenir la fraude.',
+      ],
+    },
+    {
+      title: '6. Qui voit quoi',
+      body: [
+        'Le client et le livreur d’une course voient les informations nécessaires à cette course (nom, téléphone de contact, adresses, position du livreur pendant la livraison). Le lien de suivi partagé affiche le statut, les adresses et la position, sans le code de confirmation.',
+        'La photo et la pièce d’identité des livreurs sont réservées au contrôle d’identité : elles ne sont pas montrées aux clients ni aux autres livreurs. Pour la vérification automatique, elles sont transmises de façon sécurisée à notre prestataire d’intelligence artificielle (Google Gemini), uniquement pour comparer la photo et la pièce ; l’administration peut aussi les consulter en cas de doute ou de litige. Nous ne vendons pas vos données personnelles.',
+      ],
+    },
+    {
+      title: '7. Position GPS',
+      body: [
+        'La position du livreur est partagée lorsqu’il est en ligne / en course, pour proposer les demandes proches et permettre le suivi. Si le GPS ne transmet plus, l’application cesse d’afficher une position « en direct » plutôt que d’inventer une heure d’arrivée.',
+      ],
+    },
+    {
+      title: '8. Paiements',
+      body: [
+        'L’abonnement livreur se paie en ligne (Mobile Money via notre prestataire de paiement). L’activation est automatique après confirmation du paiement par le prestataire. En cas de paiement débité sans activation, contactez le support avec la référence de la transaction : nous rapprochons le paiement et activons ou remboursons selon le cas.',
+        'Le prix de la course est payé au livreur selon les modalités convenues entre le client et le livreur ; SOUTRAMOTOR ne détient pas cet argent.',
+      ],
+    },
+    {
+      title: '9. Vos droits',
+      body: [
+        'Vous pouvez demander l’accès, la correction ou la suppression de vos données personnelles, et la fermeture de votre compte, via le support WhatsApp. Certaines informations peuvent être conservées le temps nécessaire aux obligations légales, comptables et à la résolution des litiges en cours.',
+      ],
+    },
+    {
+      title: '10. Contact',
+      body: [
+        'Support SOUTRAMOTOR : bouton WhatsApp dans Profil → Assistance, ou signalement dans l’application. Décrivez le problème et la livraison concernée pour une réponse rapide.',
+      ],
+    },
+  ];
+  return (
+    <div className="space-y-3">
+      <div className="bg-neutral-950 rounded-3xl p-5">
+        <div className="flex items-center gap-2 text-brand font-black"><FileText className="w-5 h-5" /> CONDITIONS ET CONFIDENTIALITÉ</div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          En utilisant SOUTRAMOTOR, vous acceptez les conditions ci-dessous. Elles sont écrites
+          simplement, sans piège : ce que nous faisons, ce que nous collectons, qui voit quoi.
         </p>
       </div>
+      {blocks.map((b) => (
+        <div key={b.title} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+          <h3 className="font-black text-sm text-neutral-900">{b.title}</h3>
+          {b.body.map((paragraph, i) => (
+            <p key={i} className="text-sm text-neutral-600 leading-relaxed mt-1.5">{paragraph}</p>
+          ))}
+        </div>
+      ))}
+      <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+        className="w-full bg-green-600 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2">
+        💬 Question sur mes données — WhatsApp
+      </a>
+      <p className="text-[11px] text-neutral-400 text-center">
+        SOUTRAMOTOR — livraison moto en Côte d’Ivoire, 0 % de commission.
+      </p>
     </div>
   );
 }

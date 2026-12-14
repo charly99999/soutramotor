@@ -16,10 +16,10 @@ export default defineConfig({
         name: 'SOUTRAMOTOR — Livraison moto en Côte d’Ivoire',
         short_name: 'SOUTRAMOTOR',
         description:
-          'Envoyez vos colis en moto partout en Côte d’Ivoire. Livreurs abonnés, 0 % de commission, suivi GPS et code de confirmation.',
+          'Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa. 0 % de commission, suivi GPS et code de confirmation.',
         lang: 'fr',
-        theme_color: '#0A0A0A',
-        background_color: '#0A0A0A',
+        theme_color: '#FF6B00',
+        background_color: '#FF6B00',
         display: 'standalone',
         orientation: 'portrait',
         scope: '/',

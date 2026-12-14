@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { LogOut, ServerOff, WifiOff } from 'lucide-react';
+import { LogOut, MapPinOff, RefreshCw, ServerOff, WifiOff } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { isSupabaseConfigured } from './lib/supabase';
 import type { Delivery } from './types';
@@ -9,6 +9,7 @@ import LoginView from './views/LoginView';
 import LandingView, { type LandingIntent } from './views/LandingView';
 import { isNativeShell, isStandalone } from './lib/install';
 import ClientHome from './views/ClientHome';
+import { useDeliveryNotifications } from './views/ClientProfile';
 import CourierHome from './views/CourierHome';
 import AdminHome from './views/AdminHome';
 import DeliveryDetail from './views/DeliveryDetail';
@@ -38,8 +39,53 @@ function ConfigMissingScreen() {
   );
 }
 
+
+// Lien « mot de passe oublié » : session de récupération ouverte par
+// Supabase (detectSessionInUrl) → nouveau mot de passe, confirmé serveur.
+function PasswordRecoveryForm() {
+  const { changePassword, passwordRecovery } = useStore();
+  const [pwd, setPwd] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (!passwordRecovery) return null;
+  return (
+    <div className="bg-amber-50 border-b border-amber-300 px-4 py-3">
+      <p className="text-sm font-black text-amber-900">Réinitialisation du mot de passe</p>
+      <p className="text-xs text-amber-800 mt-0.5">Choisissez un nouveau mot de passe (6 caractères minimum).</p>
+      <div className="flex gap-2 mt-2">
+        <input
+          type="password"
+          value={pwd}
+          onChange={(e) => setPwd(e.target.value)}
+          placeholder="Nouveau mot de passe"
+          className="flex-1 border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none"
+        />
+        <button
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setMsg('');
+            try {
+              const err = await changePassword(pwd);
+              setMsg(err ?? '✅ Mot de passe modifié.');
+              if (!err) setPwd('');
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="bg-brand text-white font-black px-4 rounded-xl text-sm disabled:opacity-50"
+        >
+          {busy ? '…' : 'Valider'}
+        </button>
+      </div>
+      {msg && <p className="text-xs font-bold text-amber-900 mt-2">{msg}</p>}
+    </div>
+  );
+}
+
 function Shell() {
-  const { currentProfile, currentCourier, logout, authReady, loadError, refreshData } = useStore();
+  const { currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
+  useDeliveryNotifications();
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   // Page de présentation publique : affichée aux visiteurs non connectés.
   // L'app installée (PWA/APK) va directement à la connexion, comme avant.
@@ -76,7 +122,7 @@ function Shell() {
             Réessayer
           </button>
           <button
-            onClick={() => { logout(); setSelectedDelivery(null); }}
+            onClick={() => { void logout(); setSelectedDelivery(null); }}
             className="w-full mt-2 py-2 text-neutral-400 text-sm font-bold"
           >
             Se déconnecter
@@ -111,9 +157,14 @@ function Shell() {
         {/* Barre supérieure */}
         <header className="bg-neutral-950 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
           <Logo light />
-          <button onClick={() => { logout(); setSelectedDelivery(null); }} className="text-neutral-400 hover:text-white p-2" title="Se déconnecter">
-            <LogOut className="w-5 h-5" />
-          </button>
+          <div className="flex items-center">
+            <button onClick={() => void refreshData()} className="text-neutral-400 hover:text-white p-2" title="Actualiser">
+              <RefreshCw className="w-5 h-5" />
+            </button>
+            <button onClick={() => { void logout(); setSelectedDelivery(null); }} className="text-neutral-400 hover:text-white p-2" title="Se déconnecter">
+              <LogOut className="w-5 h-5" />
+            </button>
+          </div>
         </header>
 
         <ApkUpdateBanner />
@@ -128,6 +179,19 @@ function Shell() {
             <button onClick={() => void refreshData()} className="text-xs font-black underline shrink-0">
               Réessayer
             </button>
+          </div>
+        )}
+
+        <PasswordRecoveryForm />
+
+        {/* GPS refusé/indisponible alors que le livreur est en ligne ou en
+            course : dit honnêtement, jamais « GPS partagé ✓ » à tort. */}
+        {currentProfile.role === 'courier' && (gpsStatus === 'denied' || gpsStatus === 'unavailable') && (
+          <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
+            <MapPinOff className="w-4 h-4 shrink-0" />
+            <span className="flex-1 text-xs font-semibold leading-snug">
+              {gpsError ?? 'Position GPS indisponible : le client ne voit pas votre position.'}
+            </span>
           </div>
         )}
 

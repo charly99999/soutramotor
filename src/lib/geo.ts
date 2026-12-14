@@ -54,6 +54,41 @@ export function normalizeText(s: string): string {
     .trim();
 }
 
+/** Délai max des appels réseau géographiques (OSRM / Nominatim). */
+export const GEO_FETCH_TIMEOUT_MS = 8000;
+
+export interface GeoFetchOptions {
+  /** Signal d'annulation de l'appelant (ex. saisie modifiée entre-temps). */
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+/**
+ * fetch borné dans le temps : avant, un OSRM/Nominatim qui ne répondait
+ * pas bloquait le calcul du prix indéfiniment. AbortController + timeout
+ * 8 s par défaut ; le signal de l'appelant est respecté aussi.
+ */
+export async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  opts: GeoFetchOptions = {},
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutMs = opts.timeoutMs ?? GEO_FETCH_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onCallerAbort = () => controller.abort();
+  if (opts.signal) {
+    if (opts.signal.aborted) controller.abort();
+    else opts.signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    opts.signal?.removeEventListener('abort', onCallerAbort);
+  }
+}
+
 /**
  * Cherche un lieu dans le dictionnaire (insensible aux accents et à la casse,
  * par inclusion). Un match exact gagne toujours ; sinon le nom le plus long
@@ -141,14 +176,14 @@ export function isPickupInCourierZone(
  * Géocodage d'une adresse saisie : dictionnaire d'abord (instantané),
  * sinon Nominatim limité à la Côte d'Ivoire.
  */
-export async function geocodeAddress(query: string, city: string): Promise<LatLng | null> {
+export async function geocodeAddress(query: string, city: string, opts: GeoFetchOptions = {}): Promise<LatLng | null> {
   const area = findArea(query);
   if (area) return { lat: area.lat, lng: area.lng };
   try {
     const url =
       'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ci&q=' +
       encodeURIComponent(`${query}, ${city}, Côte d'Ivoire`);
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, opts);
     if (!res.ok) return null;
     const data: unknown = await res.json();
     if (Array.isArray(data) && data.length > 0) {
@@ -167,12 +202,12 @@ export async function geocodeAddress(query: string, city: string): Promise<LatLn
  * quartier du dictionnaire si proche, sinon géocodage inverse Nominatim,
  * sinon le préfixe seul (ex. « Ma position actuelle »).
  */
-export async function labelForPoint(pos: LatLng, prefix: string): Promise<string> {
+export async function labelForPoint(pos: LatLng, prefix: string, opts: GeoFetchOptions = {}): Promise<string> {
   const area = nearestArea(pos);
   if (area) return `${prefix} (${area.name})`;
   try {
     const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.lat}&lon=${pos.lng}&zoom=14`;
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, opts);
     if (res.ok) {
       const data = (await res.json()) as {
         address?: Record<string, string | undefined>;
@@ -199,8 +234,8 @@ export function haversineKm(a: LatLng, b: LatLng): number {
 }
 
 /** Distance routière OSRM en km ; repli : vol d'oiseau × 1,35. */
-export async function roadDistanceKm(a: LatLng, b: LatLng): Promise<number> {
-  return (await roadRoute(a, b)).distanceKm;
+export async function roadDistanceKm(a: LatLng, b: LatLng, opts: GeoFetchOptions = {}): Promise<number> {
+  return (await roadRoute(a, b, opts)).distanceKm;
 }
 
 // ─── Temps estimé d'arrivée (ETA) — estimation honnête, jamais du trafic
@@ -232,10 +267,10 @@ export interface RoadRoute {
 export const FALLBACK_URBAN_SPEED_KMH = 25;
 
 /** Itinéraire routier OSRM : distance ET durée réelles. Repli honnête. */
-export async function roadRoute(a: LatLng, b: LatLng): Promise<RoadRoute> {
+export async function roadRoute(a: LatLng, b: LatLng, opts: GeoFetchOptions = {}): Promise<RoadRoute> {
   try {
     const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, {}, opts);
     if (res.ok) {
       const data = (await res.json()) as {
         routes?: { distance?: number; duration?: number }[];
@@ -305,4 +340,77 @@ export function priceForDistance(distanceKm: number): number {
   const raw = 600 + 90 * distanceKm;
   const rounded = Math.ceil(raw / 50) * 50;
   return Math.max(800, rounded);
+}
+
+// ─── Devis prix : invalidation dès que l'adresse / le point change ───────────
+// Le prix affiché n'est valable que pour le couple (départ, destination,
+// libellés, ville) exact qui l'a produit. Tout changement invalide le
+// devis : l'écran doit recalculer et bloquer l'envoi entre-temps, au lieu
+// de laisser partir l'ancien prix avec la nouvelle adresse.
+
+/** En dessous de cette distance, départ et destination sont le même point. */
+export const SAME_POINT_KM = 0.05; // 50 m
+
+export function isSamePoint(a: LatLng | null, b: LatLng | null): boolean {
+  if (!a || !b) return false;
+  return haversineKm(a, b) < SAME_POINT_KM;
+}
+
+export interface PriceQuoteInput {
+  city: string;
+  pickup: LatLng;
+  dropoff: LatLng;
+  pickupLabel: string;
+  dropoffLabel: string;
+}
+
+export interface PriceQuote extends PriceQuoteInput {
+  /** Empreinte des entrées : si elle change, le devis est périmé. */
+  key: string;
+  distanceKm: number;
+  price: number;
+  source: RoadRoute['source'];
+  computedAt: number;
+}
+
+export function priceQuoteKey(input: PriceQuoteInput): string {
+  const pt = (p: LatLng) => `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`;
+  return [
+    input.city.trim().toLowerCase(),
+    pt(input.pickup),
+    pt(input.dropoff),
+    input.pickupLabel.trim().toLowerCase(),
+    input.dropoffLabel.trim().toLowerCase(),
+  ].join('|');
+}
+
+/** Vrai seulement si le devis correspond encore exactement aux entrées actuelles. */
+export function isPriceQuoteCurrent(
+  quote: PriceQuote | null,
+  input: PriceQuoteInput,
+): boolean {
+  return Boolean(quote) && quote!.key === priceQuoteKey(input);
+}
+
+/**
+ * Calcule un devis prix. Rejette départ = destination (avant : accepté
+ * au minimum de 800 F). L'appelant doit vérifier isPriceQuoteCurrent
+ * avant l'envoi et invalider le devis à tout changement d'adresse/point.
+ */
+export async function makePriceQuote(
+  input: PriceQuoteInput,
+  opts: GeoFetchOptions = {},
+): Promise<PriceQuote> {
+  if (isSamePoint(input.pickup, input.dropoff)) {
+    throw new Error('Le point de départ et la destination sont identiques : précisez deux lieux différents.');
+  }
+  const route = await roadRoute(input.pickup, input.dropoff, opts);
+  return {
+    ...input,
+    key: priceQuoteKey(input),
+    distanceKm: route.distanceKm,
+    price: priceForDistance(route.distanceKm),
+    source: route.source,
+    computedAt: Date.now(),
+  };
 }

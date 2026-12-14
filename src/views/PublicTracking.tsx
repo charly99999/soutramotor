@@ -6,7 +6,7 @@ import type { DeliveryStatus, LatLng } from '../types';
 import { STATUS_LABELS } from '../types';
 import MapView from '../components/MapView';
 import EtaEstimate from '../components/EtaEstimate';
-import { AddressLine, Logo, StatusBadge } from '../components/ui';
+import { AddressLine, Logo, StatusBadge, withTimeout } from '../components/ui';
 
 // ─── Page publique de suivi partageable (lot V4) ─────────────────────────────
 // URL : /suivi/<token> — accessible SANS compte. Les données viennent de la
@@ -32,6 +32,8 @@ interface TrackingData {
   position_updated_at?: string | null;
   created_at?: string;
   delivered_at?: string | null;
+  /** Le serveur peut signaler lui-même l’expiration du lien. */
+  expired?: boolean;
 }
 
 const STEPS: { key: DeliveryStatus; label: string }[] = [
@@ -51,16 +53,21 @@ export default function PublicTracking({ token }: { token: string }) {
   const [data, setData] = useState<TrackingData | null>(null);
   const [error, setError] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const timerRef = useRef<number | null>(null);
+  const loadRef = useRef<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
         const sb = requireSupabase();
-        const { data: result, error: rpcError } = await sb.rpc('get_public_tracking', {
-          p_token: token,
-        });
+        // RPC publique uniquement : statut, adresses, prénom du livreur et
+        // position pendant la course. Jamais de téléphone, jamais de code.
+        const { data: result, error: rpcError } = await withTimeout(
+          Promise.resolve(sb.rpc('get_public_tracking', { p_token: token })),
+          12_000,
+        );
         if (cancelled) return;
         if (rpcError) {
           setError(true);
@@ -73,6 +80,7 @@ export default function PublicTracking({ token }: { token: string }) {
         if (!cancelled) setError(true);
       }
     };
+    loadRef.current = load;
     void load();
     // Rafraîchissement automatique tant que la livraison n'est pas terminée.
     timerRef.current = window.setInterval(() => {
@@ -106,20 +114,32 @@ export default function PublicTracking({ token }: { token: string }) {
             📲 Ouvrir l’application SOUTRAMOTOR
           </a>
           <p className="text-center text-[11px] text-neutral-400 mt-3">
-            Livraison moto à Abidjan & dans toute la Côte d’Ivoire — 0 % de commission pour les livreurs.
+            Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa — 0 % de commission pour les livreurs.
           </p>
         </footer>
       </div>
     </div>
   );
 
-  if (error) {
+  if (error && !data) {
     return shell(
       <div className="text-center py-12">
         <RefreshCw className="w-10 h-10 mx-auto text-neutral-300" />
         <p className="mt-3 text-sm text-neutral-500">
-          Le suivi est momentanément indisponible (connexion). Réessayez dans quelques instants.
+          Le suivi est momentanément indisponible (connexion). Vérifie ton internet puis réessaie.
         </p>
+        <button
+          onClick={async () => {
+            if (retrying) return;
+            setRetrying(true);
+            try { await loadRef.current?.(); } finally { setRetrying(false); }
+          }}
+          disabled={retrying}
+          className="mt-4 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black px-5 py-3 rounded-2xl inline-flex items-center gap-2 transition"
+        >
+          <RefreshCw className={`w-4 h-4 ${retrying ? 'animate-spin' : ''}`} />
+          {retrying ? 'Nouvelle tentative…' : 'Réessayer'}
+        </button>
       </div>,
     );
   }
@@ -138,14 +158,33 @@ export default function PublicTracking({ token }: { token: string }) {
         <XCircle className="w-10 h-10 mx-auto text-neutral-300" />
         <h1 className="font-black text-neutral-900 mt-3">Lien de suivi introuvable</h1>
         <p className="mt-2 text-sm text-neutral-500">
-          Ce lien de suivi n’existe pas ou n’est plus valable. Vérifiez le lien reçu, ou demandez à
-          l’expéditeur de vous le renvoyer.
+          Ce lien de suivi n’existe pas ou n’est plus valable. Vérifie le lien reçu, ou demande à
+          l’expéditeur de te le renvoyer.
         </p>
       </div>,
     );
   }
 
   const status = data.status;
+  // Le lien public expire 24 h après la livraison : passé ce délai, on
+  // n’affiche plus ni adresses ni position, seulement l’explication.
+  const deliveredMs = data.delivered_at ? new Date(data.delivered_at).getTime() : null;
+  const trackingExpired =
+    data.expired === true ||
+    (status === 'livree' && deliveredMs !== null && Date.now() - deliveredMs > 24 * 3600_000);
+  if (trackingExpired) {
+    return shell(
+      <div className="text-center py-12">
+        <CheckCircle2 className="w-10 h-10 mx-auto text-green-500" />
+        <h1 className="font-black text-neutral-900 mt-3">Livraison terminée — suivi expiré</h1>
+        <p className="mt-2 text-sm text-neutral-500 leading-relaxed">
+          Ce colis a été livré{data.delivered_at ? ` le ${formatDateTime(data.delivered_at)}` : ''}.
+          Pour protéger la vie privée du client et du livreur, ce lien de suivi n’affiche plus
+          les adresses ni la position 24 heures après la livraison.
+        </p>
+      </div>,
+    );
+  }
   const pickup: LatLng = { lat: data.pickup_lat ?? 0, lng: data.pickup_lng ?? 0 };
   const dropoff: LatLng = { lat: data.dropoff_lat ?? 0, lng: data.dropoff_lng ?? 0 };
   const courierPos: LatLng | null =
@@ -170,6 +209,12 @@ export default function PublicTracking({ token }: { token: string }) {
         </div>
         <StatusBadge status={status} />
       </div>
+      {error && (
+        <p className="text-xs font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-3">
+          La dernière actualisation a échoué (connexion) : les informations ci-dessous datent de la
+          précédente mise à jour.
+        </p>
+      )}
       {data.priority && status === 'en_attente' && (
         <p className="text-xs font-bold text-brand-dark bg-brand-light border border-brand/30 rounded-xl px-3 py-2 mt-3">
           ⚡ Livraison prioritaire : cette demande est proposée en premier aux livreurs.
@@ -234,7 +279,12 @@ export default function PublicTracking({ token }: { token: string }) {
               { id: 'p', pos: pickup, kind: 'pickup', label: `Retrait : ${data.pickup_label ?? ''}` },
               { id: 'd', pos: dropoff, kind: 'dropoff', label: `Livraison : ${data.dropoff_label ?? ''}` },
               ...(showCourier && courierPos
-                ? [{ id: 'c', pos: courierPos, kind: 'courier' as const, label: `Livreur${data.courier_first_name ? ` : ${data.courier_first_name}` : ''}` }]
+                ? [{
+                    id: 'c', pos: courierPos, kind: 'courier' as const,
+                    label: `Livreur${data.courier_first_name ? ` : ${data.courier_first_name}` : ''}`,
+                    ageLabel: data.position_updated_at ? positionAgeLabel(data.position_updated_at) : undefined,
+                    stale: positionStale,
+                  }]
                 : []),
             ]}
             route={[pickup, dropoff]}
@@ -244,8 +294,10 @@ export default function PublicTracking({ token }: { token: string }) {
           <p className="text-[11px] text-neutral-400 mt-1.5 flex items-center gap-1">
             <RefreshCw className="w-3 h-3" />
             {showCourier
-              ? `Position du livreur mise à jour automatiquement${data.position_updated_at ? ` (dernière : ${formatDateTime(data.position_updated_at)})` : ''}.`
-              : 'La position du livreur apparaîtra ici dès qu’une course sera en cours.'}
+              ? positionStale
+                ? `Dernière position connue du livreur : ${positionAgeLabel(data.position_updated_at)} — il ne transmet plus sa position pour le moment.`
+                : `Position GPS du livreur mise à jour automatiquement${data.position_updated_at ? ` (dernière : ${formatDateTime(data.position_updated_at)})` : ''}.`
+              : 'La position du livreur apparaîtra ici quand un livreur aura accepté et partagera son GPS.'}
             {updatedAt ? ` Page actualisée à ${updatedAt.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.` : ''}
           </p>
           {/* Temps estimé — même règle honnête que dans l'application :
@@ -282,7 +334,7 @@ export default function PublicTracking({ token }: { token: string }) {
           <div>
             <div className="font-black text-neutral-900">{data.courier_first_name}</div>
             <div className="text-xs text-neutral-500 flex items-center gap-1">
-              <Package className="w-3.5 h-3.5" /> Votre livreur SOUTRAMOTOR — statut : {STATUS_LABELS[status]}
+              <Package className="w-3.5 h-3.5" /> Ton livreur SOUTRAMOTOR — statut : {STATUS_LABELS[status]}
             </div>
           </div>
           {showCourier && (positionStale ? (

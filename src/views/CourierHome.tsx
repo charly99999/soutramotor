@@ -11,14 +11,28 @@ import type { Delivery } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
 import { ABIDJAN_AREAS, CITIES } from '../data';
 import { haversineKm, isPickupInCourierZone, nearestArea } from '../lib/geo';
-import MapView, { useGeolocation } from '../components/MapView';
-import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
+import MapView from '../components/MapView';
+import {
+  AccountSecurity, AddressLine, CourierVerificationBadge, EmptyState, RefreshButton,
+  Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
+} from '../components/ui';
+import { isPositionStale, positionAgeLabel } from '../store';
+import { requireSupabase } from '../lib/supabase';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
-function fileToDataUrl(file: File, cb: (url: string) => void) {
+function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: string) => void) {
+  if (!file.type.startsWith('image/')) {
+    onError?.('Choisis une image (photo de ton visage ou de ta pièce).');
+    return;
+  }
+  if (file.size > 8 * 1024 * 1024) {
+    onError?.('Image trop lourde (8 Mo maximum) : reprends la photo en qualité normale puis réessaie.');
+    return;
+  }
   const reader = new FileReader();
   reader.onload = () => cb(String(reader.result));
+  reader.onerror = () => onError?.('La photo n’a pas pu être lue : réessaie.');
   reader.readAsDataURL(file);
 }
 
@@ -41,20 +55,22 @@ export function CourierRegister() {
 
   const submit = async () => {
     if (saving) return;
-    if (!name.trim()) return setError('Votre nom complet est obligatoire.');
-    if (!phone.trim()) return setError('Votre numéro de téléphone est obligatoire.');
+    if (!name.trim()) return setError('Ton nom complet est obligatoire.');
+    if (!phone.trim()) return setError('Ton numéro de téléphone est obligatoire.');
     if (!plate.trim()) return setError('L’immatriculation de la moto est obligatoire.');
+    if (plate.trim().length < 4) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
     // Sécurité (décision Marc, 12 déc. 2026) : aucun livreur anonyme —
     // photo ET pièce d'identité obligatoires avant de pouvoir rouler.
-    if (!photoUrl) return setError('Votre photo est obligatoire : ajoutez une photo de votre visage pour continuer.');
-    if (!idCardUrl) return setError('Votre pièce d’identité est obligatoire : ajoutez une photo de votre pièce (CNI, permis…) pour continuer.');
+    if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage pour continuer.');
+    if (!idCardUrl) return setError('Ta pièce d’identité est obligatoire : ajoute une photo de ta pièce (CNI, permis…) pour continuer.');
     setError('');
     setSaving(true);
     try {
-      await registerCourier({
+      const warning = await registerCourier({
         name, phone, plate: plate.toUpperCase(), city, zone, photoUrl, idCardUrl,
         referralCode: sponsorCode.trim() || undefined,
       });
+      if (typeof warning === 'string' && warning) setError(warning);
     } catch {
       setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
     } finally {
@@ -70,7 +86,7 @@ export function CourierRegister() {
       <h2 className="text-xl font-black text-neutral-900">Devenir livreur SOUTRAMOTOR</h2>
       <p className="text-sm text-neutral-500 mt-1">
         Abonnement unique : <b className="text-brand">{formatPrice(SUBSCRIPTION_PRICE)} / mois</b> — 0 % de commission,
-        vous gardez 100 % du prix de vos livraisons.
+        tu gardes 100 % du prix de tes livraisons.
       </p>
 
       <div className="space-y-3 mt-5">
@@ -78,7 +94,11 @@ export function CourierRegister() {
         <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone (WhatsApp)" inputMode="tel" className={inputCls} />
         <input value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
         <div className="grid grid-cols-2 gap-3">
-          <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>
+          <select value={city} onChange={(e) => {
+            const next = e.target.value;
+            setCity(next);
+            setZone(next === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville');
+          }} className={inputCls}>
             {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           <select value={zone} onChange={(e) => setZone(e.target.value)} className={inputCls}>
@@ -92,11 +112,11 @@ export function CourierRegister() {
             className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500"
           >
             {photoUrl ? (
-              <img src={photoUrl} alt="Votre photo" className="w-14 h-14 rounded-full object-cover" />
+              <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" />
             ) : (
               <Camera className="w-6 h-6" />
             )}
-            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Votre photo (obligatoire)'}</span>
+            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
           </button>
           <button
             onClick={() => idRef.current?.click()}
@@ -110,11 +130,11 @@ export function CourierRegister() {
             <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
           </button>
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl)} />
+            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
           <input ref={idRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl)} />
+            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
         </div>
-        <p className="text-[11px] text-neutral-400">Vos documents sont transmis à l'administration SOUTRAMOTOR, qui les vérifie avant d'activer le badge « livreur vérifié » de votre profil.</p>
+        <p className="text-[11px] text-neutral-400">Tes documents sont transmis à l’administration SOUTRAMOTOR, qui les contrôle avant d’activer le badge « livreur vérifié » de ton profil.</p>
 
         <input
           value={sponsorCode}
@@ -123,7 +143,7 @@ export function CourierRegister() {
           className={inputCls}
         />
         <p className="text-[11px] text-neutral-400 -mt-1.5">
-          Un livreur vous a invité ? Son code lui offrira 7 jours d’abonnement quand vous activerez le vôtre.
+          Un livreur t’a invité ? Son code lui offrira 7 jours d’abonnement quand tu activeras le tien.
         </p>
       </div>
 
@@ -152,15 +172,16 @@ function CompleteCourierDocs() {
 
   const submit = async () => {
     if (saving) return;
-    if (!photoUrl) return setError('Votre photo est obligatoire : ajoutez une photo de votre visage.');
-    if (!idCardUrl) return setError('Votre pièce d’identité est obligatoire : ajoutez une photo de votre pièce (CNI, permis…).');
+    if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage.');
+    if (!idCardUrl) return setError('Ta pièce d’identité est obligatoire : ajoute une photo de ta pièce (CNI, permis…).');
     setError('');
     setSaving(true);
     try {
-      await registerCourier({
+      const warning = await registerCourier({
         name: currentCourier.name, phone: currentCourier.phone, plate: currentCourier.plate,
         city: currentCourier.city, zone: currentCourier.zone, photoUrl, idCardUrl,
       });
+      if (typeof warning === 'string' && warning) setError(warning);
     } catch {
       setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
     } finally {
@@ -173,21 +194,21 @@ function CompleteCourierDocs() {
       <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — photo et pièce d’identité obligatoires</p>
       <p className="text-xs text-red-700 mt-1 leading-relaxed">
         Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
-        Ajoutez votre photo et votre pièce d’identité : vous pourrez ensuite passer en ligne et recevoir des courses.
+        Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
       </p>
       <div className="grid grid-cols-2 gap-3 mt-3">
         <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
-          {photoUrl ? <img src={photoUrl} alt="Votre photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
-          <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Votre photo (obligatoire)'}</span>
+          {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+          <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
         </button>
         <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
           {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
           <span className="text-xs font-bold">{idCardUrl ? 'Pièce ajoutée ✓' : 'Pièce d’identité (obligatoire)'}</span>
         </button>
         <input ref={photoRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl)} />
+          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
         <input ref={idRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl)} />
+          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
       </div>
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
@@ -199,13 +220,12 @@ function CompleteCourierDocs() {
 
 // ─── Espace livreur ───────────────────────────────────────────────────────────
 
-type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement';
+type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 
 export default function CourierHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const store = useStore();
   const { state, currentCourier } = store;
   const [tab, setTab] = useState<Tab>('demandes');
-  const [gpsOn, setGpsOn] = useState(false);
   // Vrai quand on revient de la page de paiement SasPay (?saspay=retour) :
   // l'écran Abonnement affiche alors un bandeau « activation en cours »
   // puis la confirmation dès que le webhook a activé l'abonnement.
@@ -215,7 +235,12 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   // rien au livreur, qui croyait à un bug de l'application).
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [acceptError, setAcceptError] = useState('');
-  const geo = useGeolocation((lat, lng) => store.setCourierPosition(lat, lng));
+  const [onlineError, setOnlineError] = useState('');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState('');
+  const gpsStatus = (store as unknown as Record<string, unknown>).gpsStatus as string | undefined;
+  const gpsError = (store as unknown as Record<string, unknown>).gpsError as string | null | undefined;
 
   // Retour depuis une page de paiement hébergée : Paystack ajoutait
   // ?reference=… (et trxref=…) à l'URL, SasPay revient sur
@@ -228,13 +253,17 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     if (!params.get('reference') && !params.get('trxref') && !params.get('saspay')) return;
     setTab('abonnement');
     const fromSaspay = Boolean(params.get('saspay'));
-    if (fromSaspay) setSaspayReturn(true);
+    if (fromSaspay) {
+      setSaspayReturn(true);
+      const begin = (store as unknown as Record<string, unknown>).beginPaymentReturnCheck as (() => void) | undefined;
+      begin?.call(store);
+    }
     window.history.replaceState({}, '', window.location.pathname);
     // Retour SasPay : on relit l'état toutes les ~5 s pendant ~1 minute,
     // le temps que le webhook active l'abonnement (le bandeau du panneau
     // Abonnement passe alors en confirmation de succès).
     const delays = fromSaspay
-      ? [0, 5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000]
+      ? Array.from({ length: 19 }, (_, i) => i * 5000) // 0 → 90 s maximum
       : [0, 2500, 6000, 12000];
     const timers = delays.map((delay) =>
       window.setTimeout(() => {
@@ -317,32 +346,60 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const city = CITIES.find((c) => c.name === currentCourier.city) ?? CITIES[0];
   const onlineCouriers = state.couriers.filter((c) => c.online && c.position && c.city === currentCourier.city);
 
-  const toggleGps = () => {
-    if (gpsOn) {
-      geo.stop();
-      setGpsOn(false);
-    } else {
-      const ok = geo.start();
-      setGpsOn(ok);
-      if (!ok) alert('La géolocalisation n’est pas disponible sur cet appareil/navigateur.');
+  const docsComplete = Boolean(
+    (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+  );
+  const gpsDenied = gpsStatus === 'denied';
+  const gpsReal =
+    gpsStatus === 'ok' &&
+    Boolean(currentCourier.position) &&
+    !isPositionStale(currentCourier.positionUpdatedAt);
+
+  // En ligne / hors ligne : le store exige une position GPS réelle avant de
+  // confirmer « en ligne » et renvoie un message honnête en cas d’échec.
+  const toggleOnline = async () => {
+    if (onlineBusy) return;
+    setOnlineError('');
+    if (!currentCourier.online && !docsComplete) {
+      setOnlineError('Dossier incomplet : ajoute ta photo et ta pièce d’identité ci-dessus pour pouvoir passer en ligne.');
+      return;
+    }
+    setOnlineBusy(true);
+    try {
+      const msg = await store.setOnline(!currentCourier.online);
+      if (typeof msg === 'string' && msg) setOnlineError(msg);
+    } catch {
+      setOnlineError('Le changement de statut n’a pas abouti (connexion). Réessaie.');
+    } finally {
+      setOnlineBusy(false);
+    }
+  };
+  const goOnline = () => { if (!currentCourier.online) void toggleOnline(); };
+  // Réessayer le GPS même déjà marqué en ligne (position refusée/arrêtée) :
+  // setOnline(true) redemande une position réelle avant de confirmer.
+  const retryGps = async () => {
+    if (onlineBusy || gpsReal) return;
+    if (!currentCourier.online) { goOnline(); return; }
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const msg = await store.setOnline(true);
+      if (typeof msg === 'string' && msg) setOnlineError(msg);
+    } catch {
+      setOnlineError('La demande de position n’a pas abouti (connexion). Réessaie.');
+    } finally {
+      setOnlineBusy(false);
     }
   };
 
-  const docsComplete = Boolean(currentCourier.photoUrl && currentCourier.idCardUrl);
-  const goOnline = () => {
-    if (!docsComplete) {
-      alert('Dossier incomplet : ajoutez votre photo et votre pièce d’identité ci-dessus pour pouvoir passer en ligne.');
-      return;
-    }
-    store.setOnline(true);
-  };
 
   return (
     <div>
       {/* Carte + statut */}
       <div className="relative">
         <MapView
-          center={currentCourier.position ?? city.center}
+          center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
           zoom={city.zoom}
           markers={[
             ...onlineCouriers.map((c) => ({
@@ -350,9 +407,15 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               pos: c.position!,
               kind: 'courier' as const,
               label: `${c.name} — ${c.zone}`,
+              ageLabel: positionAgeLabel(c.positionUpdatedAt),
+              stale: isPositionStale(c.positionUpdatedAt),
             })),
             ...(currentCourier.position
-              ? [{ id: 'me', pos: currentCourier.position, kind: 'me' as const, label: 'Votre position' }]
+              ? [{
+                  id: 'me', pos: currentCourier.position, kind: 'me' as const, label: 'Ta position',
+                  ageLabel: positionAgeLabel(currentCourier.positionUpdatedAt),
+                  stale: isPositionStale(currentCourier.positionUpdatedAt),
+                }]
               : []),
           ]}
           height={210}
@@ -365,6 +428,51 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
       {!docsComplete && <CompleteCourierDocs />}
 
+      <div className="flex items-center justify-between gap-2 mt-3">
+        <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+        <RefreshButton />
+      </div>
+      {docsComplete && !currentCourier.verified && !currentCourier.suspended && (
+        currentCourier.verificationRefusedAt ? (
+          <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
+            Ton dossier a été <b>refusé</b> par l’administration. Corrige ta photo ou ta pièce
+            d’identité dans ton profil, puis contacte le support. Aucun paiement ne t’a été demandé
+            et aucun paiement n’est possible tant que ton dossier n’est pas validé.
+          </p>
+        ) : (
+          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
+            {currentCourier.verificationStatus === 'a_renvoyer' ? (
+              <>🤖 Tes documents ne sont pas lisibles : renvoie une <b>photo nette de ton visage</b> et
+              de ta <b>pièce d’identité</b> dans ton profil, puis relance la vérification automatique.</>
+            ) : currentCourier.verificationStatus === 'a_verifier_admin' ? (
+              <>Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR.
+              Tu pourras payer ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
+            ) : (
+              <>🤖 Dossier en cours de <b>vérification automatique</b> par SOUTRAMOTOR. Si tout concorde,
+              ton badge est validé tout de suite ; sinon l’administration tranche. Tu pourras payer
+              ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
+            )}
+            {aiMsg && <p className="mt-1.5 font-semibold">{aiMsg}</p>}
+            <button
+              disabled={aiBusy}
+              onClick={async () => {
+                setAiBusy(true); setAiMsg('🤖 Vérification automatique en cours…');
+                try { setAiMsg(await store.requestAiVerification()); }
+                finally { setAiBusy(false); }
+              }}
+              className="mt-2 w-full py-2 rounded-xl bg-brand disabled:bg-neutral-300 text-white text-xs font-black">
+              {aiBusy ? 'Vérification en cours…' : '🤖 Lancer la vérification automatique'}
+            </button>
+          </div>
+        )
+      )}
+      {currentCourier.suspended && (
+        <p className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
+          Ton compte livreur est <b>suspendu</b>. Contacte l’administration SOUTRAMOTOR :
+          aucun paiement n’est possible pendant la suspension.
+        </p>
+      )}
+
       {/* Badge abonnement */}
       <div className={`mt-3 rounded-2xl p-3.5 flex items-center gap-3 ${subActive ? 'bg-green-50 border border-green-200' : 'bg-amber-50 border border-amber-200'}`}>
         <BadgeCheck className={`w-7 h-7 ${subActive ? 'text-green-600' : 'text-amber-500'}`} />
@@ -372,17 +480,28 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           {subActive ? (
             <>
               <div className="font-black text-green-800 text-sm">Abonnement actif</div>
-              <div className="text-xs text-green-700">Jusqu'au {formatDate(sub?.endsAt ?? null)} — vous pouvez accepter des courses.</div>
+              <div className="text-xs text-green-700">Jusqu'au {formatDate(sub?.endsAt ?? null)} — tu peux accepter des courses.</div>
             </>
           ) : sub?.status === 'en_attente_validation' ? (
             <>
               <div className="font-black text-amber-800 text-sm">Paiement en attente de validation</div>
-              <div className="text-xs text-amber-700">L'admin validera votre abonnement très vite.</div>
+              <div className="text-xs text-amber-700">Ton paiement est en cours de vérification : l’activation se fait automatiquement après confirmation de l’opérateur.</div>
             </>
           ) : sub?.status === 'suspendu' ? (
             <>
               <div className="font-black text-red-700 text-sm">Compte suspendu</div>
               <div className="text-xs text-red-600">Contactez l'administration SOUTRAMOTOR.</div>
+            </>
+          ) : !currentCourier.verified ? (
+            <>
+              <div className="font-black text-amber-800 text-sm">
+                {currentCourier.verificationRefusedAt ? 'Dossier refusé' : 'Dossier en vérification'}
+              </div>
+              <div className="text-xs text-amber-700">
+                {currentCourier.verificationRefusedAt
+                  ? 'Corrige tes documents : aucun paiement possible pour le moment.'
+                  : 'Tu pourras payer ton abonnement dès validation de ton dossier.'}
+              </div>
             </>
           ) : (
             <>
@@ -391,7 +510,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </>
           )}
         </div>
-        {!subActive && sub?.status !== 'en_attente_validation' && (
+        {!subActive && sub?.status !== 'en_attente_validation' && currentCourier.verified && !currentCourier.suspended && (
           <button onClick={() => setTab('abonnement')} className="bg-brand text-white text-xs font-black px-3 py-2 rounded-xl">
             S'abonner
           </button>
@@ -401,36 +520,61 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       {/* Interrupteurs : en ligne + GPS */}
       <div className="grid grid-cols-2 gap-2 mt-3">
         <button
-          onClick={() => (currentCourier.online ? store.setOnline(false) : goOnline())}
-          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
+          onClick={() => void toggleOnline()}
+          disabled={onlineBusy}
+          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60 ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
         >
           {currentCourier.online ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {currentCourier.online ? 'Me déconnecter' : 'Passer en ligne'}
+          {onlineBusy ? 'Patiente…' : currentCourier.online ? 'Passer hors ligne' : 'Passer en ligne'}
         </button>
         <button
-          onClick={toggleGps}
-          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${gpsOn ? 'bg-blue-600 text-white' : 'bg-neutral-100 text-neutral-600'}`}
+          onClick={() => void retryGps()}
+          disabled={onlineBusy || gpsReal}
+          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border-2 border-red-200' : 'bg-neutral-100 text-neutral-600'}`}
         >
           <Navigation className="w-4 h-4" />
-          {gpsOn ? 'GPS partagé ✓' : 'Partager ma position'}
+          {gpsReal
+            ? 'GPS partagé ✓'
+            : gpsStatus === 'requesting'
+              ? 'Recherche GPS…'
+              : gpsDenied
+                ? 'GPS refusé — réessayer'
+                : gpsStatus === 'unavailable'
+                  ? 'GPS indisponible — réessayer'
+                  : 'Partager ma position'}
         </button>
       </div>
-      {currentCourier.position && (
-        <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
-          Dernière position : {currentCourier.position.lat.toFixed(5)}, {currentCourier.position.lng.toFixed(5)}
-          {currentCourier.positionUpdatedAt ? ` — ${formatDateTime(currentCourier.positionUpdatedAt)}` : ''}
+      {gpsError && !gpsReal && (
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2">{gpsError}</p>
+      )}
+      {currentCourier.online && !gpsReal && (
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2">
+          Tu es marqué en ligne, mais ta position GPS n’est pas transmise en ce moment :
+          les clients ne voient pas ta position. Vérifie la localisation de ton téléphone.
         </p>
+      )}
+      {onlineError && (
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2">{onlineError}</p>
+      )}
+      {currentCourier.position ? (
+        <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
+          Dernière position GPS : {positionAgeLabel(currentCourier.positionUpdatedAt)}
+          {isPositionStale(currentCourier.positionUpdatedAt) ? ' — elle n’est plus en direct.' : ' — en direct.'}
+        </p>
+      ) : (
+        <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
       )}
 
       {/* Onglets */}
-      <div className="grid grid-cols-5 gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4">
+      <div className="grid grid-cols-6 gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4">
         {(
           [
             { key: 'demandes', label: `Demandes${available.length ? ` (${available.length})` : ''}` },
             { key: 'courses', label: `Courses${activeRuns.length ? ` (${activeRuns.length})` : ''}` },
-            { key: 'gains', label: 'Gains' },
+            { key: 'gains', label: 'Courses' },
             { key: 'stats', label: 'Stats' },
             { key: 'abonnement', label: 'Abonnement' },
+            { key: 'profil', label: 'Profil' },
           ] as { key: Tab; label: string }[]
         ).map((t) => (
           <button
@@ -465,7 +609,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </div>
           ) : !currentCourier.online ? (
             <div className="text-sm text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-3">
-              <p>Vous êtes hors ligne : les demandes des clients partent aux livreurs <b>en ligne</b>. Passez en ligne pour les recevoir en temps réel.</p>
+              <p>Tu es hors ligne : les demandes des clients sont proposées aux livreurs <b>en ligne</b> de ta ville. Passe en ligne pour les recevoir.</p>
               <button
                 onClick={goOnline}
                 className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
@@ -474,7 +618,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               </button>
             </div>
           ) : available.length === 0 ? (
-            <EmptyState text={`Aucune demande en attente à ${currentCourier.city} pour le moment. Restez en ligne, les nouvelles demandes arrivent en temps réel !`} />
+            <EmptyState text={`Aucune demande en attente à ${currentCourier.city} pour le moment. Reste en ligne : les nouvelles demandes de ta ville apparaîtront ici.`} />
           ) : (
             available.map(({ delivery: d, zoneMatch, distKm }) => (
               <div key={d.id} className={`bg-white border-2 rounded-2xl p-4 shadow-sm ${d.priority ? 'border-brand' : 'border-neutral-200'}`}>
@@ -494,11 +638,11 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 {(zoneMatch || distKm !== null) && (
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {zoneMatch && (
-                      <span className="text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full">📍 Votre zone</span>
+                      <span className="text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full">📍 Ta zone</span>
                     )}
                     {distKm !== null && (
                       <span className="text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">
-                        Retrait à ~{distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1).replace('.', ',')} km`} de vous
+                        Retrait à ~{distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1).replace('.', ',')} km`} de toi
                       </span>
                     )}
                   </div>
@@ -506,15 +650,21 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 <button
                   disabled={acceptingId !== null}
                   onClick={async () => {
+                    if (acceptingId !== null) return;
                     setAcceptError('');
                     setAcceptingId(d.id);
-                    const ok = await store.acceptDelivery(d.id);
-                    setAcceptingId(null);
-                    if (ok) openDelivery(d);
-                    else {
-                      setAcceptError(
-                        'Cette course n’a pas pu être acceptée : elle a peut-être déjà été prise par un autre livreur, ou votre abonnement n’est pas actif. La liste a été actualisée.',
-                      );
+                    try {
+                      const ok = await store.acceptDelivery(d.id);
+                      if (ok) openDelivery(d);
+                      else {
+                        setAcceptError(
+                          'Cette course n’a pas pu être acceptée : elle a peut-être déjà été prise par un autre livreur, ou ton abonnement n’est pas actif. La liste a été actualisée.',
+                        );
+                      }
+                    } catch {
+                      setAcceptError('Acceptation impossible (connexion). Vérifie ton internet, actualise la liste et réessaie.');
+                    } finally {
+                      setAcceptingId(null);
                     }
                   }}
                   className="w-full mt-3 bg-brand text-white font-black py-2.5 rounded-xl disabled:bg-neutral-300"
@@ -530,7 +680,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       {tab === 'courses' && (
         <div className="space-y-3">
           {myRuns.length === 0 ? (
-            <EmptyState text="Vous n'avez pas encore de course. Acceptez une demande pour commencer !" />
+            <EmptyState text="Tu n’as pas encore de course. Accepte une demande pour commencer !" />
           ) : (
             myRuns.map((d) => (
               <button
@@ -562,27 +712,25 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <div className="bg-neutral-950 rounded-2xl p-4">
               <Wallet className="w-5 h-5 text-brand" />
               <div className="text-white font-black text-xl mt-2">{formatPrice(gainsToday)}</div>
-              <div className="text-neutral-400 text-xs">Gains du jour</div>
+              <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui</div>
             </div>
             <div className="bg-brand rounded-2xl p-4">
               <Banknote className="w-5 h-5 text-white" />
               <div className="text-white font-black text-xl mt-2">{formatPrice(gainsWeek)}</div>
-              <div className="text-white/80 text-xs">Gains des 7 derniers jours</div>
+              <div className="text-white/80 text-xs">Montant des courses terminées (7 jours)</div>
             </div>
           </div>
           <p className="text-xs text-neutral-500 mt-3 bg-green-50 border border-green-200 rounded-xl px-3 py-2.5">
-            ✅ SOUTRAMOTOR prend <b>0 % de commission</b> : le client vous paie directement, vous gardez tout.
-            Seul l'abonnement de {formatPrice(SUBSCRIPTION_PRICE)}/mois vous donne accès aux demandes.
+            ✅ SOUTRAMOTOR prend <b>0 % de commission</b> : le client te paie directement.
+            Les montants ci-dessus sont ceux des courses terminées dans l’application :
+            SOUTRAMOTOR ne constate pas le paiement, vérifie donc que tu as bien été payé à chaque remise.
+            Seul l’abonnement de {formatPrice(SUBSCRIPTION_PRICE)}/mois te donne accès aux demandes.
           </p>
 
           {/* Statistiques du livreur (lot V4) */}
           <h3 className="font-black text-neutral-900 mt-5 mb-2 flex items-center gap-2">
             Mes statistiques
-            {currentCourier.verified && (
-              <span className="text-[10px] bg-green-100 text-green-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-1">
-                <BadgeCheck className="w-3 h-3" /> Profil vérifié
-              </span>
-            )}
+            <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
           </h3>
           <div className="grid grid-cols-2 gap-3">
             <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
@@ -592,7 +740,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </div>
             <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
               <div className="font-black text-lg text-neutral-900">{formatPrice(gainsTotal)}</div>
-              <div className="text-xs text-neutral-500">Gains totaux (100 % pour vous)</div>
+              <div className="text-xs text-neutral-500">Montant total des courses terminées</div>
               <div className="text-xs font-semibold text-neutral-600 mt-1">{formatPrice(gainsMonth)} ce mois-ci</div>
             </div>
             <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
@@ -609,7 +757,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           <p className="text-[11px] text-neutral-400 mt-2">
             Un taux d’annulation bas inspire confiance aux clients et à l’administration : n’annulez une course acceptée qu’en cas d’empêchement réel.
           </p>
-          <h3 className="font-black text-neutral-900 mt-5 mb-2">Historique des livraisons payées</h3>
+          <h3 className="font-black text-neutral-900 mt-5 mb-2">Historique des courses terminées</h3>
           {delivered.length === 0 ? (
             <EmptyState text="Aucune livraison terminée pour le moment." />
           ) : (
@@ -695,7 +843,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           {/* Top communes de livraison */}
           <h3 className="font-black text-neutral-900 mt-5 mb-2">Top communes de livraison</h3>
           {topAreas.length === 0 ? (
-            <EmptyState text="Aucune livraison terminée pour le moment : vos communes apparaîtront ici après vos premières livraisons." />
+            <EmptyState text="Aucune livraison terminée pour le moment : tes communes apparaîtront ici après tes premières livraisons." />
           ) : (
             <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3.5">
               {topAreas.map((a) => (
@@ -724,6 +872,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       )}
 
       {tab === 'abonnement' && <SubscriptionPanel saspayReturn={saspayReturn} />}
+      {tab === 'profil' && <CourierProfilePanel />}
     </div>
   );
 }
@@ -739,39 +888,91 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
   const [promoInput, setPromoInput] = useState('');
   const [promoMsg, setPromoMsg] = useState('');
   const [promoBusy, setPromoBusy] = useState(false);
+  const [returnElapsed, setReturnElapsed] = useState(0);
+  const [rechecking, setRechecking] = useState(false);
+  useEffect(() => {
+    if (!saspayReturn) return;
+    setReturnElapsed(0);
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const sec = Math.floor((Date.now() - started) / 1000);
+      setReturnElapsed(sec);
+      if (sec >= 90) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [saspayReturn]);
   if (!currentCourier) return null;
 
   const submitPromo = async () => {
+    if (promoBusy) return;
     setPromoBusy(true);
     setPromoMsg('');
-    const msg = await store.redeemPromoCode(promoInput);
-    setPromoMsg(msg);
-    setPromoBusy(false);
-    if (msg.startsWith('✅')) setPromoInput('');
+    try {
+      const msg = await store.redeemPromoCode(promoInput);
+      setPromoMsg(msg);
+      if (msg.startsWith('✅')) setPromoInput('');
+    } catch {
+      setPromoMsg('Le code promo n’a pas pu être vérifié (connexion). Réessaie.');
+    } finally {
+      setPromoBusy(false);
+    }
   };
 
   const myReferrals = state.referrals.filter((r) => r.referrerCourierId === currentCourier.id);
   const shareReferral = () => {
     if (!currentCourier.referralCode) return;
     const text = encodeURIComponent(
-      `🏍️ Tu es livreur moto à Abidjan ? Rejoins SOUTRAMOTOR : 0 % de commission, tu gardes 100 % de tes courses pour 2 000 F/mois. Inscris-toi sur https://soutramotor.ai.studio et utilise mon code parrain : ${currentCourier.referralCode}`,
+      `🏍️ Tu es livreur moto à Abidjan ? Rejoins SOUTRAMOTOR : 0 % de commission, tu gardes 100 % de tes courses pour 2 000 F/mois. Inscris-toi sur https://www.soutramotor.com et utilise mon code parrain : ${currentCourier.referralCode}`,
     );
     window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
   const startSaspay = async () => {
+    if (paying) return;
     setPayError('');
     setPaying(true);
-    const err = await store.startSaspaySubscription();
-    // Si err vaut null, la redirection vers SasPay est en cours :
-    // on laisse `paying` actif jusqu'à ce que la page quitte l'app.
-    if (err) {
-      setPayError(err);
+    try {
+      const err = await store.startSaspaySubscription();
+      // Si err vaut null, la redirection vers SasPay est en cours :
+      // on laisse `paying` actif jusqu'à ce que la page quitte l'app.
+      if (err) {
+        setPayError(err);
+        setPaying(false);
+      }
+    } catch {
+      setPayError('Le paiement n’a pas pu démarrer (connexion). Vérifie ton internet et réessaie.');
       setPaying(false);
+    }
+  };
+
+  // Retour de paiement : vérification bornée à 90 s, jamais de spinner éternel.
+  const recheckPayment = async () => {
+    if (rechecking) return;
+    setRechecking(true);
+    try {
+      const anyStore = store as unknown as Record<string, unknown>;
+      const fn = (anyStore.refresh ?? anyStore.refreshData) as (() => Promise<void>) | undefined;
+      if (fn) await fn.call(anyStore);
+    } catch {
+      /* le message borné reste affiché */
+    } finally {
+      setRechecking(false);
     }
   };
   const sub = subscriptionOf(state, currentCourier.id);
   const active = isSubscriptionActive(sub);
+  // Validation AVANT paiement (Marc, 14 déc.) : pas de bouton paiement tant
+  // que l'admin n'a pas validé le dossier. Refus = aucun argent pris.
+  const docsComplete = Boolean(
+    (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+  );
+  const canPay = currentCourier.verified && !currentCourier.suspended;
+  const paymentStatus = (store as unknown as Record<string, unknown>).paymentReturnStatus as string | undefined;
+  const returnVerifying = saspayReturn && !(active && sub?.paymentMethod === 'saspay') &&
+    (paymentStatus === 'verifying' || (paymentStatus !== 'unconfirmed' && returnElapsed < 90));
+  const returnUnconfirmed = saspayReturn && !(active && sub?.paymentMethod === 'saspay') &&
+    (paymentStatus === 'unconfirmed' || returnElapsed >= 90);
 
   return (
     <div>
@@ -780,51 +981,99 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         <div className="text-white font-black text-4xl mt-2">{formatPrice(SUBSCRIPTION_PRICE)}<span className="text-base text-neutral-400"> / mois</span></div>
         <ul className="text-left text-sm text-neutral-300 mt-4 space-y-1.5">
           <li>✅ Accès illimité aux demandes des clients</li>
-          <li>✅ 0 % de commission — 100 % du prix pour vous</li>
-          <li>✅ Badge « livreur vérifié » après contrôle des documents</li>
+          <li>✅ 0 % de commission — 100 % du prix pour toi</li>
+          <li>✅ Badge « livreur vérifié » après contrôle de tes documents par l’administration (l’abonnement seul ne donne pas le badge)</li>
         </ul>
       </div>
 
       {active && (
         <div className="bg-green-50 border border-green-200 rounded-2xl p-4 mt-4 text-center">
           <BadgeCheck className="w-8 h-8 mx-auto text-green-600" />
-          <p className="font-black text-green-800 mt-1">Votre abonnement est actif jusqu'au {formatDate(sub?.endsAt ?? null)}</p>
-          <p className="text-xs text-green-700 mt-1">Vous pouvez renouveler à tout moment : le renouvellement ajoutera 30 jours automatiquement.</p>
+          <p className="font-black text-green-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.endsAt ?? null)}</p>
+          <p className="text-xs text-green-700 mt-1">
+            {canPay
+              ? 'Tu peux renouveler à tout moment : le renouvellement ajoutera 30 jours après confirmation du paiement.'
+              : 'Tes jours déjà payés sont conservés : le décompte est gelé jusqu’à la validation de ton dossier.'}
+          </p>
         </div>
       )}
 
       {/* Retour de la page de paiement SasPay (?saspay=retour) : le
           webhook active l'abonnement quelques secondes après le retour ;
           CourierHome relit l'état toutes les ~5 s pendant ~1 minute. */}
-      {saspayReturn && !(active && sub?.paymentMethod === 'saspay') && (
+      {returnVerifying && (
         <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mt-4 text-center">
           <Loader2 className="w-7 h-7 mx-auto text-blue-600 animate-spin" />
-          <p className="font-black text-blue-800 mt-1">Paiement reçu — activation automatique en cours…</p>
-          <p className="text-xs text-blue-700 mt-1">
-            Ne refaites pas de transfert direct : votre abonnement va s'activer tout seul dans quelques secondes.
+          <p className="font-black text-blue-800 mt-1">Retour du paiement : vérification en cours…</p>
+          <p className="text-xs text-blue-700 mt-1 leading-relaxed">
+            Ton paiement n’est pas encore confirmé par l’opérateur. Si tu as validé le paiement,
+            l’activation est automatique dès la confirmation (vérification pendant 90 secondes maximum).
+            Ne paie pas une deuxième fois pendant cette vérification.
           </p>
+        </div>
+      )}
+      {returnUnconfirmed && !returnVerifying && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-4 text-center">
+          <p className="font-black text-amber-900">Activation non confirmée après 90 secondes</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            Le paiement a pu être refusé, abandonné, ou la confirmation peut encore arriver.
+            Vérifie d’abord si ton compte Mobile Money a été débité : si oui, ne repayes pas et
+            contacte le support avec l’heure du paiement ; si non, tu peux réessayer le paiement.
+          </p>
+          <button
+            onClick={() => void recheckPayment()}
+            disabled={rechecking}
+            className="mt-3 bg-neutral-900 disabled:bg-neutral-400 text-white font-black px-4 py-2.5 rounded-xl text-sm"
+          >
+            {rechecking ? 'Vérification…' : 'Réessayer la vérification'}
+          </button>
+          <SupportWhatsAppButton
+            className="mt-2"
+            message="Bonjour SOUTRAMOTOR, j’ai payé mon abonnement livreur mais il n’est toujours pas activé. Pouvez-vous vérifier ?"
+          />
         </div>
       )}
       {saspayReturn && active && sub?.paymentMethod === 'saspay' && (
         <div className="bg-green-50 border border-green-300 rounded-2xl p-4 mt-4 text-center">
-          <p className="font-black text-green-800">✅ Paiement reçu — abonnement activé !</p>
+          <p className="font-black text-green-800">✅ Paiement confirmé — abonnement activé !</p>
           <p className="text-xs text-green-700 mt-1">
-            Votre paiement en ligne a bien été confirmé : l'activation est automatique, aucune validation à attendre.
+            Ton paiement en ligne a bien été confirmé par l’opérateur et ton abonnement est actif.
           </p>
         </div>
       )}
 
-      <>
+      {!canPay && (
+        <div className={`rounded-2xl p-4 mt-4 text-center border ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
+          <p className={`font-black ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'text-red-800' : 'text-amber-900'}`}>
+            {currentCourier.suspended
+              ? 'Compte suspendu — paiement impossible'
+              : currentCourier.verificationRefusedAt
+                ? 'Dossier refusé — paiement impossible'
+                : docsComplete
+                  ? 'Dossier en cours de vérification par SOUTRAMOTOR'
+                  : 'Dossier incomplet'}
+          </p>
+          <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+            {currentCourier.suspended
+              ? 'Contacte l’administration SOUTRAMOTOR. Aucun paiement n’est accepté pendant la suspension.'
+              : currentCourier.verificationRefusedAt
+                ? 'Corrige ta photo ou ta pièce d’identité dans ton profil, puis contacte le support. Aucun argent ne t’a été pris.'
+                : docsComplete
+                  ? 'Tu pourras payer ton abonnement dès validation. Aucun argent ne t’est demandé avant : si ton dossier est refusé, tu n’auras rien payé.'
+                  : 'Ajoute ta photo et ta pièce d’identité : ton dossier sera vérifié avant tout paiement.'}
+          </p>
+        </div>
+      )}
+      {canPay && (<>
           {/* ── Paiement en ligne (SasPay) : activation immédiate ──────── */}
           <div className="bg-white border-2 border-green-500/50 rounded-2xl p-4 mt-4">
             <p className="font-black text-neutral-900 flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-green-600" />
-              {active ? 'Renouveler — paiement en ligne' : 'Paiement en ligne — activation immédiate'}
+              {active ? 'Renouveler — paiement en ligne' : 'Paiement en ligne — activation automatique'}
             </p>
             <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
-              MTN Money ou Wave : payez en ligne et votre
-              abonnement s'active tout seul en quelques secondes — sans
-              attendre de validation.
+              MTN Money ou Wave : paie en ligne, ton abonnement s’active
+              automatiquement dès que l’opérateur confirme le paiement.
             </p>
             <button
               onClick={startSaspay}
@@ -844,19 +1093,21 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
           {!active && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-3 text-center">
               <p className="text-sm font-bold text-amber-800 leading-relaxed">
-                Sans abonnement actif, vous ne pouvez pas recevoir de livraisons. Payez en ligne : l'activation est immédiate et automatique.
+                Sans abonnement actif, tu ne peux pas recevoir de livraisons. Paie en ligne : l’activation est automatique après confirmation du paiement par l’opérateur.
               </p>
             </div>
           )}
-      </>
+      </>)}
 
-      {/* Code promo (lot V4) */}
+      {/* Code promo (lot V4) — aussi après validation : les jours gratuits
+          ne doivent pas se décompter avant de pouvoir travailler. */}
+      {canPay && (
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
         <p className="font-black text-neutral-900 flex items-center gap-1.5">
           🎟️ Un code promo ?
         </p>
         <p className="text-xs text-neutral-500 mt-1">
-          Les codes promo SOUTRAMOTOR ajoutent des jours gratuits à votre abonnement.
+          Les codes promo SOUTRAMOTOR ajoutent des jours gratuits à ton abonnement.
         </p>
         <div className="flex gap-2 mt-3">
           <input
@@ -880,17 +1131,19 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         )}
       </div>
 
+      )}
+
       {/* Parrainage (lot V4) : +7 jours par filleul qui active son abonnement */}
       <div className="bg-neutral-950 rounded-2xl p-4 mt-4">
         <p className="font-black text-white flex items-center gap-1.5">🤝 Parrainez un livreur</p>
         <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
-          Pour chaque livreur qui s’inscrit avec votre code et active son premier abonnement,
-          vous recevez <b className="text-white">+7 jours d’abonnement offerts</b>.
+          Pour chaque livreur qui s’inscrit avec ton code et active son premier abonnement,
+          tu reçois <b className="text-white">+7 jours d’abonnement offerts</b>.
         </p>
         {currentCourier.referralCode ? (
           <>
             <div className="bg-neutral-900 border border-neutral-700 rounded-xl py-3 mt-3 text-center">
-              <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Votre code parrain</div>
+              <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Ton code parrain</div>
               <div className="text-2xl font-black tracking-widest text-brand mt-0.5">{currentCourier.referralCode}</div>
             </div>
             <button
@@ -901,14 +1154,271 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
             </button>
             <p className="text-[11px] text-neutral-500 mt-2 text-center">
               {myReferrals.length === 0
-                ? 'Aucun filleul pour le moment — partagez votre code pour commencer.'
-                : `${myReferrals.length} filleul(s) inscrit(s) avec votre code · ${myReferrals.filter((r) => r.bonusApplied).length} bonus de +7 jours déjà reçu(s).`}
+                ? 'Aucun filleul pour le moment — partage ton code pour commencer.'
+                : `${myReferrals.length} filleul(s) inscrit(s) avec ton code · ${myReferrals.filter((r) => r.bonusApplied).length} bonus de +7 jours déjà reçu(s).`}
             </p>
           </>
         ) : (
           <p className="text-xs text-neutral-500 mt-2">
-            Votre code parrain sera généré dès la complétion de votre profil livreur.
+            Ton code parrain sera généré dès la complétion de ton profil livreur.
           </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Profil livreur modifiable + assistance ──────────────────────────────────
+// Plaque / ville / zone / photo modifiables. Avertissement honnête : changer
+// la plaque ou la photo demande une nouvelle validation par l’administration
+// (le badge « vérifié » peut repasser en attente le temps du contrôle).
+// Enregistrement via RPC update_courier_profile si elle existe, sinon mise à
+// jour directe de sa propre ligne couriers (RLS propriétaire).
+
+function CourierProfilePanel() {
+  const store = useStore();
+  const { currentCourier, currentProfile } = store;
+  const [plate, setPlate] = useState(currentCourier?.plate ?? '');
+  const [city, setCity] = useState(currentCourier?.city ?? 'Abidjan');
+  const [zone, setZone] = useState(currentCourier?.zone ?? 'Cocody');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const [saving, setSaving] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
+  // Assistance livreur
+  const [helpCategory, setHelpCategory] = useState('autre');
+  const [helpMessage, setHelpMessage] = useState('');
+  const [helpBusy, setHelpBusy] = useState(false);
+  const [helpMsg, setHelpMsg] = useState('');
+  const [myReports, setMyReports] = useState<{ id: string; category: string; message: string; status: string; createdAt: string }[]>([]);
+  const [reportsNonce, setReportsNonce] = useState(0);
+
+  // Photo actuelle via la RPC documents (soi uniquement) si pas encore chargée.
+  useEffect(() => {
+    if (photoUrl || !currentCourier?.id) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const anyStore = store as unknown as Record<string, unknown>;
+        const fn = anyStore.getCourierDocuments as ((id: string) => Promise<unknown>) | undefined;
+        if (!fn) return;
+        const docs = await fn.call(anyStore, currentCourier.id) as { photoUrl?: string | null } | null;
+        if (!cancelled && docs?.photoUrl) setPhotoUrl(docs.photoUrl);
+      } catch { /* l’utilisateur peut re-choisir sa photo */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCourier?.id]);
+
+  useEffect(() => {
+    if (!currentProfile?.id) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error: err } = await withTimeout(
+          Promise.resolve(
+            requireSupabase()
+              .from('support_reports')
+              .select('id, category, message, status, created_at')
+              .eq('reporter_id', currentProfile.id)
+              .order('created_at', { ascending: false })
+              .limit(10),
+          ),
+          12_000,
+        );
+        if (cancelled || err || !data) return;
+        setMyReports((data as { id: string; category: string; message: string; status: string; created_at: string }[])
+          .map((r) => ({ id: r.id, category: r.category, message: r.message, status: r.status, createdAt: r.created_at })));
+      } catch {
+        /* liste simplement vide si la lecture échoue */
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [currentProfile?.id, reportsNonce]);
+
+  if (!currentCourier) return null;
+  const zones = city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie'];
+  const identityChanged =
+    plate.trim().toUpperCase() !== currentCourier.plate.toUpperCase() ||
+    (photoUrl ?? '') !== (currentCourier.photoUrl ?? '');
+  const docsComplete = Boolean(
+    (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl),
+  );
+
+  const save = async () => {
+    if (saving) return;
+    if (!plate.trim() || plate.trim().length < 4) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
+    if (!photoUrl) return setError('Ta photo est obligatoire : aucun livreur anonyme sur SOUTRAMOTOR.');
+    setError(''); setSaved(''); setSaving(true);
+    try {
+      const payload = { plate: plate.trim().toUpperCase(), city, zone, photoUrl };
+      const { error: rpcError } = await withTimeout(
+        Promise.resolve(
+          requireSupabase().rpc('update_courier_profile', {
+            p_plate: payload.plate, p_city: payload.city, p_zone: payload.zone, p_photo_url: payload.photoUrl,
+          }),
+        ),
+        15_000,
+      );
+      if (rpcError) {
+        // Repli : mise à jour directe de sa propre ligne. Si l’identité a
+        // changé, on demande aussi le retrait du badge (revalidation) ;
+        // si le serveur refuse ce champ, on réessaie sans lui et on le dit.
+        const base = { plate: payload.plate, city: payload.city, zone: payload.zone, photo_url: payload.photoUrl };
+        let res = await withTimeout(
+          Promise.resolve(
+            requireSupabase().from('couriers')
+              .update(identityChanged ? { ...base, verified: false } : base)
+              .eq('id', currentCourier.id).select('id'),
+          ),
+          15_000,
+        );
+        if (res.error && identityChanged) {
+          res = await withTimeout(
+            Promise.resolve(requireSupabase().from('couriers').update(base).eq('id', currentCourier.id).select('id')),
+            15_000,
+          );
+        }
+        if (res.error || !res.data?.length) throw new Error('update refusé');
+        if (identityChanged) {
+          // Trace pour l’administration : demande de revalidation.
+          await store.submitSupportReport({
+            deliveryId: null,
+            category: 'revalidation',
+            message: `Revalidation demandée après modification du profil livreur (plaque/photo). Nouvelle plaque : ${payload.plate}.`,
+          }).catch(() => false);
+        }
+      }
+      if (identityChanged) {
+        // Re-contrôle automatique du nouveau dossier par l'IA.
+        await store.requestAiVerification().catch(() => '');
+      }
+      const anyStore = store as unknown as Record<string, unknown>;
+      const refresh = (anyStore.refresh ?? anyStore.refreshData) as (() => Promise<void>) | undefined;
+      if (refresh) await refresh.call(anyStore).catch(() => undefined);
+      setSaved(
+        identityChanged
+          ? 'Profil enregistré. Comme tu as changé ta plaque ou ta photo, ton dossier est re-contrôlé automatiquement : badge validé tout de suite si tout concorde, sinon l’administration tranche.'
+          : 'Profil enregistré.',
+      );
+    } catch {
+      setError('Ton profil n’a pas pu être enregistré (connexion ou refus du serveur). Vérifie ton internet et réessaie ; si ça persiste, contacte le support ci-dessous.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sendHelp = async () => {
+    if (helpBusy) return;
+    if (!helpMessage.trim()) { setHelpMsg('Décris ton problème en quelques mots.'); return; }
+    setHelpBusy(true); setHelpMsg('');
+    try {
+      const ok = await store.submitSupportReport({ deliveryId: null, category: helpCategory, message: helpMessage.trim() });
+      if (ok) {
+        setHelpMessage('');
+        setHelpMsg('Signalement envoyé à l’équipe SOUTRAMOTOR. Tu peux suivre son statut ci-dessous.');
+        setReportsNonce((n) => n + 1);
+      } else {
+        setHelpMsg('L’envoi a échoué (connexion). Réessaie, ou écris au support sur WhatsApp ci-dessous.');
+      }
+    } catch {
+      setHelpMsg('L’envoi a échoué (connexion). Réessaie, ou écris au support sur WhatsApp ci-dessous.');
+    } finally {
+      setHelpBusy(false);
+    }
+  };
+
+  const inputCls =
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+  const reportLabel = (st: string) => st === 'resolu' ? 'Résolu' : st === 'en_cours' ? 'En cours' : 'Nouveau';
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-black text-neutral-900">Mon profil livreur</h3>
+          <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+        </div>
+        <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+          {currentCourier.name} — {currentCourier.phone}. Tu peux corriger ta plaque, ta ville,
+          ta zone et ta photo. <b>Attention :</b> changer la plaque ou la photo demande une nouvelle
+          validation par l’administration avant de retrouver le badge « livreur vérifié ».
+        </p>
+        <div className="space-y-3 mt-3">
+          <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+            placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
+          <div className="grid grid-cols-2 gap-3">
+            <select value={city} onChange={(e) => {
+              const next = e.target.value;
+              setCity(next);
+              setZone(next === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville');
+            }} className={inputCls}>
+              {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+            <select value={zone} onChange={(e) => setZone(e.target.value)} className={inputCls}>
+              {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+          </div>
+          <button onClick={() => photoRef.current?.click()}
+            className="w-full border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500">
+            {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+            <span className="text-xs font-bold">{photoUrl ? 'Changer ma photo' : 'Ajouter ma photo (obligatoire)'}</span>
+          </button>
+          <input ref={photoRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
+        </div>
+        {identityChanged && (
+          <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
+            Tu as modifié ta plaque ou ta photo : après l’enregistrement, ton dossier repart en
+            validation auprès de l’administration.
+          </p>
+        )}
+        {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
+        {saved && <p className="text-green-700 text-sm font-semibold mt-3">{saved}</p>}
+        <button onClick={() => void save()} disabled={saving}
+          className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
+          {saving ? 'Enregistrement…' : 'Enregistrer mon profil'}
+        </button>
+      </div>
+
+      <AccountSecurity />
+
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <h3 className="font-black text-neutral-900">Assistance livreur</h3>
+        <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+          Un problème de course, de paiement d’abonnement, de code ou de compte ?
+          Signale-le ici : l’équipe SOUTRAMOTOR le verra dans son espace d’administration.
+        </p>
+        <select value={helpCategory} onChange={(e) => setHelpCategory(e.target.value)} className={`${inputCls} mt-3`}>
+          <option value="course">Problème pendant une course</option>
+          <option value="paiement">Abonnement / paiement</option>
+          <option value="code">Code de confirmation</option>
+          <option value="compte">Mon compte / mon dossier</option>
+          <option value="autre">Autre problème</option>
+        </select>
+        <textarea value={helpMessage} onChange={(e) => setHelpMessage(e.target.value)} rows={3}
+          placeholder="Décris ton problème (que s’est-il passé ?)" className={`${inputCls} mt-2`} />
+        {helpMsg && <p className="text-xs font-semibold text-neutral-700 mt-2">{helpMsg}</p>}
+        <button onClick={() => void sendHelp()} disabled={helpBusy}
+          className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
+          {helpBusy ? 'Envoi…' : 'Envoyer mon signalement'}
+        </button>
+        <SupportWhatsAppButton className="mt-2" message="Bonjour SOUTRAMOTOR, je suis livreur et j’ai besoin d’aide." />
+        {myReports.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <h4 className="font-black text-sm text-neutral-900">Mes signalements</h4>
+            {myReports.map((r) => (
+              <div key={r.id} className="flex items-start justify-between gap-2 bg-neutral-50 border border-neutral-100 rounded-xl px-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-neutral-800 truncate">{r.message}</div>
+                  <div className="text-[11px] text-neutral-500">{formatDateTime(r.createdAt)} — {r.category}</div>
+                </div>
+                <span className="text-[11px] font-black bg-brand-light text-brand-dark px-2 py-1 rounded-full shrink-0">{reportLabel(r.status)}</span>
+              </div>
+            ))}
+          </div>
         )}
       </div>
     </div>

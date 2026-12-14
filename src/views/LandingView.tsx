@@ -3,7 +3,7 @@ import {
   IdCard, KeyRound, MapPin, Navigation, Package, PhoneCall, ShieldCheck,
   Smartphone, Star, Wallet, Zap,
 } from 'lucide-react';
-import { Logo } from '../components/ui';
+import { Logo, SupportWhatsAppButton } from '../components/ui';
 import InstallAppSection from '../components/InstallApp';
 
 // ─── Page de présentation publique SOUTRAMOTOR ────────────────────────────────
@@ -73,11 +73,11 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               SOUTRAMOTOR<br />EST LÀ !
             </h1>
             <p className="font-bold text-lg mt-2 text-white/95">
-              Livraison moto en Côte d’Ivoire 🇨🇮
+              Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa 🇨🇮
             </p>
             <p className="text-white/85 text-sm leading-relaxed mt-2 max-w-md mx-auto">
-              Envoyez vos colis en quelques minutes, suivez le livreur en direct,
-              et pour les livreurs : gardez <b className="text-white">100 % de vos gains</b>.
+              Envoie ton colis en quelques minutes et suis le livreur sur la carte quand il partage
+              sa position GPS. Pour les livreurs : tu gardes <b className="text-white">100 % du prix de tes courses</b>.
             </p>
           </div>
 
@@ -114,8 +114,8 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           <div className="grid grid-cols-3 gap-2 text-center max-w-lg mx-auto">
             {[
               { icon: Coins, label: '0 % de commission' },
-              { icon: Navigation, label: 'Suivi GPS en direct' },
-              { icon: ShieldCheck, label: 'Livreurs vérifiés' },
+              { icon: Navigation, label: 'Suivi GPS quand il est partagé' },
+              { icon: ShieldCheck, label: 'Documents contrôlés par l’administration' },
             ].map(({ icon: Icon, label }) => (
               <div key={label}>
                 <Icon className="w-5 h-5 mx-auto text-brand" />
@@ -143,7 +143,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               <Wallet className="w-6 h-6 mx-auto text-brand" />
               <div className="font-black text-neutral-950 mt-2">2 000 F / mois</div>
               <p className="text-xs text-neutral-500 leading-relaxed mt-1">
-                Un seul abonnement, payé par <b>MTN Money</b> ou <b>Wave</b>. Activation immédiate.
+                Un seul abonnement, payé par <b>MTN Money</b> ou <b>Wave</b>. Activation automatique après confirmation du paiement par l’opérateur.
               </p>
             </div>
             <div className="bg-brand-light border border-brand/20 rounded-3xl p-4 text-center">
@@ -184,13 +184,13 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={2}
               icon={Navigation}
               title="Passe en ligne et reçois des courses"
-              text="Les demandes des clients de ton secteur arrivent directement sur ton téléphone, avec le prix déjà calculé. Tu acceptes, tu appelles le client, tu récupères le colis."
+              text="Les demandes des clients de ta ville arrivent sur ton téléphone, avec le prix déjà calculé. Celles de ton secteur sont mises en avant. Tu acceptes, tu appelles le client, tu récupères le colis."
             />
             <Step
               n={3}
               icon={KeyRound}
-              title="Livre, saisis le code, encaisse"
-              text="À la remise, le destinataire te donne son code de confirmation. Tu le saisis, la livraison est validée — et tout l’argent reste dans ta poche."
+              title="Livre et saisis le code"
+              text="À la remise, le destinataire te donne son code de confirmation. Tu le saisis pour valider la livraison dans l’application. Le paiement de la course se fait entre le client et toi : SOUTRAMOTOR ne prend aucune commission dessus."
             />
           </div>
         </section>
@@ -203,8 +203,8 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               Ton colis livré en moto, en toute confiance
             </h2>
             <p className="text-neutral-400 text-sm leading-relaxed mt-2.5 max-w-md mx-auto">
-              Prix affiché avant de commander, livreur suivi en direct sur la carte,
-              et un code secret pour valider la remise.
+              Prix affiché avant de commander, position du livreur sur la carte quand il la partage,
+              et un code de confirmation pour valider la remise.
             </p>
           </div>
           <div className="space-y-2.5 mt-6 max-w-xl mx-auto">
@@ -212,19 +212,19 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={1}
               icon={Package}
               title="Décris ta livraison"
-              text="Point de retrait, destination, colis : le prix est calculé automatiquement selon la distance. Tu valides, la demande part aux livreurs en ligne de ton secteur."
+              text="Point de retrait, destination, colis : le prix est calculé automatiquement selon la distance. Tu valides, la demande est proposée aux livreurs abonnés en ligne dans ta ville."
             />
             <Step
               n={2}
               icon={PhoneCall}
-              title="Un livreur vérifié accepte"
-              text="Tu vois son nom, sa plaque, sa zone et ses notes. Il t’appelle, récupère le colis, et tu le suis en direct sur la carte, minute par minute."
+              title="Un livreur accepte ta demande"
+              text="Tu vois son nom, sa plaque, sa zone et ses notes, ainsi que son badge quand ses documents ont été contrôlés par l’administration. Il t’appelle, récupère le colis, et tu peux suivre sa position sur la carte tant qu’il partage son GPS."
             />
             <Step
               n={3}
               icon={ClipboardCheck}
               title="Code de confirmation à la remise"
-              text="Le destinataire donne son code au livreur : impossible de valider sans lui. Photo de preuve du colis remis, puis tu notes ton livreur."
+              text="Tu transmets ton code au destinataire, qui le donne au livreur à la remise : le livreur le saisit pour valider la livraison. Une photo de preuve du colis remis peut aussi être demandée. Ensuite, tu peux noter ton livreur."
             />
           </div>
           <button
@@ -239,8 +239,8 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
         <section className="px-5 py-10">
           <SectionTitle kicker="Sécurité" title="Aucun livreur n’est anonyme" />
           <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
-            Chaque livreur SOUTRAMOTOR est identifié avant sa première course.
-            En cas de problème, on sait exactement qui a pris ton colis.
+            Pour passer en ligne, chaque livreur doit fournir sa photo, sa pièce d’identité et la plaque
+            de sa moto. En cas de problème, l’administration sait quel compte a pris ton colis.
           </p>
           <div className="grid grid-cols-2 min-[520px]:grid-cols-4 gap-2.5 mt-6 max-w-xl mx-auto text-center">
             {[
@@ -258,15 +258,17 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           <div className="flex items-start gap-2.5 bg-brand-light border border-brand/20 rounded-3xl p-4 mt-3 max-w-xl mx-auto">
             <BadgeCheck className="w-5 h-5 text-brand shrink-0 mt-0.5" />
             <p className="text-sm text-neutral-600 leading-relaxed">
-              <b className="text-neutral-900">Badge « vérifié »</b> sur le profil du livreur,
-              suivi GPS en direct et code de confirmation : ton colis est suivi du retrait jusqu’à la remise.
+              <b className="text-neutral-900">Badge « livreur vérifié »</b> : il n’apparaît qu’après le contrôle
+              des documents du livreur (contrôle automatique par IA, administration en cas de doute). Tant que ce contrôle n’est pas fait, le profil
+              indique « en attente de validation ». Le suivi GPS dépend du partage de position du livreur,
+              et le code de confirmation valide la remise au destinataire.
             </p>
           </div>
         </section>
 
         {/* ── Villes ── */}
         <section className="px-5 pb-10">
-          <SectionTitle kicker="Couverture" title="Partout en Côte d’Ivoire" />
+          <SectionTitle kicker="Couverture" title="6 villes pour commencer" />
           <div className="flex flex-wrap justify-center gap-2 mt-6 max-w-xl mx-auto">
             {VILLES.map((ville) => (
               <span
@@ -276,13 +278,11 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
                 <MapPin className="w-4 h-4 text-brand" /> {ville}
               </span>
             ))}
-            <span className="inline-flex items-center gap-1.5 bg-brand-light border border-brand/30 text-brand-dark font-black text-sm px-4 py-2.5 rounded-full">
-              + toutes les villes du pays
-            </span>
           </div>
           <p className="text-center text-sm text-neutral-500 leading-relaxed mt-4 max-w-md mx-auto">
-            La plateforme couvre le pays, pas seulement la capitale.
-            Où que tu sois en Côte d’Ivoire, tu peux envoyer et livrer.
+            SOUTRAMOTOR fonctionne aujourd’hui à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
+            Les autres villes ouvriront progressivement : si ta ville n’est pas encore dans la liste,
+            les demandes n’y sont pas encore proposées aux livreurs.
           </p>
         </section>
 
@@ -301,6 +301,47 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           </p>
         </section>
 
+        {/* ── Conditions, confidentialité, support ── */}
+        <section className="px-5 pb-10">
+          <SectionTitle kicker="En toute clarté" title="Conditions, confidentialité et support" />
+          <div className="space-y-2.5 mt-6 max-w-xl mx-auto text-sm text-neutral-600 leading-relaxed">
+            <div className="bg-white border border-neutral-200 rounded-3xl p-4 shadow-sm">
+              <h3 className="font-black text-neutral-950">Conditions d’utilisation</h3>
+              <p className="mt-1">
+                SOUTRAMOTOR met en relation des clients et des livreurs moto indépendants dans les villes
+                listées ci-dessus. Le prix de chaque course est calculé par l’application selon la distance
+                (minimum 800 F) et revient en entier au livreur : aucune commission n’est prélevée.
+                Le livreur paie un abonnement de 2 000 F par mois, activé après confirmation du paiement
+                Mobile Money. Le client paie la course directement au livreur, selon ce qu’ils conviennent.
+                Le code de confirmation sert uniquement à valider la remise du colis au destinataire :
+                il ne déclenche aucun paiement. Ne confie pas de colis interdit ou dangereux, et décris
+                honnêtement ce que tu envoies.
+              </p>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-3xl p-4 shadow-sm">
+              <h3 className="font-black text-neutral-950">Confidentialité</h3>
+              <p className="mt-1">
+                Ton numéro de téléphone sert à créer ton compte et à permettre au client et au livreur
+                d’une même course de s’appeler. La photo et la pièce d’identité des livreurs sont demandées
+                pour le contrôle d’identité (automatique par IA, administration en cas de doute) et l’attribution du badge « livreur vérifié » :
+                elles ne sont pas affichées aux clients. La position GPS du livreur n’est partagée que
+                pendant son activité, pour le suivi de la course en cours ; le lien de suivi public ne
+                montre ni numéro de téléphone ni code, et il cesse d’afficher la position après la livraison.
+                Pour demander la suppression de ton compte ou de tes documents, contacte le support.
+              </p>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-3xl p-4 shadow-sm">
+              <h3 className="font-black text-neutral-950">Besoin d’aide ?</h3>
+              <p className="mt-1">
+                Mot de passe oublié, paiement d’abonnement non activé, colis en retard ou problème avec
+                un code : écris au support sur WhatsApp en indiquant ton numéro de compte et, si tu en as
+                une, la course concernée. Ne communique jamais ton mot de passe, même au support.
+              </p>
+              <SupportWhatsAppButton className="mt-3" />
+            </div>
+          </div>
+        </section>
+
         {/* ── Signature ── */}
         <section className="bg-gradient-to-b from-brand to-brand-dark text-white px-5 py-12 text-center">
           <img
@@ -313,7 +354,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             loading="lazy"
           />
           <h2 className="font-black text-3xl leading-tight mt-6">
-            Votre abonnement.<br />Vos courses. Vos revenus.
+            Ton abonnement.<br />Tes courses. Tes revenus.
           </h2>
           <p className="font-black text-xl mt-2 text-neutral-950">Rien à partager.</p>
           <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 mt-7 max-w-md mx-auto">
@@ -337,7 +378,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             <Logo light />
           </div>
           <p className="text-neutral-400 text-xs leading-relaxed mt-4 max-w-md mx-auto">
-            SOUTRAMOTOR — Livraison moto en Côte d’Ivoire.
+            SOUTRAMOTOR — Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
             Abonnement livreur 2 000 F/mois, 0 % de commission, paiement MTN Money et Wave.
           </p>
           <button onClick={enterLogin} className="mt-3 text-brand text-sm font-black underline underline-offset-4">
