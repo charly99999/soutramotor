@@ -11,7 +11,7 @@
 > (régressions mesurées en simulation, audit complet n°2 du 14 déc. 2026 —
 > voir plus bas). Aucun message d'erreur ne le signalera.
 
-## Ordre canonique (14 fichiers)
+## Ordre canonique (15 fichiers)
 
 | # | Fichier | Rôle | Notes d'ordre |
 |---|---------|------|---------------|
@@ -28,7 +28,9 @@
 | 11 | `migration_reparation_privileges.sql` | Re-grant du `SELECT`, colonne par colonne, sur toutes les colonnes **non** sensibles des tables lues par l'app (les sensibles restent illisibles : code, jeton de suivi, téléphone destinataire, photo/pièces, téléphone profil). | Après le n°10 (il couvre la colonne verso). Après le n°13, sa garde d'ordre bloque toute réapplication : re-granter après l'ajout d'une colonne = nouvelle migration en fin de chaîne. |
 | 12 | `migration_sans_validation_manuelle_abonnement.sql` | Aucune validation manuelle d'abonnement : seul un paiement SasPay confirmé (webhook `service_role`) active. | Ne jamais réappliquer le n°7 après lui (réouverture de l'activation manuelle). |
 | 13 | `migration_corrections_finales_2026-12-14.sql` | Corrections finales de l'audit complet n°2 : signatures RPC alignées sur l'app corrigée (restitution avec motif, déverrouillage, suspension, en-ligne), statut `a_restituer` et colonnes de restitution dans la chaîne, registre `schema_migrations`. | Ne jamais réappliquer un fichier antérieur après lui. Réapplication interdite après le n°14 (sa garde d'ordre lève une exception). En production, `a_restituer` existe déjà (ajouté à la main le 14 déc.) : l'`ALTER TYPE ... IF NOT EXISTS` du fichier est sans effet dans ce cas, c'est prévu. |
-| 14 | `migration_audit_final_2026-12-14.sql` | Audit final : preuve SasPay exacte (2 000 F = montant session, sessions expired/cancelled acceptées sur paiement signé, refunded refusée, trace terminale durable, verrou checkout atomique), crédit différé au-delà du plafond 400 jours (aucun jour payé perdu), refus admin non contournable (historique, levée admin seule, empreinte vue), nom modifié = revalidation, état d'abonnement source unique `get_my_subscription_state`, ville canonique, rate-limit inscription durable, dispatch ouvert seulement après 3 vagues, promo 8 caractères min, GPS borné, plancher prix ×1,0 réaffirmé (10 km = 1 500 F). | Toujours en dernier. Vérifie les prérequis 1→13 avant tout et n'enregistre le rang 14 qu'en fin de fichier : déploiement en chunks interrompu = réappliquer ce fichier depuis le début (idempotent), jamais un ancien. Redéployer les 4 Edge Functions et republier l'app dans la même fenêtre. Chunks : `supabase/deploiement-audit-final-chunks/` (concaténation identique au fichier, vérifiée par empreinte dans le manifeste du dossier). |
+| 14 | `migration_audit_final_2026-12-14.sql` | Audit final : preuve SasPay exacte (2 000 F = montant session, sessions expired/cancelled acceptées sur paiement signé, refunded refusée, trace terminale durable, verrou checkout atomique), crédit différé au-delà du plafond 400 jours (aucun jour payé perdu), refus admin non contournable (historique, levée admin seule, empreinte vue), nom modifié = revalidation, état d'abonnement source unique `get_my_subscription_state`, ville canonique, rate-limit inscription durable, dispatch ouvert seulement après 3 vagues, promo 8 caractères min, GPS borné, plancher prix ×1,0 réaffirmé (10 km = 1 500 F). | Vérifie les prérequis 1→13 avant tout et n'enregistre le rang 14 qu'en fin de fichier : déploiement en chunks interrompu = réappliquer ce fichier depuis le début (idempotent), jamais un ancien. Redéployer les 4 Edge Functions et republier l'app dans la même fenêtre. Chunks : `supabase/deploiement-audit-final-chunks/` (concaténation identique au fichier, vérifiée par empreinte dans le manifeste du dossier). |
+
+| 15 | `migration_rang15_2026-12-14.sql` | Correctifs bloquants audit final (soir du 14 déc.) : **C2** helpers purs (`soutra_strip_accents`, `soutra_normalize_name`…) accordés à `authenticated` — sans eux, les triggers security invoker de ville canonique faisaient échouer l'insert direct `deliveries` (création de course) en permission denied ; **C1** confiance d'écriture non posable par l'appelant — `soutra_is_trusted()` security invoker sur `current_user` (hors `anon`/`authenticated`), GUC `soutra.trusted` ignoré (il survivait à la RPC dans la même transaction, p. ex. GraphQL fonction + mutation : `is_admin`, prix et code modifiables), garde des helpers d'éligibilité explicite (soi/admin/service_role/sans JWT) et variantes internes `*_internal` révoquées aux rôles API pour le dispatch ; pg_graphql fermé à `anon`/`authenticated` si présent (révocation, pas de DROP EXTENSION). | Toujours en dernier. Vérifie les prérequis 1→14 avant tout et n'enregistre le rang 15 qu'en fin de fichier : déploiement en chunks interrompu = réappliquer ce fichier depuis le début (idempotent), jamais un ancien (réapplication du n°14 après le n°15 refusée par sa garde, mesuré). Contrat RPC inchangé : aucune republication d'app ni redéploiement d'Edge Function. Après application : confirmer pg_graphql fermé/désactivé au Dashboard (Database → Extensions, API Settings) — l'app n'utilise que PostgREST. Chunks : `supabase/deploiement-rang15-chunks/` (concaténation identique au fichier, vérifiée par empreinte dans le manifeste du dossier). |
 
 ## Hors chaîne — ne jamais appliquer dans un déploiement
 
@@ -62,12 +64,17 @@ puis un fichier rejoué hors ordre :
   activation automatique, rien d'autre).
 - n°8 après le n°10 → changer le verso de la pièce ne réinitialise plus le
   badge vérifié.
+- n°14 après le n°15 → **refusé par la garde d'ordre du n°14** (mesuré en
+  simulation) ; sans elle, il révoquerait `soutra_strip_accents` à
+  `authenticated` (C2 : création de course cassée) et restaurerait la
+  confiance GUC `soutra.trusted` (C1 : triggers neutralisables dans la
+  même transaction qu'une RPC).
 
 ## Procédure de déploiement
 
 ### Base neuve (nouveau projet Supabase)
 
-1. Appliquer les fichiers **1 → 14 dans l'ordre**, un par un, dans
+1. Appliquer les fichiers **1 → 15 dans l'ordre**, un par un, dans
    Supabase Dashboard → SQL Editor, en vérifiant le succès de chacun
    avant de passer au suivant. Ne pas coller plusieurs fichiers dans une
    seule exécution.
@@ -86,7 +93,7 @@ puis un fichier rejoué hors ordre :
    fichier « pour être sûr » : c'est exactement ce qui crée les
    régressions ci-dessus.
 2. Une correction = un **nouveau fichier** ajouté **en fin de chaîne**
-   (n°15, n°16…), jamais inséré au milieu, et on ne modifie pas un fichier
+   (n°16, n°17…), jamais inséré au milieu, et on ne modifie pas un fichier
    déjà appliqué en production. Dans le même changement : ajouter le
    fichier à la liste de `scripts/test-contrat-app-sql.mjs` et à ce
    manifeste.
@@ -107,7 +114,7 @@ depuis le dépôt seul ne casse plus les chargements. Le test de contrat
 
 ## Réparation du registre `schema_migrations`
 
-Le rang 14 vérifie ses prérequis avant tout et refuse de s'enregistrer
+Les rangs 14 et 15 vérifient leurs prérequis avant tout et refusent de s'enregistrer
 si le registre est incomplet ou incohérent. Procédure de réparation,
 dans l'ordre, sans jamais supprimer ni baisser un rang (le trigger
 `schema_migrations_guard` l'interdit ; le contourner par `DROP TRIGGER`
@@ -127,13 +134,15 @@ jamais un raccourci de déploiement) :
    par le plus petit rang. Ne jamais insérer un rang dont les objets
    sont absents : appliquer d'abord le fichier correspondant, dans
    l'ordre.
-3. **Rang 14 présent mais déploiement interrompu** : impossible par
-   construction (le rang 14 ne s'enregistre qu'en fin de fichier),
-   sauf insertion manuelle. Dans ce cas, réappliquer
-   `migration_audit_final_2026-12-14.sql` en entier (idempotent),
-   vérifier ses SELECT de contrôle finaux, puis redéployer les Edge
-   Functions. Ne pas effacer la ligne du registre.
-4. **Nom/rang incohérent** (autre fichier au rang 14, doublon) :
+3. **Rang 14 ou 15 présent mais déploiement interrompu** : impossible
+   par construction (ces rangs ne s'enregistrent qu'en fin de fichier),
+   sauf insertion manuelle. Dans ce cas, réappliquer le fichier du rang
+   concerné en entier (idempotent ; pour le rang 14,
+   `migration_audit_final_2026-12-14.sql`, seulement si le rang 15 n'est
+   pas encore appliqué — sinon sa garde refuse, à raison), vérifier ses
+   SELECT de contrôle finaux, puis redéployer les Edge Functions si le
+   rang 14 est concerné. Ne pas effacer la ligne du registre.
+4. **Nom/rang incohérent** (autre fichier au rang 14 ou 15, doublon) :
    arrêter le déploiement, identifier le fichier réellement appliqué
    via les objets présents, et ne corriger le registre qu'après cette
    identification. En cas de doute, repartir de la sauvegarde.
@@ -150,7 +159,7 @@ deno test supabase/functions/verify-courier-documents/logic.test.ts \
           supabase/functions/saspay-webhook/logic.test.ts \
           supabase/functions/register-user/logic.test.ts
 npm install --no-save @electric-sql/pglite   # ponctuel, hors app
-node supabase/tests/simulation-chaine-sql.mjs  # chaîne 1→14 simulée
+node supabase/tests/simulation-chaine-sql.mjs  # chaîne 1→15 simulée + sondes authenticated
 ```
 
 Le test de contrat vérifie notamment que chaque fichier `supabase/*.sql`

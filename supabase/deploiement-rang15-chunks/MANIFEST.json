@@ -1,0 +1,32 @@
+{
+  "source": "migration_rang15_2026-12-14.sql",
+  "source_bytes": 38922,
+  "source_sha256": "bd971a9a663e231c07205a75ce9c5d20b28647c66b6d25e84fc7c3bd1287dd63",
+  "chunks": [
+    {
+      "file": "chunk-01-lignes-1-176.sql",
+      "lines": "1-176",
+      "bytes": 11013,
+      "sha256": "37da71b00c67f9d98a619dc649ad32d4da4183edb574d83f79a45527854b270a"
+    },
+    {
+      "file": "chunk-02-lignes-177-409.sql",
+      "lines": "177-409",
+      "bytes": 10037,
+      "sha256": "28ad5141cf025ff56ec50dae3f074ef1e2cc113a1770bfeee38af63b552643bb"
+    },
+    {
+      "file": "chunk-03-lignes-410-594.sql",
+      "lines": "410-594",
+      "bytes": 7466,
+      "sha256": "863db621d4dae89bd67a582620ca6d38b24eca84b08330cc25bd17642e9a9c9f"
+    },
+    {
+      "file": "chunk-04-lignes-595-819.sql",
+      "lines": "595-819",
+      "bytes": 10406,
+      "sha256": "caa87824e6f9d8ab4dec108ffaf95c746632b000a1b2f0a57be5268659744c9c"
+    }
+  ],
+  "verification": "cat chunk-*.sql | sha256sum doit égaler source_sha256 ; appliquer les chunks dans l'ordre, un par un, sans en sauter ; interruption = réappliquer la migration entière (idempotente), le rang 15 ne s'enregistre qu'au dernier chunk."
+}
