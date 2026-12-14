@@ -1,0 +1,56 @@
+{
+  "source": "migration_audit_final_2026-12-14.sql",
+  "source_bytes": 124657,
+  "source_sha256": "e4f6aaea74df033c06cd3db5c1dcbc758680727f0f9fa0c373cfb598d9ecab2b",
+  "chunks": [
+    {
+      "file": "chunk-01-lignes-1-336.sql",
+      "lines": "1-336",
+      "bytes": 17571,
+      "sha256": "46cba26cc9f53b92638bfc3d139a286d0768abc778bc4bebaf99e105bb5de46d"
+    },
+    {
+      "file": "chunk-02-lignes-337-688.sql",
+      "lines": "337-688",
+      "bytes": 15199,
+      "sha256": "9c614ac1d3fae9b88f2063d850b4091a4635931753cfd56d1d471770a57bf694"
+    },
+    {
+      "file": "chunk-03-lignes-689-1136.sql",
+      "lines": "689-1136",
+      "bytes": 18039,
+      "sha256": "b9306397ed917b301da74af003156dcb2d4de8f4ae8285b489d2b63d31901fd0"
+    },
+    {
+      "file": "chunk-04-lignes-1137-1509.sql",
+      "lines": "1137-1509",
+      "bytes": 14933,
+      "sha256": "070bf5efea1eebe0094baf6eaa2a12139495eb366c735898731a34536e5dced5"
+    },
+    {
+      "file": "chunk-05-lignes-1510-1845.sql",
+      "lines": "1510-1845",
+      "bytes": 13679,
+      "sha256": "19a210f74838568e9510598fb38371a2e3536e57edaff5908606a56ccedb124c"
+    },
+    {
+      "file": "chunk-06-lignes-1846-2257.sql",
+      "lines": "1846-2257",
+      "bytes": 15976,
+      "sha256": "837b473aa50791558ee1dc1da513dae43c94ca6785c3ac1f6822e38d715587a8"
+    },
+    {
+      "file": "chunk-07-lignes-2258-2660.sql",
+      "lines": "2258-2660",
+      "bytes": 15651,
+      "sha256": "e1d01420fb4fca4bf59772c390fd0955bdeb7e12e2cdde07ec1424434d4be036"
+    },
+    {
+      "file": "chunk-08-lignes-2661-2976.sql",
+      "lines": "2661-2976",
+      "bytes": 13609,
+      "sha256": "69a403ce012716bd5074ce7f213974118ddfa829146360a77d8790302818d849"
+    }
+  ],
+  "verification": "cat chunk-*.sql | sha256sum doit égaler source_sha256 ; appliquer les chunks dans l'ordre, un par un, sans en sauter ; interruption = réappliquer la migration entière (idempotente), le rang 14 ne s'enregistre qu'au dernier chunk."
+}

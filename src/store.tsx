@@ -14,6 +14,7 @@ import type {
   SupportReport,
 } from './types';
 import { SUBSCRIPTION_PRICE } from './types';
+import { CITIES } from './data';
 
 // ─── SOUTRAMOTOR — Couche de données PRODUCTION (Supabase) ────────────────────
 // Correction du 14 déc. 2026 (AUDIT_COMPLET_2026-12-14.md, lot données) :
@@ -244,6 +245,7 @@ function mapCourier(
     lastSeenAt: r.last_seen_at ?? null,
     position: pos ? { lat: pos.lat, lng: pos.lng } : null,
     positionUpdatedAt: pos?.updatedAt ?? null,
+    positionAccuracyM: null, // précision connue seulement pour mon propre fix GPS
     ratingAvg: Number(r.rating_avg) || 0,
     ratingCount: r.rating_count ?? 0,
     referralCode: r.referral_code ?? null,
@@ -260,6 +262,39 @@ function mapSubscription(r: SubscriptionRow): Subscription {
     // Toute ancienne valeur (paystack…) devient null : flux supprimé.
     paymentMethod: method === 'wave' || method === 'mtn_money' || method === 'saspay' ? method : null,
     requestedAt: r.requested_at, validatedAt: r.validated_at,
+  };
+}
+
+/** État d'abonnement SOURCE UNIQUE (rang 14) : get_my_subscription_state(). */
+function mapMySubscriptionState(data: unknown, courierId: string): Subscription | null {
+  const o = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
+  if (!o || o.found !== true) return null;
+  const rawStatus = String(o.status ?? 'none');
+  const status: Subscription['status'] =
+    rawStatus === 'actif' || rawStatus === 'suspendu' || rawStatus === 'en_attente_validation'
+      ? rawStatus
+      : 'inactif';
+  const effectiveEndsAt = typeof o.effective_ends_at === 'string' ? o.effective_ends_at : null;
+  const endsAt = typeof o.ends_at === 'string' ? o.ends_at : null;
+  return {
+    id: `my-subscription-state-${courierId}`,
+    courierId,
+    amount: 2000,
+    status,
+    startsAt: null,
+    // Fin EFFECTIVE (crédit différé inclus) = date affichée/utilisable.
+    endsAt: effectiveEndsAt ?? endsAt,
+    paymentMethod: null,
+    requestedAt: null,
+    validatedAt: null,
+    usable: o.usable === true,
+    effectiveEndsAt,
+    deferredDays: typeof o.deferred_days === 'number' ? o.deferred_days : 0,
+    frozen: o.frozen === true,
+    freezeReason: o.freeze_reason === 'validation' || o.freeze_reason === 'suspension'
+      ? o.freeze_reason
+      : null,
+    daysRemaining: typeof o.days_remaining === 'number' ? o.days_remaining : 0,
   };
 }
 
@@ -365,9 +400,31 @@ function mapRating(r: RatingRow): Rating {
   };
 }
 
+/**
+ * Ville d'une adresse favorite (M10) : la table saved_addresses n'a pas de
+ * colonne ville, elle est donc encodée en suffixe visible « — Ville » dans
+ * address_text (lisible partout, aucune colonne inventée). Les anciennes
+ * adresses sans suffixe connu ont city=null : à compléter avant usage.
+ */
+export function parseSavedAddressCity(addressText: string): { city: string | null; text: string } {
+  for (const c of CITIES) {
+    const suffix = ` — ${c.name}`;
+    if (addressText.endsWith(suffix)) {
+      return { city: c.name, text: addressText.slice(0, -suffix.length).trim() };
+    }
+  }
+  return { city: null, text: addressText };
+}
+export function encodeSavedAddressText(addressText: string, city: string): string {
+  const parsed = parseSavedAddressCity(addressText.trim());
+  return `${parsed.text} — ${city}`;
+}
+
 function mapAddress(r: AddressRow): SavedAddress {
+  const parsed = parseSavedAddressCity(r.address_text);
   return {
-    id: r.id, clientId: r.client_id, label: r.label, addressText: r.address_text,
+    id: r.id, clientId: r.client_id, label: r.label,
+    city: parsed.city, addressText: parsed.text,
     point: r.lat !== null && r.lng !== null ? { lat: r.lat, lng: r.lng } : null,
     createdAt: r.created_at,
   };
@@ -453,6 +510,14 @@ export interface CreateDeliveryInput {
   idempotencyKey?: string;
 }
 
+/** Résultat d'enregistrement du dossier livreur : succès, avertissement
+ *  (dossier enregistré mais point à corriger / message IA) et erreur
+ *  (rien enregistré) sont trois états distincts (C-4). */
+export interface RegisterCourierResult {
+  status: 'success' | 'warning' | 'error';
+  message: string | null;
+}
+
 interface Store {
   state: AppState;
   authReady: boolean;
@@ -479,7 +544,10 @@ interface Store {
   changePassword: (newPassword: string, currentPassword?: string) => Promise<string | null>;
   // Client
   createDelivery: (d: CreateDeliveryInput) => Promise<Delivery>;
-  cancelDelivery: (id: string) => Promise<boolean>;
+  /** Après « Nouvelle livraison » : autorise une demande identique à la précédente. */
+  resetCreateDeliveryFingerprint: () => void;
+  /** null = annulée ; sinon raison française honnête (trop tôt, mauvais statut…). */
+  cancelDelivery: (id: string) => Promise<string | null>;
   clientUnlockCode: (id: string) => Promise<boolean>;
   rateDelivery: (deliveryId: string, stars: number, comment: string) => Promise<boolean>;
   clientConfirmDelivery: (id: string) => Promise<boolean>;
@@ -489,13 +557,13 @@ interface Store {
   getMyConfirmationCode: (id: string) => Promise<string | null>;
   // Profil / adresses / assistance / entreprise
   updateMyName: (name: string) => Promise<boolean>;
-  addAddress: (a: { label: AddressLabel; addressText: string; point: LatLng | null }) => Promise<boolean>;
-  updateAddress: (id: string, a: { label: AddressLabel; addressText: string; point: LatLng | null }) => Promise<boolean>;
+  addAddress: (a: { label: AddressLabel; city: string; addressText: string; point: LatLng | null }) => Promise<boolean>;
+  updateAddress: (id: string, a: { label: AddressLabel; city: string; addressText: string; point: LatLng | null }) => Promise<boolean>;
   deleteAddress: (id: string) => Promise<boolean>;
   submitSupportReport: (r: { deliveryId: string | null; category: string; message: string }) => Promise<boolean>;
   submitBusinessRequest: (r: { companyName: string; phone: string; estimatedVolume: string; message: string }) => Promise<boolean>;
   // Livreur
-  registerCourier: (c: Pick<Courier, 'name' | 'phone' | 'plate' | 'city' | 'zone' | 'photoUrl' | 'idCardUrl' | 'idCardBackUrl'> & { referralCode?: string }) => Promise<string | null>;
+  registerCourier: (c: Pick<Courier, 'name' | 'phone' | 'plate' | 'city' | 'zone' | 'photoUrl' | 'idCardUrl' | 'idCardBackUrl'> & { referralCode?: string }) => Promise<RegisterCourierResult>;
   /** Lance la vérification automatique IA du dossier ; message honnête retourné. */
   requestAiVerification: () => Promise<string>;
   /** Dernière trace de vérification (soi/admin) : méthode, score, raisons. */
@@ -508,7 +576,8 @@ interface Store {
   /** Refus d'une offre de dispatch : gratuit, aucun impact sur le compte. */
   refuseOffer: (id: string) => Promise<boolean>;
   /** Offres de dispatch actives du livreur connecté (vagues, 30 s). */
-  getMyOffers: () => Promise<DeliveryOffer[]>;
+  /** null = échec de chargement (garder les offres affichées), [] = aucune offre. */
+  getMyOffers: () => Promise<DeliveryOffer[] | null>;
   /** État réel de la recherche d'un livreur (compteurs serveur) ou null. */
   getDispatchStatus: (id: string) => Promise<DispatchStatus | null>;
   advanceDelivery: (id: string) => Promise<boolean>;
@@ -526,13 +595,15 @@ interface Store {
   redeemPromoCode: (code: string) => Promise<string>;
   refresh: () => Promise<void>;
   refreshData: () => Promise<void>;
+  /** Comme refresh, mais rejette si le chargement a échoué (bouton Actualiser). */
+  refreshOrThrow: () => Promise<void>;
   /** Pagination simple de l'historique (append dédupliqué dans state). */
   loadMoreDeliveries: (limit?: number) => Promise<boolean>;
   /** Documents d'un livreur via RPC (soi/admin), fusionnés dans state. */
   getCourierDocuments: (courierId: string, force?: boolean) => Promise<CourierDocuments | null>;
   // Admin
   suspendCourier: (courierId: string, suspended?: boolean) => Promise<boolean>;
-  verifyCourier: (courierId: string) => Promise<boolean>;
+  verifyCourier: (courierId: string, seenDossierHash?: string | null) => Promise<boolean>;
   adminRevenueStats: () => Promise<Record<string, unknown> | null>;
   /**
    * Clôture admin d'une restitution (RPC admin_close_restitution, motif
@@ -553,7 +624,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const sb = requireSupabase();
   const [state, setState] = useState<AppState>(EMPTY_STATE);
   const [authReady, setAuthReady] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadErrorState] = useState<string | null>(null);
   const [gpsStatus, setGpsStatus] = useState<GpsStatus>('idle');
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [paymentReturnStatus, setPaymentReturnStatus] = useState<PaymentReturnStatus>('idle');
@@ -581,8 +652,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const createInFlightRef = useRef<{ signature: string; promise: Promise<Delivery> } | null>(null);
   const gpsWatchRef = useRef<number | null>(null);
   const heartbeatRef = useRef<number | null>(null);
-  const lastFixRef = useRef<{ lat: number; lng: number; at: number } | null>(null);
+  const lastFixRef = useRef<{ lat: number; lng: number; at: number; accuracyM: number | null } | null>(null);
   const paymentTimersRef = useRef<number[]>([]);
+  /** Verrou IA (C-3) : un seul appel verify-courier-documents à la fois. */
+  const aiPromiseRef = useRef<Promise<string> | null>(null);
+  /** Session SasPay courante (M15) : baseline capturée AVANT le départ payer. */
+  const paymentSessionRef = useRef<{
+    startedAt: number; sessionId: string | null; courierId: string;
+    baselineValidated: string | null; baselineEnds: number;
+  } | null>(null);
+  const loadAgainRef = useRef<string | null>(null);
+  const loadErrorRef = useRef<string | null>(null);
+  /** Dernière demande créée (signature contenu) : anti-doublon immédiat. */
+  const createLastSuccessRef = useRef<{ signature: string; deliveryId: string; at: number } | null>(null);
+  const setLoadErrorBoth = (v: string | null) => { loadErrorRef.current = v; setLoadErrorState(v); };
 
   const myProfile = () => profileRef.current;
   const myCourierFromState = () =>
@@ -619,7 +702,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const queryDeliveries = async (build: (cols: string) => PromiseLike<any>): Promise<{ rows: DeliveryRow[]; error: unknown }> => {
-    let res = await build(DELIVERY_COLS);
+    let res = await withServerTimeout(build(DELIVERY_COLS), 20_000)
+      .catch(() => ({ data: null, error: new Error('timeout') }));
     const msg = String(res.error?.message ?? '');
     if (
       res.error &&
@@ -629,16 +713,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at') || msg.includes('restitution_reason') ||
         msg.includes('restitution_confirmed_at') || msg.includes('restitution_closed_at'))
     ) {
-      res = await build(DELIVERY_COLS_LEGACY);
+      res = await withServerTimeout(build(DELIVERY_COLS_LEGACY), 20_000).catch(() => ({ data: null, error: new Error('timeout') }));
     }
     return { rows: (res.data as DeliveryRow[] | null) ?? [], error: res.error ?? null };
   };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const queryCouriers = async (build: (cols: string) => PromiseLike<any>): Promise<{ rows: CourierRow[]; error: unknown }> => {
-    let res = await build(COURIER_COLS);
+    let res = await withServerTimeout(build(COURIER_COLS), 20_000)
+      .catch(() => ({ data: null, error: new Error('timeout') }));
     const msg = String(res.error?.message ?? '');
     if (res.error && (needsColumnFallback(res.error) || msg.includes('suspended') || msg.includes('last_seen_at') || msg.includes('verification_refused_at') || msg.includes('verification_status') || msg.includes('verification_checked_at'))) {
-      res = await build(COURIER_COLS_LEGACY);
+      res = await withServerTimeout(build(COURIER_COLS_LEGACY), 20_000).catch(() => ({ data: null, error: new Error('timeout') }));
     }
     return { rows: (res.data as CourierRow[] | null) ?? [], error: res.error ?? null };
   };
@@ -649,8 +734,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const cached = codesRef.current.get(deliveryId);
     if (cached?.code) return cached;
     const [{ data, error }, tokenRes] = await Promise.all([
-      sb.rpc('get_my_confirmation_code', { p_delivery: deliveryId }),
-      sb.rpc('get_my_tracking_token', { p_delivery: deliveryId }),
+      withServerTimeout(sb.rpc('get_my_confirmation_code', { p_delivery: deliveryId }))
+        .catch(() => ({ data: null, error: new Error('timeout') })),
+      withServerTimeout(sb.rpc('get_my_tracking_token', { p_delivery: deliveryId }))
+        .catch(() => ({ data: null, error: new Error('timeout') })),
     ]);
     if (error) return cached ?? { code: null, token: null };
     let entry: CodeCacheEntry = { code: null, token: (typeof tokenRes.data === 'string' ? tokenRes.data : cached?.token ?? null) };
@@ -665,14 +752,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         };
       }
     }
-    codesRef.current.set(deliveryId, entry);
-    return entry;
+    // Objet vide / aucun code : ne pas mettre en cache un « vide » qui
+    // masquerait le vrai code au prochain essai.
+    if (entry.code || entry.token) codesRef.current.set(deliveryId, entry);
+    return entry.code || entry.token ? entry : (cached ?? entry);
   };
 
   const fetchDeliveryContact = async (deliveryId: string, force = false): Promise<DeliveryContact | null> => {
     const cached = contactsRef.current.get(deliveryId);
     if (!force && cached && Date.now() - cached.at < CONTACT_TTL_MS) return cached.contact;
-    const { data, error } = await sb.rpc('get_delivery_contact', { p_delivery: deliveryId });
+    const { data, error } = await withServerTimeout(sb.rpc('get_delivery_contact', { p_delivery: deliveryId })).catch(() => ({ data: null, error: new Error('timeout') }));
     if (error || !data) return cached?.contact ?? null;
     const obj = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
     if (!obj) return cached?.contact ?? null;
@@ -685,6 +774,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       courierPhone: (obj.courier_phone ?? null) as string | null,
       courierPlate: (obj.courier_plate ?? null) as string | null,
     };
+    // Objet vide (aucun champ) = repli, jamais un contact vide affiché.
+    if (!contact.clientName && !contact.clientPhone && !contact.recipientName
+      && !contact.recipientPhone && !contact.courierName && !contact.courierPhone) {
+      return cached?.contact ?? null;
+    }
     contactsRef.current.set(deliveryId, { contact, at: Date.now() });
     return contact;
   };
@@ -692,7 +786,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const fetchCourierDocuments = async (courierId: string, force = false): Promise<CourierDocuments | null> => {
     const cached = docsRef.current.get(courierId);
     if (!force && cached) return cached;
-    const { data, error } = await sb.rpc('get_courier_documents', { p_courier: courierId });
+    const { data, error } = await withServerTimeout(sb.rpc('get_courier_documents', { p_courier: courierId })).catch(() => ({ data: null, error: new Error('timeout') }));
     if (error || !data) return cached ?? null;
     const obj = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
     if (!obj) return cached ?? null;
@@ -700,7 +794,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       photoUrl: (obj.photo_url ?? obj.photoUrl ?? null) as string | null,
       idCardUrl: (obj.id_card_url ?? obj.idCardUrl ?? null) as string | null,
       idCardBackUrl: (obj.id_card_back_url ?? obj.idCardBackUrl ?? null) as string | null,
+      dossierHash: (obj.dossier_hash ?? obj.dossierHash ?? null) as string | null,
     };
+    if (!docs.photoUrl && !docs.idCardUrl && !docs.idCardBackUrl) return cached ?? docs;
     docsRef.current.set(courierId, docs);
     return docs;
   };
@@ -734,9 +830,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // ── Chargement complet des données pour l'utilisateur connecté ────────────
   const loadForUser = (userId: string): Promise<void> => {
-    if (loadingRef.current) return loadingRef.current;
+    if (loadingRef.current) {
+      // Anti-réponse tardive (M12) : un refresh demandé pendant un
+      // chargement repart APRÈS lui, au lieu de rendre l'état d'avant
+      // la mutation qui vient d'avoir lieu.
+      loadAgainRef.current = userId;
+      return loadingRef.current.then(() => {
+        const again = loadAgainRef.current;
+        if (!again) return undefined;
+        loadAgainRef.current = null;
+        return loadForUser(again);
+      });
+    }
     const run = (async () => {
-      setLoadError(null);
+      setLoadErrorBoth(null);
       // Expiration 15 min : on fait expirer côté serveur les demandes
       // sans livreur trop vieilles (pending_since). Erreur ignorée si la
       // migration n'est pas encore appliquée : les filtres restent le filet.
@@ -747,7 +854,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
       // Mon profil : RPC get_my_profile (phone + recovery_email pour soi).
       let me: Profile | null = null;
-      const rpcProfile = await sb.rpc('get_my_profile');
+      const rpcProfile = await withServerTimeout(sb.rpc('get_my_profile')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (!rpcProfile.error && rpcProfile.data) {
         const obj = (Array.isArray(rpcProfile.data) ? rpcProfile.data[0] : rpcProfile.data) as ProfileRow | undefined;
         if (obj) me = mapProfile(obj);
@@ -762,7 +869,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         if (res.error) {
           userIdRef.current = userId;
-          setLoadError('Impossible de charger vos données. Vérifiez votre connexion internet, puis réessayez.');
+          setLoadErrorBoth('Impossible de charger vos données. Vérifiez votre connexion internet, puis réessayez.');
           return;
         }
         if (res.data) me = mapProfile(res.data as ProfileRow);
@@ -863,15 +970,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       } else if (role === 'courier') {
         const [myCourierQ, mySubRes] = await Promise.all([
           queryCouriers((cols) => sb.from('couriers').select(cols).eq('id', userId).maybeSingle().then((r) => ({ data: r.data ? [r.data] : [], error: r.error }))),
-          sb.from('subscriptions').select(SUBSCRIPTION_COLS).eq('courier_id', userId).order('created_at', { ascending: false }),
+          // SOURCE UNIQUE rang 14 : jamais de reconstruction locale depuis
+          // la table subscriptions pour MON état (gel/crédit différé).
+          withServerTimeout(sb.rpc('get_my_subscription_state'), 20_000)
+            .catch(() => ({ data: null, error: new Error('timeout') })),
         ]);
         noteFailure('profil livreur', myCourierQ.error); noteFailure('abonnement', mySubRes.error);
-        const current = pickCurrentSubscription((mySubRes.data as SubscriptionRow[] | null) ?? []);
+        const current = mySubRes.error ? null : mapMySubscriptionState(mySubRes.data, userId);
         subscriptions = current ? [current] : [];
 
         const courierRowRaw = myCourierQ.rows[0] ?? null;
-        // Plaque vide = profil livreur pas encore complété.
-        const courierRow = courierRowRaw && courierRowRaw.plate ? courierRowRaw : null;
+        // Plaque vide = profil livreur EXISTANT mais incomplet : on le
+        // garde visible pour que l'écran propose de compléter plaque /
+        // ville / zone / documents, au lieu de faire comme s'il n'existait pas.
+        const courierRow = courierRowRaw;
         let deliveryRows: DeliveryRow[] = [];
         if (courierRow) {
           // Mes documents (soi) pour le gate photo/pièce, sans les exposer.
@@ -963,7 +1075,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             hasPhoto: null, hasIdCard: null, hasIdCardBack: null, verified: false, verificationStatus: 'en_attente', verificationMethod: null, verificationScore: null, verificationCheckedAt: null, suspended: false, verificationRefusedAt: null,
             online: false, lastSeenAt: null,
             position: pos ? { lat: pos.lat, lng: pos.lng } : null,
-            positionUpdatedAt: pos?.updatedAt ?? null,
+            positionUpdatedAt: pos?.updatedAt ?? null, positionAccuracyM: null,
             ratingAvg: 0, ratingCount: 0, referralCode: null,
             cancellationsCount: 0, createdAt: r.created_at,
           });
@@ -986,7 +1098,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         session: { profileId: me.id, role },
       });
       if (loadFailures.length) {
-        setLoadError(`Certaines données n’ont pas pu être chargées : ${[...new Set(loadFailures)].join(', ')}. Touchez « Réessayer » pour recharger.`);
+        setLoadErrorBoth(`Certaines données n’ont pas pu être chargées : ${[...new Set(loadFailures)].join(', ')}. Touchez « Réessayer » pour recharger.`);
       }
       subscribeRealtime();
     })();
@@ -1008,6 +1120,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refresh = async () => {
     const uid = userIdRef.current;
     if (uid) await loadForUser(uid);
+  };
+  const refreshOrThrow = async () => {
+    const uid = userIdRef.current;
+    if (!uid) throw new Error('Session expirée');
+    await withServerTimeout(loadForUser(uid), 25_000);
+    if (loadErrorRef.current) throw new Error(loadErrorRef.current);
   };
 
   // ── Temps réel : recréé automatiquement si un canal tombe ─────────────────
@@ -1089,26 +1207,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // Sans fix de moins de 60 s, on ne transmet rien : la position vieillit
     // honnêtement côté serveur au lieu de paraître « en direct ».
     const fix = lastFixRef.current;
-    if (!fix || Date.now() - fix.at > 60_000) return false;
+    const fixAgeMs = fix ? Date.now() - fix.at : Infinity;
+    // Âge négatif = horloge incohérente : on ne transmet pas un futur.
+    if (!fix || fixAgeMs > 60_000 || fixAgeMs < -5_000) return false;
     const [{ error }, { error: upsertError }] = await Promise.all([
-      sb.rpc('courier_heartbeat'),
-      sb.from('courier_positions')
-        .upsert({ courier_id: me.id, lat, lng, updated_at: new Date().toISOString() }, { onConflict: 'courier_id' }),
+      withServerTimeout(sb.rpc('courier_heartbeat'), 10_000).catch(() => ({ error: new Error('timeout') })),
+      // Horodatage RÉEL du fix, pas l'heure d'envoi (M6).
+      withServerTimeout(sb.from('courier_positions')
+        .upsert({ courier_id: me.id, lat, lng, updated_at: new Date(fix.at).toISOString() }, { onConflict: 'courier_id' }), 10_000)
+        .catch(() => ({ error: new Error('timeout') })),
     ]);
     return !upsertError && (!error || isMissingRpcError(error));
   };
 
-  const handleFix = (lat: number, lng: number, fixAtMs?: number) => {
+  const handleFix = (lat: number, lng: number, fixAtMs?: number, accuracyM?: number | null) => {
     const me = myProfile();
     if (!me) return;
     // Âge RÉEL du fix GPS (pos.timestamp), pas l'heure de réception :
     // un fix en cache de 10 min ne doit pas paraître tout frais.
-    const at = fixAtMs && Number.isFinite(fixAtMs) ? Math.min(fixAtMs, Date.now()) : Date.now();
+    // Âge réel, JAMAIS clampé : un fix « dans le futur » (horloge
+    // décalée) doit rester visible comme incohérent (M6), pas paraître frais.
+    const at = fixAtMs && Number.isFinite(fixAtMs) ? fixAtMs : Date.now();
     const nowIso = new Date(at).toISOString();
-    lastFixRef.current = { lat, lng, at };
-    // Un fix en cache déjà vieux (> 60 s) n'est pas un GPS « partagé » :
-    // on garde sa position avec son âge réel, sans la présenter fraîche.
-    if (Date.now() - at > 60_000) {
+    const accuracy = accuracyM !== undefined && accuracyM !== null && Number.isFinite(accuracyM) && accuracyM >= 0
+      ? Math.round(accuracyM) : null;
+    lastFixRef.current = { lat, lng, at, accuracyM: accuracy };
+    if (at - Date.now() > 5_000) {
+      setGpsStatus('unavailable');
+      setGpsError('Heure GPS incohérente (horloge du téléphone décalée) : règle l’heure automatique du téléphone, ta position n’est pas présentée comme actuelle.');
+    } else if (Date.now() - at > 60_000) {
       setGpsStatus('unavailable');
       setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation du téléphone est activée.');
     } else {
@@ -1119,7 +1246,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({
       ...s,
       couriers: s.couriers.map((x) =>
-        x.id === me.id ? { ...x, position: { lat, lng }, positionUpdatedAt: nowIso, lastSeenAt: nowIso } : x,
+        x.id === me.id ? { ...x, position: { lat, lng }, positionUpdatedAt: nowIso, positionAccuracyM: accuracy, lastSeenAt: nowIso } : x,
       ),
       deliveries: s.deliveries.map((d) =>
         d.courierId === me.id && d.status === 'en_route'
@@ -1132,7 +1259,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           : d,
       ),
     }));
-    if (Date.now() - lastPosSentRef.current >= POSITION_SEND_MS) {
+    if (at - Date.now() <= 5_000 && Date.now() - lastPosSentRef.current >= POSITION_SEND_MS) {
       lastPosSentRef.current = Date.now();
       void sendHeartbeat(lat, lng);
     }
@@ -1157,7 +1284,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     setGpsStatus((s) => (s === 'ok' ? s : 'requesting'));
     gpsWatchRef.current = navigator.geolocation.watchPosition(
-      (pos) => handleFix(pos.coords.latitude, pos.coords.longitude, pos.timestamp),
+      (pos) => handleFix(pos.coords.latitude, pos.coords.longitude, pos.timestamp, pos.coords.accuracy),
       (err) => {
         // C9 : une erreur GPS efface le dernier fix — le heartbeat ne doit
         // plus retransmettre une position morte comme si elle était fraîche.
@@ -1177,7 +1304,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       heartbeatRef.current = window.setInterval(() => {
         const fix = lastFixRef.current;
         // Seulement un fix récent (< 60 s) : sinon silence honnête.
-        if (fix && Date.now() - fix.at <= 60_000) void sendHeartbeat(fix.lat, fix.lng);
+        if (fix && Date.now() - fix.at <= 60_000 && Date.now() - fix.at >= -5_000) void sendHeartbeat(fix.lat, fix.lng);
         else if (fix) {
           // Position périmée : l'écran ne doit plus dire « GPS partagé ✓ ».
           setGpsStatus((st) => (st === 'ok' ? 'unavailable' : st));
@@ -1218,7 +1345,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             new Promise((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 25_000)),
           ]);
         } catch {
-          setLoadError('Le chargement a pris trop de temps (connexion lente). Touchez « Réessayer ».');
+          setLoadErrorBoth('Le chargement a pris trop de temps (connexion lente). Touchez « Réessayer ».');
         }
       }
       if (mounted) setAuthReady(true);
@@ -1239,7 +1366,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         codesRef.current.clear();
         contactsRef.current.clear();
         docsRef.current.clear();
-        setLoadError(null);
+        setLoadErrorBoth(null);
         setState(EMPTY_STATE);
       }
     });
@@ -1271,29 +1398,95 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     paymentTimersRef.current = [];
   };
 
+  // Session SasPay courante persistée (survit au retour de la page de
+  // paiement) : baseline capturée AVANT de partir payer. La confirmation
+  // exige un changement POSTÉRIEUR au départ de CETTE session — un
+  // abonnement SasPay préexistant ne confirme jamais à lui seul (M15).
+  const PAYMENT_SESSION_KEY = 'soutra-saspay-session';
+  const savePaymentSession = () => {
+    try {
+      if (paymentSessionRef.current) {
+        window.sessionStorage.setItem(PAYMENT_SESSION_KEY, JSON.stringify(paymentSessionRef.current));
+      } else {
+        window.sessionStorage.removeItem(PAYMENT_SESSION_KEY);
+      }
+    } catch { /* stockage indisponible : la mémoire suffit pour cette page */ }
+  };
+  const loadPaymentSession = () => {
+    if (paymentSessionRef.current) return paymentSessionRef.current;
+    try {
+      const raw = window.sessionStorage.getItem(PAYMENT_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as {
+        startedAt: number; sessionId: string | null; courierId: string;
+        baselineValidated: string | null; baselineEnds: number;
+      } | null;
+      if (parsed && typeof parsed.startedAt === 'number'
+        && Date.now() - parsed.startedAt < 2 * 3600_000) {
+        paymentSessionRef.current = parsed;
+        return parsed;
+      }
+    } catch { /* illisible : on repart sans session */ }
+    return null;
+  };
+  /** Capture la baseline avant l'ouverture du checkout SasPay. */
+  const capturePaymentSession = (sessionId: string | null = null) => {
+    const me = myProfile();
+    if (!me) return;
+    const existing = loadPaymentSession();
+    if (existing && existing.courierId === me.id && Date.now() - existing.startedAt < 30 * 60_000) {
+      if (sessionId && !existing.sessionId) { existing.sessionId = sessionId; savePaymentSession(); }
+      return; // même session en cours : ne pas recapturer une baseline plus récente
+    }
+    const baseline = stateRef.current.subscriptions.find((x) => x.courierId === me.id);
+    paymentSessionRef.current = {
+      startedAt: Date.now(),
+      sessionId,
+      courierId: me.id,
+      baselineValidated: baseline
+        ? `${baseline.status}|${baseline.usable === true}|${baseline.effectiveEndsAt ?? baseline.endsAt ?? ''}|${baseline.deferredDays ?? 0}`
+        : null,
+      baselineEnds: baseline?.endsAt ? new Date(baseline.endsAt).getTime() : 0,
+    };
+    savePaymentSession();
+  };
+
   const beginPaymentReturnCheck = () => {
     clearPaymentTimers();
     const me = myProfile();
-    const baseline = me
-      ? stateRef.current.subscriptions.find((s) => s.courierId === me.id)
-      : undefined;
-    const baselineEnds = baseline?.endsAt ? new Date(baseline.endsAt).getTime() : 0;
-    const baselineValidated = baseline?.validatedAt ?? null;
+    const session = loadPaymentSession();
+    // Sans session capturée (retour direct), la baseline est MAINTENANT :
+    // seul un changement postérieur confirmera, jamais l'existant.
+    if (!session || (me && session.courierId !== me.id)) capturePaymentSession();
+    const sess = paymentSessionRef.current;
+    const baselineEnds = sess?.baselineEnds ?? 0;
+    const baselineValidated = sess?.baselineValidated ?? null;
+    const sessionStartedAt = sess?.startedAt ?? Date.now();
     setPaymentReturnStatus('verifying');
     const startedAt = Date.now();
     const check = async () => {
       await refresh();
       const courierId = myProfile()?.id;
       const sub = courierId
-        ? stateRef.current.subscriptions.find((s) => s.courierId === courierId)
+        ? stateRef.current.subscriptions.find((x) => x.courierId === courierId)
         : undefined;
+      void sessionStartedAt;
+      const stateSignature = sub
+        ? `${sub.status}|${sub.usable === true}|${sub.effectiveEndsAt ?? sub.endsAt ?? ''}|${sub.deferredDays ?? 0}`
+        : null;
       const confirmed =
         isSubscriptionActive(sub) &&
-        sub?.paymentMethod === 'saspay' &&
-        ((sub.validatedAt !== null && sub.validatedAt !== baselineValidated) ||
-          (sub.endsAt !== null && new Date(sub.endsAt).getTime() > baselineEnds));
+        // Changement lié à CETTE session, lu dans la source unique :
+        // état différent de la baseline capturée avant le départ ET fin
+        // effective prolongée (ou première activation). Un abonnement
+        // préexistant inchangé ne confirme jamais.
+        stateSignature !== baselineValidated &&
+        Boolean(sub?.endsAt) &&
+        new Date(sub!.endsAt!).getTime() > baselineEnds;
       if (confirmed) {
         clearPaymentTimers();
+        paymentSessionRef.current = null;
+        savePaymentSession();
         setPaymentReturnStatus('confirmed');
         return;
       }
@@ -1314,7 +1507,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const signIn = async (phone: string, password: string): Promise<string | null> => {
     const email = syntheticEmail(phone);
     if (!email) return 'Numéro de téléphone invalide : entrez un numéro ivoirien à 10 chiffres (ex. 0707070707).';
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    const { data, error } = await withServerTimeout(sb.auth.signInWithPassword({ email, password })).catch(() => ({ data: { user: null }, error: new Error('timeout') }));
     if (error || !data.user) {
       const msg = (error?.message ?? '').toLowerCase();
       if (msg.includes('fetch') || msg.includes('network') || msg.includes('failed')) {
@@ -1334,9 +1527,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!national) return 'Numéro de téléphone invalide : entrez un numéro ivoirien à 10 chiffres (ex. 0707070707).';
     if (!password || password.length < 8) return 'Mot de passe trop court : 8 caractères minimum.';
     if (!name.trim()) return 'Votre nom est obligatoire.';
-    const { data, error } = await sb.functions.invoke('register-user', {
+    if (name.trim().length > 80) return 'Ton nom est trop long (80 caractères maximum).';
+    const { data, error } = await withServerTimeout(sb.functions.invoke('register-user', {
       body: { phone: national, password, name: name.trim(), role },
-    });
+    }), 30_000).catch(() => ({ data: null, error: new Error('timeout') }));
     if (error) {
       let message = 'L’inscription a échoué. Vérifiez votre connexion internet et réessayez.';
       const ctx = (error as { context?: Response }).context;
@@ -1379,7 +1573,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     contactsRef.current.clear();
     docsRef.current.clear();
     lastFixRef.current = null;
-    setLoadError(null);
+    setLoadErrorBoth(null);
     setGpsStatus('idle');
     setGpsError(null);
     setPasswordRecovery(false);
@@ -1439,6 +1633,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  // Vérification automatique IA (C-3) : promesse unique partagée — les
+  // appels concurrents (inscription, profil, relance a_renvoyer) attendent
+  // LE MÊME appel au lieu d'en lancer plusieurs. Timeout 60 s, message
+  // honnête sans prétendre que l'admin a reçu quoi que ce soit.
+  const requestAiVerificationImpl = (): Promise<string> => {
+    if (aiPromiseRef.current) return aiPromiseRef.current;
+    let promise!: Promise<string>;
+    promise = (async (): Promise<string> => {
+      try {
+        const { data, error } = await withServerTimeout(
+          sb.functions.invoke('verify-courier-documents', { body: {} }), 60_000,
+        );
+        await refresh();
+        if (error) {
+          return 'Vérification automatique indisponible pour le moment : ton dossier reste enregistré, l’administration pourra le vérifier. Tu n’as rien d’autre à faire.';
+        }
+        const msg = (data as { message?: string } | null)?.message;
+        return msg ?? 'Dossier en cours de vérification automatique (IA, administration en cas de doute).';
+      } catch {
+        await refresh().catch(() => undefined);
+        return 'La vérification automatique prend plus de temps que prévu : ton dossier reste enregistré et son statut se mettra à jour tout seul. Actualise dans quelques minutes.';
+      } finally {
+        if (aiPromiseRef.current === promise) aiPromiseRef.current = null;
+      }
+    })();
+    aiPromiseRef.current = promise;
+    return promise;
+  };
+
   const store = useMemo<Store>(() => ({
     state,
     authReady,
@@ -1460,6 +1683,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     logout,
     refresh,
     refreshData: refresh,
+    refreshOrThrow,
     beginPaymentReturnCheck,
 
     // ── Mot de passe / e-mail de récupération ────────────────────────────────
@@ -1468,7 +1692,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const me = myProfile();
       const trimmed = email.trim().toLowerCase();
       if (!me) return 'Session expirée : reconnectez-vous.';
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Adresse e-mail invalide.';
+      if (trimmed.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Adresse e-mail invalide (120 caractères maximum).';
       // C14 : NE JAMAIS changer l'e-mail Auth. La connexion reconstruit
       // l'e-mail synthétique phone…@soutramotor.app : changer l'e-mail
       // Auth cassait la connexion par téléphone (« mot de passe
@@ -1480,8 +1704,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || (typeof data === 'string' && data !== 'ok')) {
         // Repli : écriture directe de la seule colonne recovery_email.
-        const { error: profileError } = await sb.from('profiles')
-          .update({ recovery_email: trimmed }).eq('id', me.id);
+        const { error: profileError } = await withServerTimeout(sb.from('profiles')
+          .update({ recovery_email: trimmed }).eq('id', me.id)).catch(() => ({ error: new Error('timeout') }));
         if (profileError) return frenchServerError(profileError, 'L’e-mail de récupération n’a pas pu être enregistré. Réessayez.');
       }
       profileRef.current = { ...me, recoveryEmail: trimmed };
@@ -1534,6 +1758,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Le point de départ et la destination sont identiques : précisez deux lieux différents.');
       }
       if (!input.recipientPhone.trim()) throw new Error('Le téléphone du destinataire est obligatoire.');
+      if (!normalizeCiPhone(input.recipientPhone)) {
+        throw new Error('Le téléphone du destinataire semble invalide : numéro ivoirien à 10 chiffres attendu.');
+      }
+      if (!input.recipientName.trim()) throw new Error('Le nom du destinataire est obligatoire.');
+      if (input.recipientName.trim().length > 80) throw new Error('Le nom du destinataire est trop long (80 caractères maximum).');
+      if (input.pickupLabel.trim().length < 3 || input.dropoffLabel.trim().length < 3) {
+        throw new Error('Précise les deux adresses (retrait et destination).');
+      }
+      if (input.pickupLabel.length > 200 || input.dropoffLabel.length > 200) {
+        throw new Error('Une adresse est trop longue (200 caractères maximum).');
+      }
+      if ((input.parcelDescription ?? '').length > 300) {
+        throw new Error('La description du colis est trop longue (300 caractères maximum).');
+      }
       // C16 : ville choisie respectée + distance maximale raisonnable.
       const distanceError = deliveryDistanceError(input.city, input.pickup, input.dropoff);
       if (distanceError) throw new Error(distanceError);
@@ -1541,9 +1779,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (!Number.isFinite(input.price) || input.price < 800 || (speed === 'urgent' && input.price < 1200)) {
         throw new Error('Le prix n’est pas encore calculé : patientez une seconde puis réessayez.');
       }
-      // C10 : prix envoyé = prix qui sera stocké. Le serveur impose
-      // greatest(prix, plancher haversine ×1,0) : on applique le même
-      // plancher ici, donc l'écran, l'envoi et la base disent le même prix.
+      // Prix envoyé ≥ plancher serveur haversine ×1,0 : le serveur
+      // REJETTE tout prix sous ce plancher (pas de greatest silencieux).
+      // Le repli distance routière est ×1,35 (geo.ts), autre chose.
       const effectivePrice = Math.max(
         input.price,
         serverPriceFloor(haversineKm(input.pickup, input.dropoff), speed),
@@ -1557,6 +1795,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ]);
       if (createInFlightRef.current?.signature === signature) {
         return createInFlightRef.current.promise;
+      }
+      // Anti-doublon lié au contenu (C-2) : la même demande vient d'être
+      // créée il y a moins de 5 min → on rend LA demande existante au
+      // lieu d'en créer une deuxième. « Nouvelle livraison » efface
+      // cette empreinte pour autoriser une demande identique voulue.
+      const lastSuccess = createLastSuccessRef.current;
+      if (lastSuccess?.signature === signature && Date.now() - lastSuccess.at < 5 * 60_000) {
+        const existing = stateRef.current.deliveries.find((d) => d.id === lastSuccess.deliveryId);
+        if (existing && existing.status !== 'annulee') return existing;
       }
       const promise = (async (): Promise<Delivery> => {
         const key =
@@ -1589,7 +1836,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           pending_since: nowIso,
           idempotency_key: key,
         };
-        let insertRes = await sb.from('deliveries').insert(row).select('id, created_at').single();
+        let insertRes = await withServerTimeout(sb.from('deliveries').insert(row).select('id, created_at').single(), 20_000)
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         const insertMsg = String(insertRes.error?.message ?? '');
         if (
           insertRes.error &&
@@ -1601,7 +1849,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           delete row.pending_since;
           delete row.idempotency_key;
           delete row.speed;
-          insertRes = await sb.from('deliveries').insert(row).select('id, created_at').single();
+          insertRes = await withServerTimeout(sb.from('deliveries').insert(row).select('id, created_at').single(), 20_000)
+            .catch(() => ({ data: null, error: new Error('timeout') }));
         }
         const { data: inserted, error } = insertRes;
         if (error) {
@@ -1613,6 +1862,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const existing = existingQ.rows[0];
           if (existing) {
             createAttemptRef.current = null;
+            createLastSuccessRef.current = { signature, deliveryId: existing.id, at: Date.now() };
             await fetchConfirmationCode(existing.id);
             await fetchDeliveryContact(existing.id, true);
             const delivery = mapDelivery(existing, new Map([[me.id, me]]), positionsRef.current, codesRef.current, contactsRef.current);
@@ -1623,14 +1873,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             return delivery;
           }
           // La clé est conservée pour le réessai de la MÊME demande.
-          throw new Error('La demande n’a pas pu être publiée. Vérifiez votre connexion et réessayez.');
+          throw new Error(frenchServerError(error, 'La demande n’a pas pu être publiée. Vérifiez votre connexion et réessayez.'));
         }
         createAttemptRef.current = null;
+        createLastSuccessRef.current = { signature, deliveryId: id, at: Date.now() };
         // Dispatch par vagues : lancer tout de suite la première vague
         // d'offres aux livreurs en ligne les plus proches. Échec ignoré
         // (RPC pas encore déployée ou réseau) : la demande existe, les
         // prochains appels/pollings feront avancer les vagues.
-        await sb.rpc('dispatch_pending_deliveries').then(() => undefined, () => undefined);
+        await withServerTimeout(sb.rpc('dispatch_pending_deliveries'), 8_000).then(() => undefined, () => undefined);
         const createdAt = (inserted as { created_at?: string } | null)?.created_at ?? nowIso;
         contactsRef.current.set(id, {
           at: Date.now(),
@@ -1680,15 +1931,33 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     },
 
+    resetCreateDeliveryFingerprint() {
+      createLastSuccessRef.current = null;
+      createAttemptRef.current = null;
+    },
+
     async cancelDelivery(id) {
-      return guard(`cancel:${id}`, false, async () => {
+      return guard<string | null>(`cancel:${id}`, 'Annulation déjà en cours…', async () => {
         // RPC client_cancel_delivery uniquement (retours : 'ok' |
         // 'not_found' | 'not_owner' | 'too_early' | 'bad_status').
-        // Aucun UPDATE direct de statut en repli.
-        const { data, error } = await sb.rpc('client_cancel_delivery', { p_delivery_id: id });
-        const ok = !error && (data === true || data === 'ok');
+        // Serveur : en_attente toujours ; acceptee seulement si coincée
+        // > 30 min. Aucun UPDATE direct de statut en repli.
+        const { data, error } = await withServerTimeout(
+          sb.rpc('client_cancel_delivery', { p_delivery_id: id }),
+        ).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (error) return frenchServerError(error, 'L’annulation n’a pas abouti (connexion). Réessaie.');
+        const result = String(data);
+        if (result === 'ok') { await refresh(); return null; }
         await refresh();
-        return ok;
+        if (result === 'too_early') {
+          return 'Le livreur a accepté il y a moins de 30 minutes : l’annulation directe n’est pas encore possible. Contacte le livreur, ou le support WhatsApp si le colis ne doit plus partir.';
+        }
+        if (result === 'bad_status') {
+          return 'Cette course ne peut plus être annulée ici (colis déjà récupéré ou course terminée). Contacte le support WhatsApp pour la restitution.';
+        }
+        if (result === 'not_owner') return 'Cette demande ne t’appartient pas.';
+        if (result === 'not_found') return 'Cette demande n’existe plus.';
+        return 'L’annulation n’a pas été confirmée par le serveur. Actualise l’écran pour voir l’état réel.';
       });
     },
 
@@ -1706,12 +1975,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const me = myProfile();
       const delivery = stateRef.current.deliveries.find((d) => d.id === deliveryId);
       if (!me || !delivery?.courierId) return false;
-      if (stars < 1 || stars > 5) return false;
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5) return false;
+      if ((comment ?? '').length > 500) return false;
       if (stateRef.current.ratings.some((r) => r.deliveryId === deliveryId)) return true;
       return guard(`rate:${deliveryId}`, false, async () => {
-        const { error } = await sb.from('ratings').insert({
-          delivery_id: deliveryId, courier_id: delivery.courierId, client_id: me.id, stars, comment,
-        });
+        const { error } = await withServerTimeout(sb.from('ratings').insert({
+          delivery_id: deliveryId, courier_id: delivery.courierId, client_id: me.id, stars, comment: (comment ?? '').trim(),
+        })).catch(() => ({ error: new Error('timeout') }));
         if (error) {
           // Déjà notée côté serveur (double envoi) : c'est un succès réel.
           if ((error as { code?: string }).code === '23505') {
@@ -1730,7 +2000,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const d0 = stateRef.current.deliveries.find((d) => d.id === id);
       if (d0 && !['recuperee', 'en_route'].includes(d0.status)) return false;
       return guard(`confirm:${id}`, false, async () => {
-        const { data, error } = await sb.rpc('client_confirm_delivery', { p_delivery_id: id });
+        const { data, error } = await withServerTimeout(sb.rpc('client_confirm_delivery', { p_delivery_id: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
         const ok = data === true || data === 'ok';
         if (ok) await refresh();
@@ -1792,8 +2062,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async updateMyName(name) {
       const me = myProfile();
       const trimmed = name.trim();
-      if (!me || !trimmed) return false;
-      const { data, error } = await sb.from('profiles').update({ name: trimmed }).eq('id', me.id).select('id');
+      if (!me || trimmed.length < 2 || trimmed.length > 80) return false;
+      const { data, error } = await withServerTimeout(
+        sb.from('profiles').update({ name: trimmed }).eq('id', me.id).select('id'),
+      ).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
@@ -1801,30 +2073,35 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async addAddress(input) {
       const me = myProfile();
-      if (!me) return false;
-      const { error } = await sb.from('saved_addresses').insert({
-        client_id: me.id, label: input.label, address_text: input.addressText.trim(),
+      if (!me || !input.city?.trim() || input.addressText.trim().length < 3
+        || input.addressText.trim().length > 200) return false;
+      const { error } = await withServerTimeout(sb.from('saved_addresses').insert({
+        client_id: me.id, label: input.label,
+        address_text: encodeSavedAddressText(input.addressText, input.city.trim()),
         lat: input.point?.lat ?? null, lng: input.point?.lng ?? null,
-      });
+      })).catch(() => ({ error: new Error('timeout') }));
       if (error) return false;
       await refresh();
       return true;
     },
 
     async updateAddress(id, input) {
-      const { data, error } = await sb.from('saved_addresses')
+      if (!input.city?.trim() || input.addressText.trim().length < 3
+        || input.addressText.trim().length > 200) return false;
+      const { data, error } = await withServerTimeout(sb.from('saved_addresses')
         .update({
-          label: input.label, address_text: input.addressText.trim(),
+          label: input.label,
+          address_text: encodeSavedAddressText(input.addressText, input.city.trim()),
           lat: input.point?.lat ?? null, lng: input.point?.lng ?? null,
         })
-        .eq('id', id).select('id');
+        .eq('id', id).select('id')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
     },
 
     async deleteAddress(id) {
-      const { data, error } = await sb.from('saved_addresses').delete().eq('id', id).select('id');
+      const { data, error } = await withServerTimeout(sb.from('saved_addresses').delete().eq('id', id).select('id')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
@@ -1832,13 +2109,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async submitSupportReport(input) {
       const me = myProfile();
-      if (!me || !input.message.trim()) return false;
-      const { error } = await sb.from('support_reports').insert({
+      const message = input.message.trim();
+      if (!me || message.length < 5 || message.length > 1000) return false;
+      if (!['retard', 'code', 'colis', 'comportement', 'paiement', 'autre', 'course', 'compte'].includes(input.category)) return false;
+      const { error } = await withServerTimeout(sb.from('support_reports').insert({
         reporter_id: me.id,
         delivery_id: input.deliveryId,
         category: input.category,
-        message: input.message.trim(),
-      });
+        message,
+      })).catch(() => ({ error: new Error('timeout') }));
       if (error) return false;
       await refresh();
       return true;
@@ -1846,14 +2125,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async submitBusinessRequest(input) {
       const me = myProfile();
-      if (!me || !input.companyName.trim() || !input.phone.trim()) return false;
-      const { error } = await sb.from('business_requests').insert({
+      if (!me || input.companyName.trim().length < 2 || input.companyName.trim().length > 120) return false;
+      if (!normalizeCiPhone(input.phone)) return false;
+      if (input.estimatedVolume.trim().length > 120 || input.message.trim().length > 1000) return false;
+      const { error } = await withServerTimeout(sb.from('business_requests').insert({
         profile_id: me.id,
         company_name: input.companyName.trim(),
         phone: input.phone.trim(),
         estimated_volume: input.estimatedVolume.trim(),
         message: input.message.trim(),
-      });
+      })).catch(() => ({ error: new Error('timeout') }));
       if (error) return false;
       await refresh();
       return true;
@@ -1863,7 +2144,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async registerCourier(input) {
       const me = myProfile();
-      if (!me) return 'Session expirée : reconnectez-vous.';
+      if (!me) return { status: 'error', message: 'Session expirée : reconnectez-vous.' };
+      if ((input.name ?? '').trim().length > 80) return { status: 'error', message: 'Ton nom est trop long (80 caractères maximum).' };
+      if (!input.plate?.trim() || input.plate.trim().length < 4 || input.plate.trim().length > 20) {
+        return { status: 'error', message: 'Vérifie l’immatriculation de ta moto (4 à 20 caractères).' };
+      }
+      if (!input.city?.trim() || !input.zone?.trim() || input.zone.trim().length > 80) {
+        return { status: 'error', message: 'Ville et zone d’activité sont obligatoires (zone : 80 caractères maximum).' };
+      }
+      if (!input.photoUrl || !input.idCardUrl || !input.idCardBackUrl) {
+        return { status: 'error', message: 'Dossier incomplet : photo, pièce recto ET pièce verso sont obligatoires.' };
+      }
       // Nom/téléphone du formulaire réellement envoyés (audit : modifiables
       // mais jamais transmis, l'IA comparait avec l'ancien nom). Le nom
       // part dans le profil ; le téléphone est l'identifiant de connexion,
@@ -1871,8 +2162,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const nameWarning = await (async (): Promise<string | null> => {
         const trimmedName = input.name?.trim();
         if (trimmedName && trimmedName !== me.name) {
-          const { data, error } = await sb.from('profiles')
-            .update({ name: trimmedName }).eq('id', me.id).select('id');
+          const { data, error } = await withServerTimeout(sb.from('profiles')
+            .update({ name: trimmedName }).eq('id', me.id).select('id'))
+            .catch(() => ({ data: null, error: new Error('timeout') }));
           if (error || !data?.length) {
             return 'Ton nouveau nom n’a pas pu être enregistré : le dossier part avec l’ancien nom, corrige-le dans ton profil.';
           }
@@ -1890,21 +2182,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // pièces). On enregistre via la RPC submit_courier_dossier
       // (security definer) ; repli UPDATE simple (jamais d'upsert) si la
       // RPC n'est pas encore appliquée.
-      const { data: rpcData, error: rpcError } = await sb.rpc('submit_courier_dossier', {
-        p_plate: input.plate, p_city: input.city, p_zone: input.zone,
+      const { data: rpcData, error: rpcError } = await withServerTimeout(sb.rpc('submit_courier_dossier', {
+        p_plate: input.plate.trim(), p_city: input.city.trim(), p_zone: input.zone.trim(),
         p_photo_url: input.photoUrl, p_id_card_url: input.idCardUrl,
         p_id_card_back_url: input.idCardBackUrl,
-      });
+      }), 30_000).catch(() => ({ data: null, error: new Error('timeout') }));
       let saved = false;
-      if (!rpcError && (rpcData === 'ok' || rpcData === 'revalidation_required')) {
+      let adminRefused = false;
+      if (!rpcError && rpcData === 'admin_refused') {
+        // Rang 14 : dossier ENREGISTRÉ, mais refus administration non levé :
+        // l'IA ne le re-contrôlera pas, seul l'admin peut lever le refus.
+        saved = true;
+        adminRefused = true;
+      } else if (!rpcError && (rpcData === 'ok' || rpcData === 'revalidation_required')) {
         saved = true;
       } else if (!rpcError && typeof rpcData === 'string') {
         if (rpcData === 'incomplete_dossier') {
-          return 'Dossier incomplet : photo, pièce recto ET pièce verso sont obligatoires.';
+          return { status: 'error', message: 'Dossier incomplet : photo, pièce recto ET pièce verso sont obligatoires.' };
         }
-        if (rpcData === 'invalid_plate') return 'Vérifie l’immatriculation de ta moto : elle semble incomplète.';
+        if (rpcData === 'invalid_plate') return { status: 'error', message: 'Vérifie l’immatriculation de ta moto : elle semble incomplète.' };
         if (rpcData === 'not_courier') {
-          return 'Le serveur n’a pas encore activé le rôle livreur sur ce compte : ton dossier n’est pas enregistré. Réessaie dans un instant ; si ça persiste, contacte le support WhatsApp avec ton numéro.';
+          return { status: 'error', message: 'Le serveur n’a pas encore activé le rôle livreur sur ce compte : ton dossier n’est pas enregistré. Réessaie dans un instant ; si ça persiste, contacte le support WhatsApp avec ton numéro.' };
         }
       }
       if (!saved) {
@@ -1917,43 +2215,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           photo_url: input.photoUrl, id_card_url: input.idCardUrl,
           id_card_back_url: input.idCardBackUrl,
         };
-        let { data: updated, error: updateError } = await sb.from('couriers')
-          .update(payload).eq('id', me.id).select('id');
+        let { data: updated, error: updateError } = await withServerTimeout(sb.from('couriers')
+          .update(payload).eq('id', me.id).select('id'), 30_000)
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         if (updateError && String(updateError.message ?? '').includes('id_card_back_url')) {
           // Colonne verso pas encore migrée : on ne prétend pas le dossier
           // complet — échec honnête plutôt qu'un cache mensonger.
-          return 'Le serveur ne peut pas encore enregistrer le verso de ta pièce : réessaie dans quelques minutes, ton dossier n’est pas complet pour le moment.';
+          return { status: 'error', message: 'Le serveur ne peut pas encore enregistrer le verso de ta pièce : réessaie dans quelques minutes, ton dossier n’est pas complet pour le moment.' };
         }
         if (!updateError && updated?.length) {
           saved = true;
         } else if (!updateError) {
           for (let attempt = 0; attempt < 4 && !saved; attempt++) {
-            const { error } = await sb.from('couriers').insert({
+            const { error } = await withServerTimeout(sb.from('couriers').insert({
               id: me.id, ...payload,
               referral_code: newReferralCode(input.name || me.name),
-            });
+            }), 30_000).catch(() => ({ error: new Error('timeout') }));
             if (!error) saved = true;
             else if ((error as { code?: string }).code !== '23505') break;
           }
         }
       }
-      if (!saved) throw new Error('Enregistrement du profil livreur impossible. Réessayez.');
+      if (!saved) return { status: 'error', message: 'Enregistrement du profil livreur impossible : rien n’a été enregistré. Vérifie ta connexion et réessaie.' };
       docsRef.current.set(me.id, {
         photoUrl: input.photoUrl, idCardUrl: input.idCardUrl,
         idCardBackUrl: input.idCardBackUrl,
       });
       let warning: string | null = null;
       if (input.referralCode && input.referralCode.trim()) {
-        const { data, error } = await sb.rpc('register_referral', { p_code: input.referralCode.trim() });
+        const { data, error } = await withServerTimeout(sb.rpc('register_referral', { p_code: input.referralCode.trim().slice(0, 40) })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error || (typeof data === 'string' && data !== 'ok')) {
           warning = 'Profil enregistré, mais le code parrain n’a pas été accepté : vérifiez-le auprès de votre parrain.';
         }
       }
       await refresh();
+      if (adminRefused) {
+        return {
+          status: 'warning',
+          message: [
+            nameWarning,
+            'Ton dossier est enregistré, mais il est bloqué par un refus de l’administration : seul l’admin peut lever ce refus, la vérification automatique ne le re-contrôlera pas. Contacte le support WhatsApp pour demander la levée du refus.',
+          ].filter(Boolean).join(' '),
+        };
+      }
       // Validation automatique par IA dès la soumission du dossier :
-      // si tout concorde, badge immédiat ; sinon admin ou renvoi guidé.
-      const aiMsg = await this.requestAiVerification().catch(() => null);
-      return [nameWarning, warning, aiMsg].filter(Boolean).join(' ') || null;
+      // si tout concorde, badge identité immédiat ; sinon admin/renvoi.
+      const aiMsg = await requestAiVerificationImpl().catch(() => null);
+      const message = [nameWarning, warning, aiMsg].filter(Boolean).join(' ') || null;
+      // Dossier ENREGISTRÉ dans tous les cas ici : avertissement si un
+      // point reste à corriger, succès sinon (le message IA n'est pas un échec).
+      return { status: (nameWarning || warning) ? 'warning' : 'success', message };
     },
 
     async setOnline(online) {
@@ -1983,7 +2294,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             case 'not_courier': return 'Profil livreur introuvable côté serveur. Reconnectez-vous.';
             case 'suspended': return 'Ton compte livreur est suspendu : tu ne peux pas passer en ligne. Contacte l’administration.';
             case 'incomplete_dossier': return 'Dossier incomplet : ajoute ta photo et ta pièce d’identité recto ET verso pour passer en ligne.';
-            case 'not_verified': return 'Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « livreur vérifié » sera accordé. Aucun paiement ne t’est demandé avant.';
+            case 'not_verified': return 'Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « identité vérifiée » sera accordé. Aucun paiement ne t’est demandé avant.';
             case 'no_active_subscription': return 'Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) pour passer en ligne et recevoir des demandes.';
             default:
               return result.startsWith('__error__:')
@@ -2022,10 +2333,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         setGpsStatus('requesting');
         const fix = await new Promise<
-          { lat: number; lng: number; at: number } | { error: GeolocationPositionError }
+          { lat: number; lng: number; at: number; accuracyM: number } | { error: GeolocationPositionError }
         >((resolve) => {
           navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, at: pos.timestamp }),
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, at: pos.timestamp, accuracyM: pos.coords.accuracy }),
             (err) => resolve({ error: err }),
             { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
           );
@@ -2041,7 +2352,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? 'Autorisation GPS refusée : vous n’êtes pas en ligne. Activez la localisation puis réessayez.'
             : 'Position GPS introuvable : vous n’êtes pas en ligne. Vérifiez le GPS puis réessayez.';
         }
-        handleFix(fix.lat, fix.lng, fix.at);
+        handleFix(fix.lat, fix.lng, fix.at, fix.accuracyM);
         const result = await callServer();
         const problem = explain(result);
         if (problem) {
@@ -2129,15 +2440,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return guard(`refuse:${id}`, false, async () => {
         // Refus gratuit : la demande passe immédiatement au livreur
         // suivant de la vague, sans aucun impact sur ton compte.
-        const { data, error } = await sb.rpc('refuse_offer', { p_delivery: id });
+        const { data, error } = await withServerTimeout(sb.rpc('refuse_offer', { p_delivery: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
         return data === 'ok' || data === true;
       });
     },
 
     async getMyOffers() {
-      const { data, error } = await sb.rpc('get_my_offers');
-      if (error || !Array.isArray(data)) return [];
+      const { data, error } = await withServerTimeout(sb.rpc('get_my_offers'), 10_000)
+        .catch(() => ({ data: null, error: new Error('timeout') }));
+      if (error || !Array.isArray(data)) return null; // échec ≠ aucune offre
       const now = Date.now();
       const offers: DeliveryOffer[] = [];
       for (const row of data as Record<string, unknown>[]) {
@@ -2158,7 +2470,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async getDispatchStatus(id) {
-      const { data, error } = await sb.rpc('get_dispatch_status', { p_delivery: id });
+      const { data, error } = await withServerTimeout(sb.rpc('get_dispatch_status', { p_delivery: id }), 10_000).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data) return null;
       let obj: Record<string, unknown> | null = null;
       if (typeof data === 'string') {
@@ -2191,15 +2503,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // autres. Sans elles, aucune livraison ne peut aboutir
         // (complete_delivery exige en_route). À remplacer par une RPC
         // advance_delivery dès qu'elle existera côté SQL.
+        // picked_up_at est posé par le SERVEUR (now()) : l'app ne l'envoie
+        // jamais, sinon l'heure du téléphone fausse les délais admin.
         const patch =
           d0.status === 'acceptee'
-            ? { status: 'recuperee' as const, picked_up_at: new Date().toISOString() }
+            ? { status: 'recuperee' as const }
             : d0.status === 'recuperee'
               ? { status: 'en_route' as const }
               : null;
         if (!patch) return false;
-        const { data, error } = await sb.from('deliveries').update(patch)
-          .eq('id', id).eq('status', d0.status).select('id');
+        const { data, error } = await withServerTimeout(sb.from('deliveries').update(patch)
+          .eq('id', id).eq('status', d0.status).select('id'))
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         if (error || !data?.length) {
           await refresh();
           return false;
@@ -2217,11 +2532,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
                           ? myCourierFromState()!.position
                           : null)
                     : null,
-                  pickedUpAt: patch.status === 'recuperee' ? patch.picked_up_at ?? d.pickedUpAt : d.pickedUpAt,
+                  pickedUpAt: d.pickedUpAt, // valeur serveur relue au refresh ci-dessous
                 }
               : d,
           ),
         }));
+        await refresh(); // relire picked_up_at posé par le serveur
         return true;
       });
     },
@@ -2229,10 +2545,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async completeDelivery(id, code): Promise<CompleteResult> {
       return guard<CompleteResult>(`complete:${id}`, { ok: false, reason: 'busy' }, async () => {
         try {
-          const { data, error } = await sb.rpc('complete_delivery', {
+          const { data, error } = await withServerTimeout(sb.rpc('complete_delivery', {
             p_delivery_id: id,
             p_code: code.trim(),
-          });
+          }), 20_000).catch(() => ({ data: null, error: new Error('timeout') }));
           if (error) return { ok: false, reason: 'network' };
           const result = String(data);
           if (result === 'ok') {
@@ -2260,13 +2576,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async courierCancelRun(id) {
       const d0 = stateRef.current.deliveries.find((d) => d.id === id);
       // Colis déjà récupéré : jamais de remise en attente comme si le colis
-      // était encore au retrait → restitution (client/admin alertés).
+      // était encore au retrait → restitution enregistrée dans l'application.
       if (d0 && (d0.status === 'recuperee' || d0.status === 'en_route' || d0.status === 'a_restituer')) {
         return requestRestitutionImpl(id);
       }
       return guard(`courier-cancel:${id}`, 'Opération déjà en cours…', async () => {
         try {
-          const { data, error } = await sb.rpc('courier_cancel_delivery', { p_delivery_id: id });
+          const { data, error } = await withServerTimeout(sb.rpc('courier_cancel_delivery', { p_delivery_id: id })).catch(() => ({ data: null, error: new Error('timeout') }));
           if (error) return 'L’annulation n’a pas abouti (problème de connexion). Réessayez.';
           const result = String(data);
           if (result === 'ok' || result === 'cancelled_definitively') {
@@ -2291,8 +2607,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // laisse code_help_requested_at modifiable par les parties.
       return guard(`code-help:${id}`, false, async () => {
         const nowIso = new Date().toISOString();
-        const { data, error } = await sb.from('deliveries')
-          .update({ code_help_requested_at: nowIso }).eq('id', id).select('id');
+        const { data, error } = await withServerTimeout(sb.from('deliveries')
+          .update({ code_help_requested_at: nowIso }).eq('id', id).select('id'))
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         if (error || !data?.length) return false;
         setState((s) => ({
           ...s,
@@ -2305,9 +2622,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async setDeliveryProof(id, dataUrl) {
       // Pas un changement de statut et aucune RPC dédiée : le serveur
       // laisse delivery_proof_url modifiable par les parties.
+      if (!dataUrl || dataUrl.length > 3_000_000) return false;
       return guard(`proof:${id}`, false, async () => {
-        const { data, error } = await sb.from('deliveries')
-          .update({ delivery_proof_url: dataUrl }).eq('id', id).select('id');
+        const { data, error } = await withServerTimeout(sb.from('deliveries')
+          .update({ delivery_proof_url: dataUrl }).eq('id', id).select('id'), 30_000)
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         if (error || !data?.length) return false;
         setState((s) => ({
           ...s,
@@ -2324,43 +2643,40 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // Validation AVANT paiement (Marc, 14 déc.) : aucun argent pris tant
       // que l'admin n'a pas validé le dossier — si refus, rien à rembourser.
       if (!c.verified) return c.verificationRefusedAt
-        ? 'Ton dossier a été refusé par l’administration : corrige ta photo ou ta pièce d’identité, puis contacte le support. Aucun paiement n’est possible pour le moment.'
-        : 'Dossier en cours de vérification par SOUTRAMOTOR. Tu pourras payer ton abonnement dès validation.';
+        ? 'Ton dossier a été refusé par l’administration : seul l’admin peut lever ce refus, contacte le support. Aucun paiement n’est possible pour le moment.'
+        : 'Dossier en cours de vérification automatique (IA, administration en cas de doute). Tu pourras payer ton abonnement dès validation.';
       return guard('saspay-start', 'Un paiement est déjà en cours d’ouverture…', async () => {
-        const { data, error } = await sb.functions.invoke('saspay-create-checkout', {
+        capturePaymentSession(); // baseline AVANT départ (M15)
+        const { data, error } = await withServerTimeout(sb.functions.invoke('saspay-create-checkout', {
           body: { return_url: `${window.location.origin}/?saspay=retour` },
-        });
+        }), 30_000).catch(() => ({ data: null, error: new Error('timeout') }));
         const payload = (data ?? {}) as {
-          checkout_url?: string; status?: string; message?: string; code?: string;
+          checkout_url?: string; status?: string; message?: string; error?: string; code?: string;
+          session_id?: string; sessionId?: string; id?: string;
         };
-        // Contrat Edge actuel : HTTP 409 { error, code } quand un paiement
-        // récent/en cours existe. Le dire clairement — surtout ne pas
-        // pousser au double paiement avec un « réessayez » générique.
+        const sessionId = payload.session_id ?? payload.sessionId ?? null;
+        if (sessionId) capturePaymentSession(sessionId);
+        // Messages Edge affichés TELS QUELS (recent_payment,
+        // already_pending, reconciliation_error HTTP 502…) : ils disent
+        // déjà « ne paie pas une deuxième fois », ne pas les paraphraser.
+        const exactCheckoutMessage = (code: string, message?: string, errorText?: string) => {
+          if (!/recent_payment|already_pending|reconciliation_error/.test(code)) return null;
+          beginPaymentReturnCheck();
+          return message || errorText ||
+            'Un paiement est déjà en cours ou en rapprochement pour ton compte : ne paie pas une deuxième fois.';
+        };
+        const payloadExact = exactCheckoutMessage(
+          String(payload.code ?? payload.status ?? ''), payload.message, payload.error,
+        );
+        if (payloadExact) return payloadExact;
         const errCtx = (error as { context?: Response } | null)?.context;
         if (error && errCtx && typeof errCtx.json === 'function') {
           try {
-            const j = (await errCtx.clone().json()) as { error?: string; code?: string; status?: string };
-            const code = String(j.code ?? j.status ?? '');
-            if (/recent|pending|already|double/i.test(code) || /déjà|recent|en cours/i.test(String(j.error ?? ''))) {
-              beginPaymentReturnCheck();
-              return 'Un paiement récent ou en cours a été détecté pour ton compte : nous vérifions son activation. Ne paie pas une deuxième fois.';
-            }
+            const j = (await errCtx.clone().json()) as { error?: string; message?: string; code?: string; status?: string };
+            const exact = exactCheckoutMessage(String(j.code ?? j.status ?? ''), j.message, j.error);
+            if (exact) return exact;
+            if (j.message || j.error) return String(j.message ?? j.error);
           } catch { /* corps illisible : message générique ci-dessous */ }
-        }
-        if (payload.code && /recent|pending|already/i.test(payload.code)) {
-          beginPaymentReturnCheck();
-          return 'Un paiement récent ou en cours a été détecté pour ton compte : nous vérifions son activation. Ne paie pas une deuxième fois.';
-        }
-        // Réutilisation de session côté Edge : ne pas créer un 2e paiement.
-        if (payload.status === 'already_pending') {
-          beginPaymentReturnCheck();
-          return payload.message ??
-            'Un paiement est déjà en cours pour votre compte : nous vérifions son activation, ne repayez pas.';
-        }
-        if (payload.status === 'recent_payment') {
-          beginPaymentReturnCheck();
-          return payload.message ??
-            'Un paiement récent a été détecté : nous vérifions son activation, ne repayez pas.';
         }
         if (error || !payload.checkout_url) {
           return 'Le paiement en ligne est momentanément indisponible. Réessayez dans un instant.';
@@ -2375,9 +2691,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (me && !me.verified) return 'Ton dossier doit d’abord être validé par SOUTRAMOTOR avant d’activer un abonnement ou un code promo.';
       const trimmed = code.trim();
       if (!trimmed) return 'Entrez un code promo.';
+      if (trimmed.length < 8) return 'Ce code promo est trop court : les codes SOUTRAMOTOR font au moins 8 caractères.';
       return guard('promo', 'Vérification déjà en cours…', async () => {
         try {
-          const { data, error } = await sb.rpc('redeem_promo_code', { p_code: trimmed });
+          const { data, error } = await withServerTimeout(sb.rpc('redeem_promo_code', { p_code: trimmed.slice(0, 40) })).catch(() => ({ data: null, error: new Error('timeout') }));
           if (error) return 'Le code n’a pas pu être vérifié (problème de connexion). Réessayez.';
           const result = String(data);
           if (result === 'ok') {
@@ -2388,7 +2705,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (result === 'inactive') return 'Ce code promo n’est plus actif.';
           if (result === 'expired') return 'Ce code promo est expiré.';
           if (result === 'exhausted') return 'Ce code promo a atteint son nombre maximum d’utilisations.';
-          if (result === 'already_used') return 'Vous avez déjà utilisé ce code promo.';
+          if (result === 'already_used') return 'Vous avez déjà utilisé ce code promo : il ne peut pas être réutilisé sur ce compte.';
+          if (result === 'suspended') return 'Votre compte livreur est suspendu : aucun code promo ne peut être activé pendant la suspension. Contactez l’administration.';
+          if (result === 'invalid') return 'Ce code promo est invalide ou expiré.';
+          if (result === 'not_courier') return 'Les codes promo sont réservés aux livreurs validés.';
+          if (result === 'rate_limited') return 'Trop de tentatives : patiente une minute puis réessaie.';
           return 'Ce code promo ne peut pas être utilisé sur ce compte.';
         } catch {
           return 'Le code n’a pas pu être vérifié (problème de connexion). Réessayez.';
@@ -2407,7 +2728,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             p_suspend: suspended,
           }));
           if (error) return false;
-          const ok = data === true || data === 'ok' || data === null;
+          const ok = data === 'ok'; // null/autre code ≠ succès (C-1)
           if (ok) await refresh();
           return ok;
         } catch {
@@ -2417,34 +2738,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async requestAiVerification() {
-      // Vérification automatique par IA (Edge Function serveur) : le badge
-      // peut être accordé sans attendre l'admin si tout concorde ; en cas
-      // de doute, le dossier part chez l'admin. Jamais de refus définitif.
-      try {
-        const { data, error } = await sb.functions.invoke('verify-courier-documents', { body: {} });
-        await refresh();
-        if (error) {
-          return 'Vérification automatique indisponible pour le moment : ton dossier est transmis à l’administration SOUTRAMOTOR.';
-        }
-        const msg = (data as { message?: string } | null)?.message;
-        return msg ?? 'Dossier en cours de vérification par SOUTRAMOTOR.';
-      } catch {
-        await refresh().catch(() => undefined);
-        return 'Vérification automatique indisponible pour le moment : ton dossier est transmis à l’administration SOUTRAMOTOR.';
-      }
+      return requestAiVerificationImpl();
     },
 
     async getVerificationTrace(courierId) {
-      const { data, error } = await sb.rpc('get_verification_trace', { p_courier: courierId });
+      const { data, error } = await withServerTimeout(sb.rpc('get_verification_trace', { p_courier: courierId })).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !Array.isArray(data) || !data.length) return null;
       return data[0] as { method: string; decision: string; score: number | null; reasons: string; created_at: string };
     },
 
-    async verifyCourier(courierId) {
+    async verifyCourier(courierId, seenDossierHash) {
       return guard(`verify:${courierId}`, false, async () => {
-        const { data, error } = await sb.rpc('admin_verify_courier', { p_courier: courierId, p_verified: true });
+        const { data, error } = await withServerTimeout(sb.rpc('admin_verify_courier', {
+          p_courier: courierId, p_verified: true,
+          p_seen_dossier_hash: seenDossierHash ?? null,
+        }))
+          .catch(() => ({ data: null, error: new Error('timeout') }));
         if (!error) {
-          const ok = data === true || data === 'ok' || data === null;
+          const ok = data === 'ok'; // null/autre code ≠ succès (C-1)
           if (ok) await refresh();
           return ok;
         }
@@ -2455,23 +2766,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async adminRevenueStats() {
-      const { data, error } = await sb.rpc('admin_revenue_stats');
+      const { data, error } = await withServerTimeout(sb.rpc('admin_revenue_stats')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data) return null;
       const obj = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | undefined;
       return obj ?? null;
     },
 
     async adminSetReportStatus(id, status) {
-      const { data, error } = await sb.from('support_reports')
-        .update({ status }).eq('id', id).select('id');
+      const { data, error } = await withServerTimeout(sb.from('support_reports')
+        .update({ status }).eq('id', id).select('id')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
     },
 
     async adminSetBusinessStatus(id, status) {
-      const { data, error } = await sb.from('business_requests')
-        .update({ status }).eq('id', id).select('id');
+      const { data, error } = await withServerTimeout(sb.from('business_requests')
+        .update({ status }).eq('id', id).select('id')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
@@ -2480,13 +2791,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async adminCreatePromoCode(input) {
       const me = myProfile();
       const code = input.code.trim().toUpperCase();
-      if (!code) return 'Le code est obligatoire.';
-      if (!input.days || input.days <= 0) return 'Le nombre de jours offerts doit être positif.';
+      if (code.length < 8 || code.length > 40) return 'Le code promo doit faire entre 8 et 40 caractères.';
+      if (!Number.isInteger(input.days) || input.days < 1 || input.days > 365) {
+        return 'Le nombre de jours offerts doit être un entier entre 1 et 365.';
+      }
+      if (input.maxUses !== null && (!Number.isInteger(input.maxUses) || input.maxUses < 1 || input.maxUses > 100_000)) {
+        return 'Le nombre maximum d’utilisations doit être un entier entre 1 et 100 000 (ou vide = illimité).';
+      }
+      if (input.expiresAt && new Date(input.expiresAt).getTime() <= Date.now()) {
+        return 'La date d’expiration doit être dans le futur.';
+      }
       return guard('promo-create', 'Création déjà en cours…', async () => {
-        const { error } = await sb.from('promo_codes').insert({
+        const { error } = await withServerTimeout(sb.from('promo_codes').insert({
           code, days: input.days, max_uses: input.maxUses,
           expires_at: input.expiresAt, created_by: me?.id ?? null,
-        });
+        })).catch(() => ({ error: new Error('timeout') }));
         if (error) {
           if ((error as { code?: string }).code === '23505') return 'Un code promo porte déjà ce nom.';
           return 'La création du code a échoué. Réessayez.';
@@ -2497,8 +2816,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async adminTogglePromoCode(id, active) {
-      const { data, error } = await sb.from('promo_codes')
-        .update({ active }).eq('id', id).select('id');
+      if (active) {
+        const promo = stateRef.current.promoCodes.find((x) => x.id === id);
+        if (promo?.expiresAt && new Date(promo.expiresAt).getTime() <= Date.now()) return false;
+        if (promo && promo.maxUses !== null && promo.usesCount >= promo.maxUses) return false;
+      }
+      const { data, error } = await withServerTimeout(sb.from('promo_codes')
+        .update({ active }).eq('id', id).select('id')).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
       return true;
@@ -2546,7 +2870,13 @@ export function useStore(): Store {
 // ─── Helpers partagés ─────────────────────────────────────────────────────────
 
 export function isSubscriptionActive(sub?: Subscription | null): boolean {
-  if (!sub || sub.status !== 'actif' || !sub.endsAt) return false;
+  if (!sub || !sub.endsAt) return false;
+  // Mon état vient de get_my_subscription_state : usable fait foi
+  // (gel validation/suspension et crédit différé déjà appliqués).
+  if (typeof sub.usable === 'boolean') {
+    return sub.usable && new Date(sub.endsAt).getTime() > Date.now();
+  }
+  if (sub.status !== 'actif') return false;
   return new Date(sub.endsAt).getTime() > Date.now();
 }
 
@@ -2578,7 +2908,7 @@ export function isPositionStale(updatedAt: string | null | undefined): boolean {
   if (!updatedAt) return true;
   const ageMs = Date.now() - new Date(updatedAt).getTime();
   // Horloge décalée (position « dans le futur ») : pas une position fraîche.
-  if (ageMs < -60_000) return true;
+  if (ageMs < -5_000) return true; // futur = incohérent, pas frais
   return ageMs > POSITION_STALE_MS;
 }
 
@@ -2589,14 +2919,15 @@ export function isPositionStale(updatedAt: string | null | undefined): boolean {
 export function isCourierOnlineFresh(courier: Courier | null | undefined): boolean {
   if (!courier?.online || courier.suspended) return false;
   if (!courier.lastSeenAt) return false;
-  return Date.now() - new Date(courier.lastSeenAt).getTime() <= 90_000;
+  const ageMs = Date.now() - new Date(courier.lastSeenAt).getTime();
+  return ageMs >= -5_000 && ageMs <= 90_000;
 }
 
 /** Ancienneté lisible d'une position (« il y a 5 min »). */
 export function positionAgeLabel(updatedAt: string | null | undefined): string {
   if (!updatedAt) return 'position inconnue';
   const ageMs = Date.now() - new Date(updatedAt).getTime();
-  if (ageMs < -60_000) return 'heure GPS incohérente (horloge décalée)';
+  if (ageMs < -5_000) return 'heure GPS incohérente (horloge décalée)';
   const secs = Math.max(0, Math.round(ageMs / 1000));
   if (secs < 10) return 'à l’instant';
   if (secs < 60) return `il y a ${secs} s`;

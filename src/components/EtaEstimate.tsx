@@ -17,6 +17,7 @@ interface Props {
   /** Position GPS réelle du livreur, ou null si jamais reçue. */
   courierPos: LatLng | null;
   positionUpdatedAt: string | null | undefined;
+  positionAccuracyM?: number | null;
   /** Cible : point de retrait (acceptee) ou destination (en_route). */
   target: LatLng;
   /** Début de phrase, ex. « Le livreur arrive » ou « Livraison ». */
@@ -35,6 +36,7 @@ interface EtaState {
 export default function EtaEstimate({
   courierPos,
   positionUpdatedAt,
+  positionAccuracyM,
   target,
   label,
   showStaleMessage = false,
@@ -125,6 +127,10 @@ export default function EtaEstimate({
           : 'Estimation d’après la position GPS du livreur et le trajet routier'}
         {eta.peak ? ', heure de pointe prise en compte' : ''} — ce n’est pas du
         trafic en temps réel, le temps réel peut varier.
+        {' '}Position : {positionAgeLabel(positionUpdatedAt)}
+        {positionAccuracyM !== null && positionAccuracyM !== undefined
+          ? `, précision ±${positionAccuracyM} m.`
+          : ', précision GPS inconnue.'}
       </p>
     </div>
   );

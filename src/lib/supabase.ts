@@ -30,7 +30,10 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        detectSessionInUrl: true, // requis pour le lien « mot de passe oublié » (session de récupération dans l'URL)
+        // Aucun lien automatique de mot de passe n'est envoyé (compte par téléphone,
+        // récupération via le support) ; on garde la détection d'URL pour une
+        // éventuelle session de récupération ouverte par l'administration.
+        detectSessionInUrl: true,
       },
     })
   : null;
@@ -141,6 +144,51 @@ export function frenchServerError(error: unknown, fallback = 'Une erreur est sur
   }
   if (/rate limit|too many/.test(msg)) {
     return 'Trop de tentatives : patiente une minute puis réessaie.';
+  }
+  // Causes métier traduites une par une (M20) : jamais l'anglais brut.
+  if (/price.*floor|below.*floor|plancher|price_too_low|invalid_price/.test(msg)) {
+    return 'Le prix calculé est sous le minimum autorisé pour cette distance : replace les points sur la carte, le prix se recalcule automatiquement.';
+  }
+  if (/incomplete_dossier|dossier.*incomplet|missing.*document/.test(msg)) {
+    return 'Dossier incomplet : photo du visage et pièce d’identité recto ET verso sont obligatoires.';
+  }
+  if (/not_verified|unverified|verification.*pending/.test(msg)) {
+    return 'Ton dossier n’est pas encore validé (vérification automatique par IA, administration en cas de doute) : cette action sera possible après validation.';
+  }
+  if (/suspended/.test(msg)) {
+    return 'Ton compte livreur est suspendu : contacte l’administration SOUTRAMOTOR.';
+  }
+  if (/no_active_subscription|subscription.*inactive|expired.*subscription/.test(msg)) {
+    return 'Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) pour continuer.';
+  }
+  if (/wrong_code|invalid.*code|code.*incorrect/.test(msg)) {
+    return 'Code de confirmation incorrect : demande au destinataire de te redonner le code à 6 chiffres.';
+  }
+  if (/code.*locked|locked.*code|too many.*attempt/.test(msg)) {
+    return 'Saisie du code bloquée après trop d’essais : le blocage est enregistré dans l’application, le client peut le débloquer depuis sa commande.';
+  }
+  if (/promo|coupon/.test(msg) && /expir/.test(msg)) return 'Ce code promo est expiré.';
+  if (/promo|coupon/.test(msg)) return 'Ce code promo ne peut pas être utilisé sur ce compte.';
+  if (/check constraint|violates check|23514/.test(msg)) {
+    return 'Une information saisie n’est pas acceptée (format ou longueur) : vérifie les champs puis réessaie.';
+  }
+  if (/value too long|too long for|22001/.test(msg)) {
+    return 'Un texte saisi est trop long : raccourcis-le puis réessaie.';
+  }
+  if (/invalid.*phone|phone.*invalid|invalid.*email|email.*invalid/.test(msg)) {
+    return 'Numéro de téléphone ou adresse e-mail invalide : vérifie la saisie puis réessaie.';
+  }
+  if (/already.*taken|already_taken/.test(msg)) {
+    return 'Trop tard : un autre livreur vient d’accepter cette course.';
+  }
+  if (/bad_status|invalid.*status|status.*transition/.test(msg)) {
+    return 'Cette action n’est plus possible à ce stade de la course : actualise l’écran pour voir l’état réel.';
+  }
+  if (/not_found|no rows|pgrst116/.test(msg)) {
+    return 'Élément introuvable : il a peut-être déjà été traité ou supprimé. Actualise l’écran.';
+  }
+  if (/payment|checkout|saspay/.test(msg)) {
+    return 'Le paiement n’a pas abouti : aucun abonnement n’a été activé par cette tentative. Réessaie, ou contacte le support si tu as été débité.';
   }
   // Message déjà en français (levé par notre code) : on le garde tel quel.
   if (/[àâäéèêëîïôöùûüç]/i.test(raw) && !/error|failed|invalid/i.test(raw)) return raw;

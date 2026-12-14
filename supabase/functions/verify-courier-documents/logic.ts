@@ -7,7 +7,10 @@
 //   • « a_renvoyer » seulement pour les cas évidents (pas de visage,
 //     image illisible/vide) : le livreur renvoie un meilleur dossier.
 //   • L'IA ne vérifie PAS l'authenticité d'une CNI auprès de l'État :
-//     elle compare photo et pièce entre elles, lit le nom, juge la plaque.
+//     elle compare photo et pièce entre elles et lit le nom. La plaque
+//     est DÉCLARÉE, non photographiée : seul son FORMAT est jugé
+//     plausible, elle n'est jamais présentée comme vérifiée. Le badge
+//     vaut donc identité seulement.
 
 export interface AiObservation {
   photoFacePresent: boolean;
@@ -94,7 +97,7 @@ export function decideVerification(
 ): DecisionResult {
   const reasons = [...(obs.reasons ?? [])];
   const plateOk = obs.platePlausible && plateFormatPlausible(plate);
-  if (!plateOk) reasons.push(`Plaque « ${plate} » : format à confirmer.`);
+  if (!plateOk) reasons.push(`Plaque déclarée « ${plate} » : format à confirmer (plaque non photographiée, non vérifiée).`);
 
   // Score global pondéré (affiché à l'admin, ne décide pas seul).
   let score = 0;
@@ -132,7 +135,9 @@ export function decideVerification(
   if (allOk) {
     reasons.push(
       `Visages concordants (${obs.faceMatchScore}/100), nom concordant, ` +
-      `${obs.documentType === 'cni' ? 'CNI' : 'permis'} lisible, plaque plausible : validé automatiquement.`,
+      `${obs.documentType === 'cni' ? 'CNI' : 'permis'} lisible : identité ` +
+      `validée automatiquement (plaque déclarée au format plausible, ` +
+      `non photographiée donc non vérifiée).`,
     );
     return { decision: 'valide', score, reasons };
   }

@@ -108,7 +108,7 @@ export interface Courier {
   hasPhoto: boolean | null;
   hasIdCard: boolean | null;
   hasIdCardBack: boolean | null;
-  verified: boolean; // badge : validation IA automatique ou admin
+  verified: boolean; // badge IDENTITÉ seulement (photo/pièce) : plaque déclarée, non vérifiée
   /** en_attente | valide_ia | valide_admin | a_verifier_admin | a_renvoyer | refuse */
   verificationStatus: string;
   verificationMethod: 'ia' | 'admin' | null;
@@ -124,6 +124,8 @@ export interface Courier {
   lastSeenAt: string | null;
   position: LatLng | null; // dernière position GPS connue
   positionUpdatedAt: string | null;
+  /** Précision GPS réelle du dernier fix local (mètres) ; null si inconnue/serveur. */
+  positionAccuracyM: number | null;
   ratingAvg: number;
   ratingCount: number;
   referralCode: string | null; // code parrain unique du livreur
@@ -143,6 +145,13 @@ export interface Subscription {
   paymentMethod: 'wave' | 'mtn_money' | 'saspay' | null;
   requestedAt: string | null; // historique uniquement (ancien flux manuel)
   validatedAt: string | null;
+  /** Source unique get_my_subscription_state() pour MON abonnement. */
+  usable?: boolean;
+  effectiveEndsAt?: string | null;
+  deferredDays?: number;
+  frozen?: boolean;
+  freezeReason?: 'validation' | 'suspension' | null;
+  daysRemaining?: number;
 }
 
 export interface Delivery {
@@ -233,6 +242,8 @@ export interface SavedAddress {
   id: string;
   clientId: string;
   label: AddressLabel;
+  /** Ville obligatoire à la création (M10) ; null = ancienne adresse sans ville, à compléter. */
+  city: string | null;
   addressText: string;
   point: LatLng | null; // point GPS optionnel (géocodage)
   createdAt: string;
@@ -316,6 +327,7 @@ export interface CourierDocuments {
   photoUrl: string | null;
   idCardUrl: string | null;
   idCardBackUrl: string | null;
+  dossierHash?: string | null;
 }
 
 /** État GPS global (livreur en ligne ou course active). */

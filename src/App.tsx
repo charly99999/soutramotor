@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { LogOut, MapPinOff, RefreshCw, ServerOff, WifiOff } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { isSupabaseConfigured } from './lib/supabase';
@@ -57,7 +57,7 @@ function PasswordRecoveryForm() {
           type="password"
           value={pwd}
           onChange={(e) => setPwd(e.target.value)}
-          placeholder="Nouveau mot de passe"
+          placeholder="Nouveau mot de passe (8 caractères minimum)"
           className="flex-1 border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none"
         />
         <button
@@ -93,6 +93,16 @@ function Shell() {
   const [showLanding, setShowLanding] = useState(
     () => !isStandalone() && !isNativeShell(),
   );
+  const [recoveryWarning, setRecoveryWarning] = useState(() => {
+    try { return window.sessionStorage.getItem('soutra-recovery-email-warning') === '1'; }
+    catch { return false; }
+  });
+  useEffect(() => {
+    if (currentProfile?.recoveryEmail) {
+      setRecoveryWarning(false);
+      try { window.sessionStorage.removeItem('soutra-recovery-email-warning'); } catch { /* rien */ }
+    }
+  }, [currentProfile?.recoveryEmail]);
 
   // Restauration de session en cours (retour sur l'app déjà connecté).
   if (!authReady) {
@@ -170,7 +180,7 @@ function Shell() {
         <ApkUpdateBanner />
 
         {/* Bandeau d'échec de rechargement (données déjà affichées, mais
-            leur actualisation a échoué) : l'utilisateur est prévenu au
+            leur actualisation a échoué) : l'utilisateur le voit au
             lieu de regarder des listes périmées sans le savoir. */}
         {loadError && (
           <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
@@ -183,6 +193,25 @@ function Shell() {
         )}
 
         <PasswordRecoveryForm />
+
+        {recoveryWarning && currentProfile && !currentProfile.recoveryEmail && (
+          <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
+            <span className="flex-1 text-xs font-semibold leading-snug">
+              ⚠️ Aucun e-mail de récupération n’est enregistré sur ton compte. Ajoute-le dans
+              Sécurité de ton compte : il servira de preuve d’identité auprès du support si tu
+              oublies ton mot de passe (aucun lien automatique ne peut être envoyé).
+            </span>
+            <button
+              onClick={() => {
+                setRecoveryWarning(false);
+                try { window.sessionStorage.removeItem('soutra-recovery-email-warning'); } catch { /* rien */ }
+              }}
+              className="text-xs font-black underline shrink-0"
+            >
+              J’ai compris
+            </button>
+          </div>
+        )}
 
         {/* GPS refusé/indisponible alors que le livreur est en ligne ou en
             course : dit honnêtement, jamais « GPS partagé ✓ » à tort. */}

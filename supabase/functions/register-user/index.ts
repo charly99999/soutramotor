@@ -13,9 +13,12 @@
 //
 // verify_jwt = false (supabase/config.toml) : inscription publique, pas
 // encore de compte. Protections internes à la place (audit n°2, 14/12) :
-//   • Rate-limit par IP et par numéro (fenêtre 1 h, mémoire bornée de
-//     l'isolate — voir limite honnête ci-dessous) : création massive et
-//     énumération freinées, réponse 429 générique.
+//   • Rate-limit DURABLE en base par IP et par numéro (RPC
+//     register_rate_limit_hit, service_role, fenêtre glissante 1 h,
+//     tous isolates confondus), compté APRÈS validation syntaxique
+//     complète : les requêtes mal formées ne brûlent pas le quota.
+//     IP aussi peu spoofable que possible (cf-connecting-ip, sinon
+//     dernière entrée x-forwarded-for — voir logic.ts).
 //   • Mot de passe : 8 caractères minimum (128 max).
 //   • Téléphone normalisé comme l'app (src/lib/supabase.ts) : accepte
 //     0707070707, +2250707070707, 2250707070707 ET 002250707070707.
@@ -30,13 +33,11 @@
 //     l'utilisateur : il ne doit servir qu'après confirmation par e-mail.
 //   • Corps borné (16 Kio), CORS restreint à soutramotor.com.
 //
-// Limite honnête du rate-limit : la mémoire est celle de l'isolate Edge
-// (réinitialisée au redémarrage, non partagée entre isolates/régions).
-// Elle freine les abus simples ; un rate-limit durable exige une table
-// SQL ou un service externe (besoin SQL signalé dans le rapport).
 // Sans OTP SMS, le squat du numéro d'autrui reste possible : l'admin peut
 // libérer un numéro sur preuve (décision produit, pas technique).
+// Prérequis : migration rang 14 (register_attempts + RPC).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { clientIpFromHeaders, normalizeCiPhone } from './logic.ts';
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.soutramotor.com',
@@ -62,57 +63,6 @@ function json(req: Request, body: unknown, status = 200): Response {
 }
 
 const MAX_BODY_BYTES = 16 * 1024;
-const RATE_WINDOW_MS = 3600_000; // 1 heure
-const RATE_MAX_PER_IP = 30; // NAT mobile partagé : borne large mais réelle
-const RATE_MAX_PER_PHONE = 5;
-const RATE_MAX_ENTRIES = 5000; // mémoire bornée
-
-// Compteurs par clé (ip:… / phone:…) : horodatages dans la fenêtre.
-const rateBuckets = new Map<string, number[]>();
-
-function rateLimitHit(key: string, max: number, now: number): boolean {
-  let hits = rateBuckets.get(key);
-  if (!hits) {
-    if (rateBuckets.size >= RATE_MAX_ENTRIES) {
-      // Éviction : d'abord les clés expirées, sinon les plus anciennes.
-      for (const [k, v] of rateBuckets) {
-        if (v.length === 0 || v[v.length - 1] <= now - RATE_WINDOW_MS) {
-          rateBuckets.delete(k);
-        }
-      }
-      while (rateBuckets.size >= RATE_MAX_ENTRIES) {
-        const oldest = rateBuckets.keys().next().value;
-        if (oldest === undefined) break;
-        rateBuckets.delete(oldest);
-      }
-    }
-    hits = [];
-    rateBuckets.set(key, hits);
-  }
-  while (hits.length > 0 && hits[0] <= now - RATE_WINDOW_MS) hits.shift();
-  if (hits.length >= max) return true;
-  hits.push(now);
-  return false;
-}
-
-function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for') ?? '';
-  const first = forwarded.split(',')[0]?.trim();
-  return (
-    first ||
-    req.headers.get('cf-connecting-ip') ||
-    req.headers.get('x-real-ip') ||
-    'unknown'
-  ).slice(0, 64);
-}
-
-/** Même normalisation que l'app : 10 chiffres nationaux ou null. */
-function normalizeCiPhone(raw: unknown): string | null {
-  let digits = String(raw ?? '').replace(/\D/g, '');
-  if (digits.startsWith('00225')) digits = digits.slice(2);
-  if (digits.startsWith('225') && digits.length === 13) digits = digits.slice(3);
-  return /^\d{10}$/.test(digits) ? digits : null;
-}
 
 Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
@@ -132,11 +82,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }, 429);
 
   try {
-    const now = Date.now();
-    if (rateLimitHit(`ip:${clientIp(req)}`, RATE_MAX_PER_IP, now)) {
-      return tooMany();
-    }
-
     const declared = Number(req.headers.get('content-length') ?? '');
     if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
       return json(req, { error: 'Requête trop volumineuse.' }, 413);
@@ -164,9 +109,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return json(req, {
         error: 'Numéro invalide : entrez un numéro ivoirien à 10 chiffres (ex. 0707070707), avec ou sans +225.',
       }, 400);
-    }
-    if (rateLimitHit(`phone:${national}`, RATE_MAX_PER_PHONE, now)) {
-      return tooMany();
     }
     if (typeof payload.password !== 'string' || payload.password.length < 8) {
       return json(req, { error: 'Mot de passe trop court : 8 caractères minimum.' }, 400);
@@ -218,6 +160,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const admin = createClient(supabaseUrl, serviceKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
+    // ── Rate-limit durable, APRÈS validation syntaxique complète ──────────
+    // Échec de la RPC = refus prudent (503) : pas d'inscription sans
+    // compteur, sinon le rate-limit serait contournable en panne.
+    const { data: rateData, error: rateErr } = await admin.rpc(
+      'register_rate_limit_hit',
+      {
+        p_ip: clientIpFromHeaders((name) => req.headers.get(name)),
+        p_phone: national,
+      },
+    );
+    if (rateErr || !rateData || typeof rateData !== 'object') {
+      console.error('register-user: rate-limit durable indisponible', rateErr);
+      return json(req, {
+        error: 'Inscription momentanément indisponible. Réessaie dans un instant.',
+      }, 503);
+    }
+    if ((rateData as { allowed?: boolean }).allowed !== true) {
+      return tooMany();
+    }
 
     // ── Création du compte Auth (confirmé d'office) ─────────────────────────
     const { data: created, error: createError } = await admin.auth.admin.createUser({

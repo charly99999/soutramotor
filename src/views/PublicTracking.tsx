@@ -45,9 +45,9 @@ const STEPS: { key: DeliveryStatus; label: string }[] = [
 ];
 
 function stepIndex(status: DeliveryStatus): number {
-  const idx = STEPS.findIndex((s) => s.key === status);
-  return idx === -1 ? 0 : idx;
+  return STEPS.findIndex((s) => s.key === status);
 }
+const KNOWN_STATUSES = ['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer', 'livree', 'annulee'];
 
 export default function PublicTracking({ token }: { token: string }) {
   const [data, setData] = useState<TrackingData | null>(null);
@@ -56,10 +56,12 @@ export default function PublicTracking({ token }: { token: string }) {
   const [retrying, setRetrying] = useState(false);
   const timerRef = useRef<number | null>(null);
   const loadRef = useRef<(() => Promise<void>) | null>(null);
+  const seqRef = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      const seq = ++seqRef.current;
       try {
         const sb = requireSupabase();
         // RPC publique uniquement : statut, adresses, prénom du livreur et
@@ -68,7 +70,7 @@ export default function PublicTracking({ token }: { token: string }) {
           Promise.resolve(sb.rpc('get_public_tracking', { p_token: token })),
           12_000,
         );
-        if (cancelled) return;
+        if (cancelled || seq !== seqRef.current) return;
         if (rpcError) {
           setError(true);
           return;
@@ -77,7 +79,7 @@ export default function PublicTracking({ token }: { token: string }) {
         setError(false);
         setUpdatedAt(new Date());
       } catch {
-        if (!cancelled) setError(true);
+        if (!cancelled && seq === seqRef.current) setError(true);
       }
     };
     loadRef.current = load;
@@ -192,16 +194,14 @@ export default function PublicTracking({ token }: { token: string }) {
       : null;
   const pickup = validPoint(data.pickup_lat, data.pickup_lng);
   const dropoff = validPoint(data.dropoff_lat, data.dropoff_lng);
-  const courierPos: LatLng | null =
-    data.courier_lat !== null && data.courier_lat !== undefined && data.courier_lng !== null && data.courier_lng !== undefined
-      ? { lat: data.courier_lat, lng: data.courier_lng }
-      : null;
+  const courierPos: LatLng | null = validPoint(data.courier_lat, data.courier_lng);
   const showCourier = courierPos !== null && (['acceptee', 'recuperee', 'en_route'].includes(status) || status === 'a_restituer');
   // Une position de plus de ~2 minutes n'est plus « en direct » : le
   // livreur a pu couper son GPS ou perdre le réseau — on affiche alors
   // l'ancienneté de la dernière position connue au lieu du badge vert.
   const positionStale = isPositionStale(data.position_updated_at);
   const currentStep = stepIndex(status);
+  const knownStatus = KNOWN_STATUSES.includes(status as string);
 
   return shell(
     <div>
@@ -220,6 +220,15 @@ export default function PublicTracking({ token }: { token: string }) {
           précédente mise à jour.
         </p>
       )}
+      {!knownStatus && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
+          <p className="text-sm font-black text-amber-900">Statut ancien ou inconnu : « {String(status)} »</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            Cette livraison vient peut-être d’une ancienne version. Aucune étape n’est inventée :
+            actualisez la page ou demandez à l’expéditeur de vérifier dans l’application.
+          </p>
+        </div>
+      )}
       {status === 'a_restituer' && (
         <div className="bg-red-50 border border-red-300 rounded-2xl p-4 mt-3">
           <p className="text-sm font-black text-red-800">Restitution du colis en cours</p>
@@ -237,7 +246,7 @@ export default function PublicTracking({ token }: { token: string }) {
       )}
 
       {/* Étapes */}
-      {status === 'a_restituer' ? null : status === 'annulee' ? (
+      {!knownStatus || status === 'a_restituer' ? null : status === 'annulee' ? (
         <div className="bg-neutral-100 border border-neutral-200 rounded-2xl p-4 mt-4 text-center">
           <XCircle className="w-8 h-8 mx-auto text-neutral-400" />
           <p className="font-black text-neutral-700 mt-1">Cette demande a été annulée</p>
@@ -288,7 +297,7 @@ export default function PublicTracking({ token }: { token: string }) {
       {status !== 'annulee' && pickup && dropoff && (
         <div className="mt-4">
           <MapView
-            center={courierPos ?? pickup}
+            center={pickup}
             zoom={13}
             markers={[
               { id: 'p', pos: pickup, kind: 'pickup', label: `Retrait : ${data.pickup_label ?? ''}` },
@@ -349,7 +358,7 @@ export default function PublicTracking({ token }: { token: string }) {
           <div>
             <div className="font-black text-neutral-900">{data.courier_first_name}</div>
             <div className="text-xs text-neutral-500 flex items-center gap-1">
-              <Package className="w-3.5 h-3.5" /> Ton livreur SOUTRAMOTOR — statut : {STATUS_LABELS[status]}
+              <Package className="w-3.5 h-3.5" /> Ton livreur SOUTRAMOTOR — statut : {STATUS_LABELS[status] ?? String(status)}
             </div>
           </div>
           {showCourier && (positionStale ? (

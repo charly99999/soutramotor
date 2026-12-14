@@ -7,7 +7,8 @@ import {
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
 import type { AddressLabel, Delivery } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
-import { geocodeAddress } from '../lib/geo';
+import { geocodeAddressDetailed } from '../lib/geo';
+import { GeminiDisclosure, fileToDataUrl } from './CourierHome';
 import { frenchServerError, supabase, syntheticEmail } from '../lib/supabase';
 import { CITIES } from '../data';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
@@ -43,10 +44,10 @@ export function notificationsEnabled(): boolean {
   if (!notificationsSupported() || Notification.permission !== 'granted') return false;
   try { return window.localStorage.getItem(NOTIF_KEY) === 'on'; } catch { return false; }
 }
-function showBrowserNotification(title: string, body: string) {
+function showBrowserNotification(title: string, body: string, tag = 'soutramotor') {
   if (!notificationsEnabled()) return;
   try {
-    const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag: 'soutramotor' });
+    const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag });
     n.onclick = () => { window.focus(); n.close(); };
   } catch { /* navigateur qui refuse malgré la permission : on n'insiste pas */ }
 }
@@ -55,7 +56,14 @@ function showBrowserNotification(title: string, body: string) {
 /** Exporté pour pouvoir être monté aussi au niveau App (toute l’app ouverte). */
 export function useDeliveryNotifications() {
   const { state, currentProfile } = useStore();
-  const prevRef = useRef<Map<string, string> | null>(null);
+  type Snapshot = {
+    status: string;
+    restitutionRequestedAt: string | null;
+    restitutionConfirmedAt: string | null;
+    codeHelpRequestedAt: string | null;
+    codeAttempts: number;
+  };
+  const prevRef = useRef<Map<string, Snapshot> | null>(null);
   useEffect(() => {
     if (!currentProfile) return;
     const mine = state.deliveries.filter(
@@ -65,20 +73,68 @@ export function useDeliveryNotifications() {
     if (prev) {
       for (const d of mine) {
         const before = prev.get(d.id);
-        if (before && before !== d.status) {
+        if (!before) continue;
+        const isClient = d.clientId === currentProfile.id;
+        let statusNotified = false;
+        if (before.status !== d.status) {
           const messages: Record<string, [string, string]> = {
             acceptee: ['🏍️ Livreur trouvé !', `Votre livraison vers ${d.dropoffLabel} a été acceptée.`],
             recuperee: ['📦 Colis récupéré', 'Le livreur a récupéré votre colis.'],
             en_route: ['🚀 Livreur en route', `Direction ${d.dropoffLabel}. Suivez-le sur la carte.`],
             livree: ['✅ Livraison terminée', 'Votre colis a été remis. Merci !'],
             annulee: ['⚠️ Livraison annulée', 'Votre demande a été annulée ou relancée — ouvrez l’application pour voir.'],
+            expiree: ['⌛ Demande expirée', 'Aucun livreur n’a accepté à temps : ouvrez la livraison pour la relancer si vous le souhaitez.'],
+            a_restituer: ['↩️ Restitution enregistrée', 'La restitution du colis est enregistrée dans l’application. Ouvrez la livraison pour suivre la suite.'],
           };
           const m = messages[d.status];
-          if (m) showBrowserNotification(m[0], m[1]);
+          if (m) {
+            showBrowserNotification(m[0], m[1], `soutramotor-${d.id}-status-${d.status}`);
+            statusNotified = true;
+          }
+        }
+        // Restitution/code : événements distincts du statut, notifiés une
+        // seule fois quand leur horodatage/compteur change. Application
+        // ouverte uniquement (aucune promesse push application fermée).
+        if (isClient && !statusNotified && d.restitutionRequestedAt
+          && before.restitutionRequestedAt !== d.restitutionRequestedAt) {
+          showBrowserNotification(
+            '↩️ Restitution demandée',
+            'La demande de restitution est enregistrée dans l’application. Ouvrez la livraison pour voir le motif et la suite.',
+            `soutramotor-${d.id}-restitution-requested`,
+          );
+        }
+        if (isClient && d.restitutionConfirmedAt
+          && before.restitutionConfirmedAt !== d.restitutionConfirmedAt) {
+          showBrowserNotification(
+            '↩️ Colis rapporté',
+            'Le livreur a confirmé dans l’application avoir rapporté le colis. Ouvrez la livraison pour vérifier.',
+            `soutramotor-${d.id}-restitution-confirmed`,
+          );
+        }
+        if (isClient && d.codeHelpRequestedAt
+          && before.codeHelpRequestedAt !== d.codeHelpRequestedAt) {
+          showBrowserNotification(
+            '🔑 Problème de code signalé',
+            'Le livreur a enregistré un problème de code dans l’application. Ouvrez la livraison : votre code à 6 chiffres y est visible.',
+            `soutramotor-${d.id}-code-help-${d.codeHelpRequestedAt}`,
+          );
+        }
+        if (isClient && before.codeAttempts < 5 && d.codeAttempts >= 5) {
+          showBrowserNotification(
+            '🔒 Code bloqué',
+            'La saisie du code est bloquée après 5 codes incorrects. Ouvrez la livraison pour la déverrouiller si le destinataire est bien là.',
+            `soutramotor-${d.id}-code-blocked`,
+          );
         }
       }
     }
-    prevRef.current = new Map(mine.map((d) => [d.id, d.status]));
+    prevRef.current = new Map(mine.map((d) => [d.id, {
+      status: d.status,
+      restitutionRequestedAt: d.restitutionRequestedAt,
+      restitutionConfirmedAt: d.restitutionConfirmedAt,
+      codeHelpRequestedAt: d.codeHelpRequestedAt,
+      codeAttempts: d.codeAttempts,
+    }]));
   }, [state.deliveries, currentProfile]);
 }
 
@@ -118,7 +174,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Comment devenir livreur ?',
-    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil et complétez votre dossier (plaque, ville, zone, photo, pièce d’identité recto + verso). La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge « Vérifié » accordé, activez l’abonnement de 2 000 F/mois pour accepter des courses, sans aucune commission.',
+    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil et complétez votre dossier (plaque, ville, zone, photo, pièce d’identité recto + verso). La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge « identité vérifiée » accordé, activez l’abonnement de 2 000 F/mois pour accepter des courses, sans aucune commission.',
   },
   {
     q: 'Un problème avec une livraison ?',
@@ -130,7 +186,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Les notifications fonctionnent-elles application fermée ?',
-    a: 'Non, pas encore : les alertes (livreur accepté, en route, livré) s’affichent uniquement quand l’application est ouverte et que vous avez autorisé les notifications dans votre navigateur. Activez-les dans Profil → Paramètres.',
+    a: 'Non, pas encore : les alertes (livreur accepté, en route, livré, restitution, problème de code) s’affichent uniquement quand l’application est ouverte et que vous avez autorisé les notifications dans votre navigateur. Activez-les dans Profil → Paramètres.',
   },
 ];
 
@@ -248,6 +304,9 @@ function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void 
   );
 
   if (past.length === 0) {
+    if (store.loadError) {
+      return <EmptyState text={`Historique non chargé : ${store.loadError} Impossible de dire s’il est vide — actualisez ou réessayez plus tard.`} />;
+    }
     return <EmptyState text="Aucune livraison terminée pour le moment. Votre historique apparaîtra ici." />;
   }
 
@@ -309,13 +368,17 @@ function AddressesSection() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [label, setLabel] = useState<AddressLabel>('Maison');
+  const [city, setCity] = useState('');
   const [text, setText] = useState('');
+  const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   const resetForm = () => {
     setLabel('Maison');
+    setCity('');
     setText('');
+    setNote('');
     setEditingId(null);
     setShowForm(false);
     setError('');
@@ -326,26 +389,43 @@ function AddressesSection() {
     if (!a) return;
     setEditingId(id);
     setLabel(a.label);
+    setCity(a.city ?? '');
     setText(a.addressText);
+    setNote(a.city ? '' : 'Ancienne adresse sans ville : choisissez sa ville pour pouvoir la réutiliser.');
     setShowForm(true);
     setError('');
   };
 
   const save = async () => {
-    if (!text.trim()) return setError('L’adresse est obligatoire (quartier, repère…).');
+    if (!city) return setError('Choisissez la ville de cette adresse : elle est obligatoire pour placer le point au bon endroit.');
+    if (text.trim().length < 3) return setError('L’adresse est obligatoire (quartier, repère…), 3 caractères minimum.');
+    if (text.trim().length > 200) return setError('Adresse trop longue (200 caractères maximum).');
     setSaving(true);
     setError('');
+    setNote('');
     try {
-      // Point GPS optionnel : on géocode l'adresse saisie (dictionnaire
-      // d'Abidjan + OpenStreetMap) pour pouvoir poser le point en un toucher.
-      const point = await geocodeAddress(text.trim(), 'Abidjan');
+      // Géocodage DANS la ville choisie (jamais Abidjan forcé). Si seul le
+      // centre d’un quartier est reconnu, le libellé enregistré le dit.
+      const geo = await geocodeAddressDetailed(text.trim(), city);
+      const addressText = geo?.kind === 'area_center' ? geo.label : text.trim();
+      if (addressText.length > 200) {
+        setError('Adresse trop longue une fois le centre de quartier précisé (200 caractères maximum) : raccourcissez-la.');
+        return;
+      }
+      const point = geo?.point ?? null;
       const applied = editingId
-        ? await store.updateAddress(editingId, { label, addressText: text, point })
-        : await store.addAddress({ label, addressText: text, point });
+        ? await store.updateAddress(editingId, { label, city, addressText, point })
+        : await store.addAddress({ label, city, addressText, point });
       if (applied === false) throw new Error('enregistrement refusé par le serveur');
+      const savedNote = geo?.kind === 'area_center'
+        ? `Adresse enregistrée à ${city}. Point placé au CENTRE de ${geo.areaName ?? 'ce quartier'} (approximatif) : le libellé le précise, et vous pourrez glisser le marqueur lors de la commande.`
+        : geo
+          ? `Adresse enregistrée à ${city}, point GPS placé.`
+          : `Adresse enregistrée à ${city} sans point GPS précis : lors de la commande, placez le marqueur sur la carte.`;
       resetForm();
+      setNote(savedNote);
     } catch (e) {
-      setError(`Enregistrement impossible : ${errText(e)}. Vérifiez votre connexion et réessayez.`);
+      setError(`Enregistrement impossible : ${errText(e)}. Vérifiez la ville, l’adresse et votre connexion, puis réessayez.`);
     } finally {
       setSaving(false);
     }
@@ -374,8 +454,14 @@ function AddressesSection() {
         formulaire de commande, un toucher suffit pour remplir le retrait ou la destination.
       </p>
       {error && !showForm && <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{error}</p>}
+      {note && !showForm && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{note}</p>}
+      {store.loadError && state.addresses.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">
+          Adresses non chargées : {store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
+        </p>
+      )}
 
-      {state.addresses.length === 0 && !showForm ? (
+      {state.addresses.length === 0 && !showForm && !store.loadError ? (
         <EmptyState text="Aucune adresse enregistrée pour le moment." />
       ) : (
         <div className="space-y-2.5">
@@ -383,10 +469,12 @@ function AddressesSection() {
             <div key={a.id} className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm flex items-start gap-3">
               <span className="bg-brand-light rounded-full p-2 text-brand-dark shrink-0">{labelIcon(a.label)}</span>
               <div className="flex-1 min-w-0">
-                <div className="font-bold text-sm text-neutral-900">{a.label}</div>
+                <div className="font-bold text-sm text-neutral-900">{a.label} · {a.city ?? 'ville à préciser'}</div>
                 <div className="text-sm text-neutral-600 leading-snug">{a.addressText}</div>
                 <div className="text-[11px] text-neutral-400 mt-0.5">
-                  {a.point ? '📍 Point GPS enregistré — pose automatique sur la carte' : 'Le point sera placé par la recherche d’adresse'}
+                  {!a.city
+                    ? '⚠️ Ancienne adresse sans ville : touchez Modifier et choisissez sa ville avant de la réutiliser.'
+                    : a.point ? '📍 Point GPS enregistré — pose automatique sur la carte' : 'Sans point GPS précis : placez le marqueur lors de la commande'}
                 </div>
               </div>
               <div className="flex flex-col gap-1 shrink-0">
@@ -418,15 +506,22 @@ function AddressesSection() {
               </button>
             ))}
           </div>
+          <select value={city} onChange={(e) => setCity(e.target.value)} className={`${inputCls} mt-3`} aria-label="Ville de l’adresse (obligatoire)">
+            <option value="">Ville de l’adresse (obligatoire)</option>
+            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
           <input
             value={text}
+            maxLength={200}
             onChange={(e) => setText(e.target.value)}
             placeholder="Adresse complète (ex. Angré 8e tranche, près de la pharmacie)"
             className={`${inputCls} mt-3`}
           />
           <p className="text-[11px] text-neutral-400 mt-1.5">
-            L’application essaiera de placer le point GPS automatiquement à partir de cette adresse.
+            Adresse : 200 caractères maximum ({text.length}/200). Le point GPS sera cherché dans la ville choisie ;
+            si seul le centre du quartier est reconnu, ce sera écrit dans le libellé.
           </p>
+          {note && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-sm font-semibold mt-2">{note}</p>}
           {error && <p className="text-red-600 text-sm font-medium mt-2">{error}</p>}
           <div className="grid grid-cols-2 gap-2 mt-3">
             <button onClick={resetForm} className="py-2.5 rounded-xl border-2 border-neutral-200 font-bold text-sm text-neutral-600">
@@ -461,6 +556,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
   // Mes signalements rechargés directement : le suivi ne doit pas rester vide
   // si le chargement principal ne les a pas inclus (audit 2026-12-14).
   const [fetchedReports, setFetchedReports] = useState<AnyRow[]>([]);
+  const [reportsError, setReportsError] = useState('');
   useEffect(() => {
     if (!supabase || !currentProfile) return;
     let cancelled = false;
@@ -468,7 +564,9 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
       .eq('reporter_id', currentProfile.id)
       .order('created_at', { ascending: false }).range(0, 49)
       .then(({ data, error }) => {
-        if (!cancelled && !error && data) setFetchedReports(data as AnyRow[]);
+        if (cancelled) return;
+        if (error) setReportsError(frenchServerError(error, 'Vos signalements n’ont pas pu être chargés.'));
+        else if (data) { setFetchedReports(data as AnyRow[]); setReportsError(''); }
       });
     return () => { cancelled = true; };
   }, [currentProfile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -504,7 +602,8 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
   );
 
   const submit = async () => {
-    if (!message.trim()) return setError('Décrivez votre problème en quelques mots.');
+    if (message.trim().length < 5) return setError('Décrivez votre problème en quelques mots (5 caractères minimum).');
+    if (message.trim().length > 1000) return setError('Message trop long (1 000 caractères maximum).');
     setSending(true);
     setError('');
     const ok = await store.submitSupportReport({
@@ -517,7 +616,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
       setSent(true);
       setMessage('');
     } else {
-      setError('L’envoi a échoué (problème de connexion). Réessayez ou utilisez WhatsApp.');
+      setError('L’envoi a échoué : vérifiez le message (5 à 1 000 caractères), votre connexion, puis réessayez ou utilisez WhatsApp.');
     }
   };
 
@@ -585,11 +684,13 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
           )}
           <textarea
             value={message}
+            maxLength={1000}
             onChange={(e) => setMessage(e.target.value)}
             rows={3}
             placeholder="Décrivez le problème (que s’est-il passé ?)"
             className={inputCls}
           />
+          <p className="text-[11px] text-neutral-400">Message : 1 000 caractères maximum ({message.length}/1000).</p>
           {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
           <button
             onClick={() => void submit()}
@@ -602,9 +703,14 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
       )}
 
       {/* Mes signalements */}
+      {(reportsError || store.loadError) && myReports.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mt-5">
+          Signalements non chargés : {reportsError || store.loadError} Impossible de dire s’il n’y en a aucun — actualisez.
+        </p>
+      )}
       {myReports.length > 0 && (
         <div className="mt-5">
-          <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements et leur suivi</h4>
+          <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements et leur suivi ({myReports.length} affichés, plafond 50 plus récents)</h4>
           <div className="space-y-2">
             {myReports.map((r) => (
               <div key={r.id} className="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">
@@ -651,6 +757,7 @@ function BusinessSection() {
   // Mes demandes rechargées directement (audit : le suivi restait toujours
   // vide côté client car elles n'étaient pas chargées).
   const [fetched, setFetched] = useState<AnyRow[]>([]);
+  const [fetchError, setFetchError] = useState('');
   const [fetchTick, setFetchTick] = useState(0);
   useEffect(() => {
     if (!supabase || !currentProfile) return;
@@ -659,7 +766,9 @@ function BusinessSection() {
       .eq('profile_id', currentProfile.id)
       .order('created_at', { ascending: false }).range(0, 49)
       .then(({ data, error }) => {
-        if (!cancelled && !error && data) setFetched(data as AnyRow[]);
+        if (cancelled) return;
+        if (error) setFetchError(frenchServerError(error, 'Vos demandes entreprise n’ont pas pu être chargées.'));
+        else if (data) { setFetched(data as AnyRow[]); setFetchError(''); }
       });
     return () => { cancelled = true; };
   }, [currentProfile?.id, fetchTick]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -675,8 +784,10 @@ function BusinessSection() {
   }, [fetched, state.businessRequests, currentProfile?.id]);
 
   const submit = async () => {
-    if (!company.trim()) return setError('Le nom de votre entreprise est obligatoire.');
+    if (company.trim().length < 2) return setError('Le nom de votre entreprise est obligatoire (2 caractères minimum).');
+    if (company.trim().length > 120) return setError('Nom d’entreprise trop long (120 caractères maximum).');
     if (!phone.trim()) return setError('Un téléphone de contact est obligatoire.');
+    if (message.trim().length > 1000) return setError('Message trop long (1 000 caractères maximum).');
     setSending(true);
     setError('');
     const ok = await store.submitBusinessRequest({
@@ -690,7 +801,7 @@ function BusinessSection() {
       setMessage('');
       setFetchTick((t) => t + 1);
     } else {
-      setError('L’envoi a échoué (problème de connexion). Réessayez.');
+      setError('L’envoi a échoué : vérifiez le téléphone ivoirien, les longueurs (entreprise 120, message 1 000 maximum) et votre connexion, puis réessayez.');
     }
   };
 
@@ -727,8 +838,8 @@ function BusinessSection() {
         </div>
       )}
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
-        <input value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Nom de l’entreprise / de la boutique" className={inputCls} />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone de contact (WhatsApp)" inputMode="tel" className={inputCls} />
+        <input value={company} maxLength={120} onChange={(e) => setCompany(e.target.value)} placeholder="Nom de l’entreprise / de la boutique (120 caractères max)" className={inputCls} />
+        <input value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone de contact ivoirien (WhatsApp)" inputMode="tel" className={inputCls} />
         <select value={volume} onChange={(e) => setVolume(e.target.value)} className={inputCls}>
           <option value="">Volume estimé de livraisons</option>
           <option value="1-5 / jour">1 à 5 livraisons / jour</option>
@@ -739,11 +850,13 @@ function BusinessSection() {
         </select>
         <textarea
           value={message}
+          maxLength={1000}
           onChange={(e) => setMessage(e.target.value)}
           rows={2}
-          placeholder="Votre activité, vos quartiers de livraison… (optionnel)"
+          placeholder="Votre activité, vos quartiers de livraison… (optionnel, 1 000 caractères max)"
           className={inputCls}
         />
+        <p className="text-[11px] text-neutral-400">Entreprise : 120 caractères max · message : {message.length}/1000.</p>
         {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
         <button
           onClick={() => void submit()}
@@ -754,8 +867,14 @@ function BusinessSection() {
         </button>
       </div>
 
+      {(fetchError || store.loadError) && myRequests.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mt-4">
+          Demandes entreprise non chargées : {fetchError || store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
+        </p>
+      )}
       {myRequests.length > 0 && (
         <div className="mt-4 space-y-2">
+          <h4 className="font-bold text-sm text-neutral-700">Mes demandes ({myRequests.length} affichées, plafond 50 plus récentes)</h4>
           {myRequests.map((b) => (
             <div key={b.id} className="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-sm">
               <span className="font-bold text-neutral-800">{b.companyName}</span>
@@ -815,19 +934,21 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
     setNotifMsg('✅ Notifications activées sur cet appareil, quand l’application est ouverte.');
     try {
       new Notification('🐘 SOUTRAMOTOR', {
-        body: 'Notifications activées : vous serez alerté quand un livreur accepte, part et livre — application ouverte.',
+        body: 'Notifications activées, application ouverte uniquement : acceptation, départ, livraison, restitution et problème de code.',
         icon: '/icons/icon-192.png',
       });
     } catch { /* notification de test refusée malgré la permission */ }
   };
 
   const saveName = async () => {
+    if (name.trim().length < 2) { setNameError('Nom trop court (2 caractères minimum).'); return; }
+    if (name.trim().length > 80) { setNameError('Nom trop long (80 caractères maximum).'); return; }
     setSaving(true);
     setNameError('');
     try {
       const ok = await store.updateMyName(name);
       setSaved(ok);
-      if (!ok) setNameError('Le nom n’a pas pu être enregistré. Vérifiez votre connexion et réessayez.');
+      if (!ok) setNameError('Le nom n’a pas pu être enregistré (2 à 80 caractères). Vérifiez votre connexion et réessayez.');
     } catch (e) {
       setNameError(`Le nom n’a pas pu être enregistré : ${errText(e)}`);
     } finally {
@@ -842,7 +963,7 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
     <div className="space-y-4">
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
         <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Nom affiché</div>
-        <input value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} className={`${inputCls} mt-2`} />
+        <input value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setSaved(false); }} placeholder="Nom affiché (80 caractères maximum)" className={`${inputCls} mt-2`} />
         <button
           onClick={() => void saveName()}
           disabled={saving || !name.trim() || name.trim() === currentProfile?.name}
@@ -865,7 +986,8 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
             </div>
             <div className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
               Alerte du navigateur quand un livreur accepte votre course, récupère le colis,
-              part en livraison ou la termine. <b>Application fermée, aucune alerte n’est envoyée</b> pour
+              part en livraison, la termine, ou quand une restitution / un problème de code est enregistré.
+              <b> Application fermée, aucune alerte n’est envoyée</b> pour
               le moment — gardez l’application ouverte pendant votre livraison.
               {permission === 'denied' && ' Permission actuellement refusée dans ce navigateur.'}
               {permission === 'unsupported' && ' Non disponible dans ce navigateur.'}
@@ -899,9 +1021,8 @@ function SecuritySection() {
   const store = useStore();
   const { currentProfile } = store;
   const profileAny = (currentProfile ?? {}) as AnyRow;
-  const [email, setEmail] = useState<string>(
-    profileAny.recoveryEmail ?? profileAny.recovery_email ?? '',
-  );
+  const savedRecoveryEmail = String(profileAny.recoveryEmail ?? profileAny.recovery_email ?? '').trim();
+  const [email, setEmail] = useState<string>(savedRecoveryEmail);
   const [emailMsg, setEmailMsg] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
   const [currentPw, setCurrentPw] = useState('');
@@ -917,6 +1038,10 @@ function SecuritySection() {
   /** E-mail de récupération : store si prévu, sinon RPC, sinon message honnête. */
   const saveEmail = async () => {
     const value = email.trim().toLowerCase();
+    if (value.length > 120) {
+      setEmailMsg('Adresse e-mail trop longue (120 caractères maximum).');
+      return;
+    }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
       setEmailMsg('Adresse e-mail invalide : vérifiez-la (ex. nom@exemple.com).');
       return;
@@ -1001,9 +1126,21 @@ function SecuritySection() {
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
           Votre connexion se fait par numéro de téléphone. Ajoutez un e-mail que vous consultez
           vraiment : il permettra de prouver que le compte est à vous en cas de mot de passe perdu.
+          Aucun lien automatique ne peut y être envoyé : en cas d’oubli, contactez le support WhatsApp
+          depuis le numéro du compte.
         </p>
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email"
-          autoComplete="email" placeholder="votre@email.com" className={`${inputCls} mt-3`} />
+        {savedRecoveryEmail ? (
+          <p className="text-sm font-semibold text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2">
+            ✅ E-mail de récupération déjà enregistré : {savedRecoveryEmail}
+          </p>
+        ) : (
+          <p className="text-sm font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
+            ⚠️ Aucun e-mail de récupération enregistré pour le moment. Enregistrez-en un ici : sans lui,
+            prouver que le compte est à vous sera plus difficile.
+          </p>
+        )}
+        <input value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email"
+          autoComplete="email" placeholder="votre@email.com (120 caractères maximum)" className={`${inputCls} mt-3`} />
         {emailMsg && <p className="text-sm font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{emailMsg}</p>}
         <button onClick={() => void saveEmail()} disabled={emailBusy || !email.trim()}
           className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm">
@@ -1050,8 +1187,8 @@ function SecuritySection() {
           doit le saisir à la remise, et c’est ce code — vérifié par nos serveurs — qui clôture la course.
         </p>
         <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
-          <li>🔒 Après 5 codes incorrects, la saisie se bloque et vous êtes alerté.</li>
-          <li>🆘 Le livreur peut signaler un « problème de code » : vous en êtes informé dans l’application.</li>
+          <li>🔒 Après 5 codes incorrects, la saisie se bloque ; le blocage est enregistré dans l’application (notification seulement si elle est ouverte et autorisée).</li>
+          <li>🆘 Le livreur peut signaler un « problème de code » : c’est enregistré dans l’application (notification seulement si elle est ouverte et autorisée).</li>
           <li>✅ Filet de sécurité : vous pouvez confirmer la réception vous-même dans le détail.</li>
           <li>⚠️ SOUTRAMOTOR ne vous demandera jamais ce code par téléphone ou par message.</li>
         </ul>
@@ -1074,15 +1211,6 @@ function SecuritySection() {
 
 // ─── Devenir livreur avec le même compte ────────────────────────────────────
 
-function readFileAsDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('lecture du fichier impossible'));
-    reader.readAsDataURL(file);
-  });
-}
-
 function BecomeCourierSection() {
   const store = useStore();
   const { currentProfile } = store;
@@ -1094,50 +1222,56 @@ function BecomeCourierSection() {
   const [idCardBack, setIdCardBack] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  const [msgKind, setMsgKind] = useState<'success' | 'warning' | 'error'>('error');
   const [done, setDone] = useState(false);
 
   const pick = async (file: File | undefined, setter: (v: string) => void, label: string) => {
     if (!file) return;
-    if (!file.type.startsWith('image/')) { setMsg(`${label} : choisissez une image (photo).`); return; }
-    if (file.size > 4 * 1024 * 1024) {
-      setMsg(`${label} : image trop lourde (4 Mo maximum). Reprenez la photo de plus loin ou réduisez-la.`);
-      return;
-    }
-    try { setter(await readFileAsDataUrl(file)); setMsg(''); }
-    catch (e) { setMsg(`${label} : ${errText(e)}`); }
+    // Même compression qu’à l’inscription livreur (1600 px, JPEG 0,85,
+    // 8 Mo max avant compression) : plus d’envoi brut qui échouait.
+    fileToDataUrl(file, (url) => { setter(url); setMsg(''); }, (m) => {
+      setMsgKind('error');
+      setMsg(`${label} : ${m}`);
+    });
   };
 
   const submit = async () => {
     setMsg('');
-    if (!plate.trim()) return setMsg('La plaque de la moto est obligatoire.');
-    if (!zone.trim()) return setMsg('Votre zone / quartier d’activité est obligatoire.');
+    setMsgKind('error');
+    if (plate.trim().length < 4 || plate.trim().length > 20) return setMsg('La plaque de la moto est obligatoire (4 à 20 caractères).');
+    if (!city) return setMsg('Choisissez votre ville d’activité.');
+    if (!zone.trim() || zone.trim().length > 80) return setMsg('Votre zone / quartier d’activité est obligatoire (80 caractères maximum).');
     if (!photo) return setMsg('Votre photo est obligatoire (visage bien visible).');
     if (!idCard) return setMsg('La photo du RECTO de votre pièce d’identité (CNI ou permis) est obligatoire.');
     if (!idCardBack) return setMsg('La photo du VERSO de votre pièce d’identité est obligatoire : retournez votre pièce.');
     setBusy(true);
     try {
-      const anyStore = store as AnyRow;
-      const become = anyStore.becomeCourier ?? anyStore.requestCourierRole ?? anyStore.convertToCourier;
-      if (typeof become === 'function') {
-        const res = await become({
-          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
-        });
-        if (typeof res === 'string' && res) throw new Error(res);
-        if (res === false) throw new Error('demande refusée par le serveur');
-      } else {
-        // Même compte, même numéro : on crée le dossier livreur rattaché à
-        // ce profil. Le rôle et l’abonnement s’activent ensuite côté serveur.
-        const res = await (store as AnyRow).registerCourier({
-          name: currentProfile?.name ?? '', phone: currentProfile?.phone ?? '',
-          plate: plate.trim(), city, zone: zone.trim(), photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
-        });
-        if (typeof res === 'string' && res) throw new Error(res);
-        if (res === false) throw new Error('dossier refusé par le serveur');
+      const result = await store.registerCourier({
+        name: currentProfile?.name ?? '', phone: currentProfile?.phone ?? '',
+        plate: plate.trim().toUpperCase(), city, zone: zone.trim(),
+        photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
+      });
+      if (result.status === 'error') {
+        setDone(false);
+        setMsgKind('error');
+        setMsg(result.message ?? 'Votre dossier n’a pas pu être enregistré. Réessayez, ou demandez de l’aide au support WhatsApp.');
+        return;
       }
+      // Succès ou avertissement : le dossier EST enregistré. Un message
+      // IA/avertissement n’est jamais présenté comme un échec.
       setDone(true);
-      setMsg('✅ Dossier livreur enregistré sur ce même compte, avec le même numéro. La vérification automatique est lancée : dès que le badge « Vérifié » est accordé, activez l’abonnement de 2 000 F/mois dans l’espace livreur pour passer en ligne. Aucun paiement n’est demandé avant validation.');
+      setMsgKind(result.status);
+      setMsg(
+        '✅ Dossier livreur enregistré sur ce même compte, avec le même numéro. '
+        + 'La vérification automatique IA est lancée dès l’envoi (administration en cas de doute) : '
+        + 'dès que le badge « identité vérifiée » est accordé, activez l’abonnement de 2 000 F/mois dans l’espace livreur. '
+        + 'Aucun paiement n’est demandé avant validation.'
+        + (result.message ? ` ${result.message}` : ''),
+      );
     } catch (e) {
-      setMsg(`Enregistrement impossible : ${errText(e)}. Votre compte client reste intact. Réessayez, ou envoyez votre dossier au support WhatsApp (plaque, ville, zone, photo, pièce) en précisant votre numéro de compte : l’équipe rattachera le dossier à ce même compte.`);
+      setDone(false);
+      setMsgKind('error');
+      setMsg(`Enregistrement impossible : ${errText(e)}. Réessayez, ou demandez de l’aide au support WhatsApp en précisant votre numéro de compte.`);
     } finally {
       setBusy(false);
     }
@@ -1160,19 +1294,19 @@ function BecomeCourierSection() {
         </p>
         <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
           <li>1️⃣ Complétez le dossier ci-dessous (plaque, ville, zone, photo, pièce d’identité).</li>
-          <li>2️⃣ Notre équipe contrôle vos documents : le badge « Vérifié » vient après ce contrôle, pas avant.</li>
+          <li>2️⃣ Vérification automatique IA dès l’envoi (administration en cas de doute) : le badge « identité vérifiée » vient après ce contrôle, pas avant.</li>
           <li>3️⃣ Activez l’abonnement, passez en ligne, acceptez des courses.</li>
         </ul>
       </div>
 
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
-        <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())}
-          placeholder="Plaque de la moto (ex. 1234 AB 01)" className={`${inputCls} uppercase`} />
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+          placeholder="Plaque de la moto (ex. 1234 AB 01, 20 caractères max)" className={`${inputCls} uppercase`} />
         <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>
           {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
         </select>
-        <input value={zone} onChange={(e) => setZone(e.target.value)}
-          placeholder="Zone / quartier d’activité (ex. Yopougon, Cocody…)" className={inputCls} />
+        <input value={zone} maxLength={80} onChange={(e) => setZone(e.target.value)}
+          placeholder="Zone / quartier d’activité (ex. Yopougon, Cocody…, 80 caractères max)" className={inputCls} />
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
@@ -1195,10 +1329,11 @@ function BecomeCourierSection() {
         </div>
         <p className="text-[11px] text-neutral-400 leading-relaxed">
           Photo et pièce d’identité obligatoires : aucun livreur n’est anonyme sur SOUTRAMOTOR.
-          Ces documents ne sont visibles que par l’administration pour le contrôle — pas par les
-          clients ni les autres livreurs. Voir « Conditions et confidentialité ».
+          Elles servent au contrôle automatique IA, puis à l’administration en cas de doute — pas aux
+          clients ni aux autres livreurs. Voir « Conditions et confidentialité ».
         </p>
-        {msg && <p className={`text-sm font-semibold rounded-xl px-3 py-2 border ${done ? 'text-green-800 bg-green-50 border-green-200' : 'text-red-700 bg-red-50 border-red-200'}`}>{msg}</p>}
+        <GeminiDisclosure />
+        {msg && <p className={`text-sm font-semibold rounded-xl px-3 py-2 border ${msgKind === 'error' ? 'text-red-700 bg-red-50 border-red-200' : msgKind === 'warning' ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-green-800 bg-green-50 border-green-200'}`}>{msg}</p>}
         <button onClick={() => void submit()} disabled={busy || done}
           className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3 rounded-xl text-sm">
           {busy ? 'Envoi du dossier…' : done ? 'Dossier envoyé ✅' : 'Envoyer mon dossier livreur'}
@@ -1241,7 +1376,7 @@ function LegalSection() {
     {
       title: '4. Livreurs : documents et vérification',
       body: [
-        'Pour accepter des courses, un livreur doit fournir une photo et une pièce d’identité (CNI ou permis de conduire), une plaque de moto, une ville et une zone d’activité, et avoir un abonnement actif. Le badge « Vérifié » n’est accordé qu’après contrôle de ces documents : un contrôle automatique par intelligence artificielle compare la photo et la pièce (visage, nom, lisibilité) et peut valider le dossier ; en cas de doute, l’administration tranche. Le badge peut être retiré si les informations deviennent fausses ou périmées.',
+        'Pour accepter des courses, un livreur doit fournir une photo et une pièce d’identité (CNI ou permis de conduire), une plaque de moto, une ville et une zone d’activité, et avoir un abonnement actif. Le badge « identité vérifiée » concerne uniquement l’identité : un contrôle automatique par intelligence artificielle compare la photo et la pièce (visage, nom, lisibilité) et peut valider le dossier ; en cas de doute, l’administration tranche. La plaque est déclarée par le livreur (format plausible seulement), elle n’est pas vérifiée par le badge. Le badge peut être retiré si les informations deviennent fausses ou périmées.',
         'Le livreur est responsable de sa conduite, de son véhicule, de ses assurances et du respect du code de la route.',
       ],
     },

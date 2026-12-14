@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { useStore } from '../store';
 import { Logo, SupportWhatsAppButton, withTimeout } from '../components/ui';
-import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
+import { frenchServerError, normalizeCiPhone } from '../lib/supabase';
 import InstallAppSection from '../components/InstallApp';
 
 // Écran d'accueil PRODUCTION : connexion / inscription par numéro de
@@ -46,10 +46,12 @@ export default function LoginView({
     }
     if (!password) return 'Entre ton mot de passe.';
     if (mode === 'signup') {
-      if (!name.trim()) return 'Entre ton nom.';
+      if (name.trim().length < 2) return 'Entre ton nom (2 caractères minimum).';
+      if (name.trim().length > 80) return 'Nom trop long : 80 caractères maximum.';
       if (password.length < 8) return 'Mot de passe trop court : 8 caractères minimum.';
       if (password !== password2) return 'Les deux mots de passe ne sont pas identiques : vérifie la confirmation.';
-      if (recoveryEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail.trim())) {
+      if (recoveryEmail.trim().length > 120) return 'E-mail de récupération trop long : 120 caractères maximum.';
+      if (recoveryEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(recoveryEmail.trim())) {
         return 'L’e-mail de récupération n’est pas valide : corrige-le ou laisse le champ vide.';
       }
     }
@@ -70,7 +72,7 @@ export default function LoginView({
     if (mode === 'signup' && /déjà|already|existe|409|registered|utilisé/.test(t)) {
       return 'L’inscription n’a pas pu aboutir avec ces informations. Si tu as déjà un compte, connecte-toi ; sinon, vérifie ton numéro et réessaie.';
     }
-    return raw;
+    return frenchServerError(raw, 'L’opération n’a pas abouti. Vérifie les informations puis réessaie.');
   };
 
   const submit = async () => {
@@ -88,19 +90,25 @@ export default function LoginView({
         setError(friendlyError(err));
         return;
       }
-      // Inscription réussie : enregistrer l’e-mail de récupération si fourni
-      // (fonction du store si présente, sinon RPC). Échec non bloquant ici :
-      // l’utilisateur pourra l’ajouter dans la sécurité de son compte.
-      if (mode === 'signup' && recoveryEmail.trim()) {
-        const value = recoveryEmail.trim().toLowerCase();
-        try {
-          const anyStore = store as unknown as Record<string, unknown>;
-          const fn = anyStore.setRecoveryEmail as ((e: string) => Promise<unknown>) | undefined;
-          if (fn) await withTimeout(Promise.resolve(fn.call(anyStore, value)), 8_000);
-          else await withTimeout(Promise.resolve(requireSupabase().rpc('set_recovery_email', { p_email: value })), 8_000);
-        } catch {
-          /* à réessayer depuis l’écran de sécurité du compte */
+      // Inscription réussie : enregistrer l’e-mail de récupération si fourni.
+      // S’il est absent ou si l’enregistrement échoue, avertissement visible
+      // et persistant après le changement d’écran (bandeau dans App.tsx).
+      if (mode === 'signup') {
+        let recoverySaved = false;
+        if (recoveryEmail.trim()) {
+          const value = recoveryEmail.trim().toLowerCase();
+          try {
+            const res = await withTimeout(Promise.resolve(store.setRecoveryEmail(value)), 8_000);
+            recoverySaved = res === null;
+            if (!recoverySaved) setError(`Compte créé, mais e-mail de récupération non enregistré : ${res}`);
+          } catch {
+            setError('Compte créé, mais e-mail de récupération non enregistré (connexion). Ajoute-le dans Sécurité de ton compte.');
+          }
         }
+        try {
+          if (recoverySaved) window.sessionStorage.removeItem('soutra-recovery-email-warning');
+          else window.sessionStorage.setItem('soutra-recovery-email-warning', '1');
+        } catch { /* le message ci-dessus reste visible si l’écran ne change pas */ }
       }
       // En cas de succès, la session change et App.tsx affiche l'espace du rôle.
     } catch {
@@ -110,40 +118,29 @@ export default function LoginView({
     }
   };
 
-  // Mot de passe oublié : lien envoyé à l’e-mail de récupération du compte.
-  // Message TOUJOURS générique (aucune énumération) ; le support WhatsApp
-  // reste l’issue si aucun e-mail n’avait été enregistré.
+  // Mot de passe oublié : AUCUN lien automatique (compte identifié par le
+  // téléphone). L’e-mail enregistré est une preuve d’identité auprès du
+  // support, qui vérifie puis réinitialise. Aucune énumération de comptes.
   const submitForgot = async () => {
     if (forgotBusy) return;
     const email = forgotEmail.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      setForgotMsg('Entre l’e-mail de récupération que tu avais enregistré sur ton compte.');
+    if (email.length > 120) {
+      setForgotMsg('E-mail trop long : 120 caractères maximum.');
+      return;
+    }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+      setForgotMsg('Vérifie l’e-mail de récupération que tu avais enregistré, ou laisse le champ vide et contacte directement le support.');
       return;
     }
     setForgotBusy(true);
     setForgotMsg('');
     try {
-      const anyStore = store as unknown as Record<string, unknown>;
-      const fn = anyStore.requestPasswordReset as ((...a: unknown[]) => Promise<unknown>) | undefined;
-      if (fn) {
-        await withTimeout(Promise.resolve(fn.call(anyStore, email)), 15_000);
-      } else {
-        await withTimeout(
-          Promise.resolve(
-            requireSupabase().auth.resetPasswordForEmail(email, {
-              redirectTo: `${window.location.origin}/`,
-            }),
-          ),
-          15_000,
-        );
-      }
+      const msg = await withTimeout(Promise.resolve(store.requestPasswordReset(email)), 15_000);
+      setForgotMsg(msg ?? 'Aucun lien automatique ne peut être envoyé : contacte le support WhatsApp ci-dessous depuis le numéro du compte.');
     } catch {
-      // Même message dans tous les cas : ne pas révéler si le compte existe.
+      setForgotMsg('Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone, et l’e-mail de récupération n’est qu’une preuve d’identité. Contacte le support WhatsApp ci-dessous depuis le numéro du compte, en indiquant cet e-mail si tu en avais enregistré un.');
     } finally {
       setForgotBusy(false);
-      setForgotMsg(
-        'Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone, et l’e-mail de récupération n’est qu’une preuve d’identité. Contacte le support WhatsApp ci-dessous depuis le numéro du compte, en indiquant cet e-mail : l’administration vérifiera ton identité puis réinitialisera ton mot de passe.',
-      );
     }
   };
 
@@ -226,8 +223,9 @@ export default function LoginView({
               <User className="w-5 h-5 text-neutral-400 shrink-0" />
               <input
                 value={name}
+                maxLength={80}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={role === 'courier' ? 'Ex. Kouadio N’Guessan' : 'Ex. Aïcha Koné'}
+                placeholder={role === 'courier' ? 'Ex. Kouadio N’Guessan (80 caractères max)' : 'Ex. Aïcha Koné (80 caractères max)'}
                 className={inputCls}
               />
             </div>
@@ -240,6 +238,7 @@ export default function LoginView({
             <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
             <input
               value={phone}
+              maxLength={20}
               onChange={(e) => setPhone(e.target.value)}
               inputMode="tel"
               autoComplete="tel"
@@ -297,8 +296,9 @@ export default function LoginView({
                 <input
                   type="email"
                   value={recoveryEmail}
+                  maxLength={120}
                   onChange={(e) => setRecoveryEmail(e.target.value)}
-                  placeholder="ton@email.ci — pour récupérer ton mot de passe"
+                  placeholder="ton@email.ci — preuve d’identité (120 caractères max)"
                   autoComplete="email"
                   className={inputCls}
                 />
@@ -321,16 +321,19 @@ export default function LoginView({
         )}
         {mode === 'login' && showForgot && (
           <div className="mt-3 bg-brand-light border border-brand/30 rounded-2xl p-4">
-            <p className="text-sm font-black text-neutral-900">Récupérer ton mot de passe</p>
+            <p className="text-sm font-black text-neutral-900">Mot de passe oublié : comment récupérer ton compte</p>
             <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
-              Entre l’e-mail de récupération enregistré sur ton compte : tu recevras un lien pour
-              choisir un nouveau mot de passe.
+              Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro
+              de téléphone. Si tu avais enregistré un e-mail de récupération, indique-le ici comme
+              preuve d’identité, puis contacte le support WhatsApp depuis le numéro du compte :
+              l’administration vérifiera ton identité avant de réinitialiser ton mot de passe.
             </p>
             <input
               type="email"
               value={forgotEmail}
+              maxLength={120}
               onChange={(e) => setForgotEmail(e.target.value)}
-              placeholder="Ton e-mail de récupération"
+              placeholder="Ton e-mail de récupération, si tu en avais enregistré un (120 max)"
               autoComplete="email"
               className="mt-3 w-full border-2 border-white rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm bg-white"
             />
@@ -340,7 +343,7 @@ export default function LoginView({
               disabled={forgotBusy}
               className="w-full mt-2 bg-neutral-900 disabled:bg-neutral-400 text-white font-black py-3 rounded-xl text-sm transition"
             >
-              {forgotBusy ? 'Envoi…' : 'Recevoir le lien de récupération'}
+              {forgotBusy ? 'Patiente…' : 'Voir comment récupérer mon compte'}
             </button>
             {forgotMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{forgotMsg}</p>}
             <p className="text-xs text-neutral-600 mt-3 leading-relaxed">
@@ -374,15 +377,15 @@ export default function LoginView({
           {mode === 'signup' ? (
             <>
               <p className="font-bold text-neutral-800 mb-1">Ton compte est lié à ton numéro</p>
-              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération pour pouvoir réinitialiser ton mot de passe tout seul en cas d’oubli.</p>
+              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération comme preuve d’identité : aucun lien automatique ne peut y être envoyé, le support vérifiera ton identité en cas d’oubli.</p>
               {role === 'courier' && (
-                <p className="mt-1">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « livreur vérifié » arrive après le contrôle de tes documents par l’administration.</p>
+                <p className="mt-1">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « identité vérifiée » arrive après la vérification automatique IA photo/pièce (administration en cas de doute) ; la plaque reste déclarée, non vérifiée.</p>
               )}
             </>
           ) : (
             <>
               <p className="font-bold text-neutral-800 mb-1">Mot de passe oublié ?</p>
-              <p>Utilise « Mot de passe oublié ? » ci-dessus avec ton e-mail de récupération, ou contacte le support sur WhatsApp.</p>
+              <p>Aucun lien automatique ne peut être envoyé. Utilise « Mot de passe oublié ? » ci-dessus, puis contacte le support sur WhatsApp depuis le numéro du compte, avec ton e-mail de récupération comme preuve si tu en avais enregistré un.</p>
             </>
           )}
         </div>

@@ -3,7 +3,7 @@ import {
   CheckCircle2, Copy, Download, MessageCircle, Share2, Smartphone, X,
 } from 'lucide-react';
 import {
-  canPromptInstall, isNativeShell, isStandalone, promptInstall, subscribeInstall,
+  canPromptInstall, isIosDevice, isNativeShell, isStandalone, promptInstall, subscribeInstall,
 } from '../lib/install';
 import { APP_VERSION, isNewerVersion } from '../lib/version';
 
@@ -22,7 +22,7 @@ function appPublicUrl(): string {
 }
 
 const SHARE_TEXT =
-  '🚀 SOUTRAMOTOR — la livraison moto en Côte d’Ivoire ! Envoyez vos colis en quelques minutes, suivi GPS et livreurs vérifiés. Téléchargez l’application ici :';
+  '🚀 SOUTRAMOTOR — la livraison moto en Côte d’Ivoire ! Envoyez vos colis en quelques minutes, suivi GPS et identité des livreurs vérifiée (plaque déclarée). Ouvrez SOUTRAMOTOR ici, puis installez-le sur l’écran d’accueil si vous voulez :';
 
 export default function InstallAppSection() {
   const promptAvailable = useSyncExternalStore(subscribeInstall, canPromptInstall, () => false);
@@ -45,11 +45,23 @@ export default function InstallAppSection() {
   const [showHelp, setShowHelp] = useState(false);
   const [copied, setCopied] = useState(false);
   const [shareMsg, setShareMsg] = useState('');
+  const [installMsg, setInstallMsg] = useState('');
+  const ios = isIosDevice();
 
   const onInstall = async () => {
+    setInstallMsg('');
+    if (ios) { setShowHelp(true); return; }
     if (promptAvailable) {
-      const outcome = await promptInstall();
-      if (outcome === 'dismissed') setShowHelp(true);
+      try {
+        const outcome = await promptInstall();
+        if (outcome === 'dismissed' || outcome === 'unavailable') {
+          setShowHelp(true);
+          setInstallMsg('L’installation automatique n’a pas démarré : suivez l’installation manuelle ci-dessous.');
+        }
+      } catch {
+        setShowHelp(true);
+        setInstallMsg('L’installation automatique a échoué : suivez l’installation manuelle ci-dessous.');
+      }
     } else {
       setShowHelp((v) => !v);
     }
@@ -103,8 +115,9 @@ export default function InstallAppSection() {
             onClick={() => void onInstall()}
             className="w-full mt-3 bg-brand hover:bg-brand-dark text-white font-black py-3 rounded-2xl text-sm transition"
           >
-            📲 Installer / Télécharger l’application
+            {ios ? '📲 Installer sur l’écran d’accueil (Safari)' : '📲 Installer / Télécharger l’application'}
           </button>
+          {installMsg && <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">{installMsg}</p>}
 
           {showHelp && (
             <div className="mt-3 bg-brand-light border border-brand/20 rounded-xl px-3.5 py-3 text-[13px] text-neutral-700 leading-relaxed">
@@ -133,18 +146,28 @@ export default function InstallAppSection() {
             </div>
           )}
 
-          <a
-            href={APK_URL}
-            download
-            className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2"
-          >
-            <Download className="w-4 h-4" /> Télécharger l’APK Android
-          </a>
-          <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
-            Le fichier APK s’installe directement sur Android, sans Play Store.
-            Vous pouvez le transférer à un autre téléphone par <b>Xender</b> (ou Bluetooth) :
-            à l’installation, autorisez les « sources inconnues » si le téléphone le demande.
-          </p>
+          {!ios && (
+            <>
+              <a
+                href={APK_URL}
+                download
+                className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2"
+              >
+                <Download className="w-4 h-4" /> Télécharger l’APK Android
+              </a>
+              <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+                Le fichier APK s’installe directement sur Android, sans Play Store.
+                Vous pouvez le transférer à un autre téléphone Android par <b>Xender</b> (ou Bluetooth) :
+                à l’installation, autorisez les « sources inconnues » si le téléphone le demande.
+              </p>
+            </>
+          )}
+          {ios && (
+            <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+              Sur iPhone/iPad, pas d’APK Android : ouvrez ce lien dans Safari, puis Partager →
+              « Sur l’écran d’accueil ».
+            </p>
+          )}
         </>
       )}
 
@@ -173,10 +196,12 @@ export default function InstallAppSection() {
         {shareMsg && (
           <p className="text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{shareMsg}</p>
         )}
-        <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
-          Astuce : le fichier APK peut aussi passer de téléphone à téléphone par Xender —
-          pratique pour les livreurs sans connexion.
-        </p>
+        {!ios && (
+          <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
+            Astuce Android : le fichier APK peut aussi passer de téléphone à téléphone par Xender —
+            pratique pour les livreurs sans connexion.
+          </p>
+        )}
       </div>
     </div>
   );

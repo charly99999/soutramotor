@@ -30,12 +30,15 @@
 // Erreur Gemini non technique (autre 4xx) et images illisibles :
 // décision enregistrée via la RPC, essai compté.
 //
-// Refus admin non contournable : tranché par le SQL, pas ici. Même
-// empreinte que le dossier refusé ⇒ claim refusé
-// ('admin_refused_same_dossier') ou record 'admin_refused'. Dossier
-// DIFFÉRENT ⇒ re-contrôle autorisé ; si l'IA ne valide pas, le SQL
-// répond 'ok_refusal_kept' et le refus reste en place ; seule une
-// validation IA du nouveau dossier lève le refus.
+// Refus admin non contournable : tranché par le SQL, pas ici. Sans
+// empreinte perceptuelle fiable (pas de décodeur d'image en Edge), un
+// refus admin non levé bloque TOUT re-contrôle IA, nouveau dossier ou
+// non (recompression/pixel/format de plaque ne contournent rien) :
+// claim refusé ('admin_refused_admin_only') ou record 'admin_refused'.
+// Le livreur peut renvoyer un nouveau dossier ; seule l'administration
+// lève le refus après examen. Message affiché aligné, honnête.
+// Badge = identité seulement : la plaque est déclarée, non
+// photographiée, donc non vérifiée (format plausible seulement).
 //
 // Décisions : « valide » / « a_verifier_admin » (doute : Marc tranche,
 // jamais de refus définitif auto) / « a_renvoyer » (cas évidents).
@@ -160,9 +163,13 @@ async function imageToInline(
   }
   let res: Response;
   try {
-    res = await fetch(u, { signal: AbortSignal.timeout(10_000) });
+    // redirect: 'error' — aucune redirection vers un autre hôte (SSRF).
+    res = await fetch(u, {
+      signal: AbortSignal.timeout(10_000),
+      redirect: 'error',
+    });
   } catch {
-    return { ok: false, technical: true }; // réseau/timeout stockage
+    return { ok: false, technical: true }; // réseau/timeout/redirection
   }
   if (!res.ok) {
     const technical =
@@ -170,13 +177,39 @@ async function imageToInline(
       res.status >= 500;
     return { ok: false, technical };
   }
+  const declaredLength = Number(res.headers.get('content-length') ?? '');
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_IMAGE_BYTES) {
+    await res.body?.cancel().catch(() => undefined);
+    return { ok: false, technical: false };
+  }
+  // Lecture en flux bornée : on coupe dès le plafond dépassé, sans
+  // charger une image géante en mémoire.
   let buf: Uint8Array;
   try {
-    buf = new Uint8Array(await res.arrayBuffer());
+    if (!res.body) return { ok: false, technical: true };
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > MAX_IMAGE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, technical: false };
+      }
+      chunks.push(value);
+    }
+    buf = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+      buf.set(chunk, offset);
+      offset += chunk.length;
+    }
   } catch {
     return { ok: false, technical: true };
   }
-  if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
+  if (buf.length === 0) {
     return { ok: false, technical: false };
   }
   const mime = (res.headers.get('content-type') ?? 'image/jpeg')
@@ -227,7 +260,7 @@ Réponds UNIQUEMENT en JSON avec exactement ces champs :
   "faceMatchScore": number,      // 0-100 : probabilité que les deux visages soient la même personne. Sois prudent : en cas de doute, note bas.
   "nameMatch": "exact" | "partiel" | "different" | "illisible", // ton avis, revérifié en code
   "nameRead": string,            // nom complet lu sur la pièce, "" si illisible
-  "platePlausible": boolean,     // la plaque déclarée a un format ivoirien plausible
+  "platePlausible": boolean,     // FORMAT de la plaque déclarée plausible (aucune photo de plaque : ne prétends pas l'avoir vue)
   "reasons": string[]            // 1 à 3 observations courtes en français
 }
 Ne devine jamais : ce que tu ne vois pas clairement est "illisible"/false,
@@ -333,14 +366,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
     'Vérification automatique indisponible pour le moment : ton dossier reste transmis à l’administration SOUTRAMOTOR pour vérification manuelle.';
   const refuseMessage =
     'Ton dossier a été refusé par l’administration SOUTRAMOTOR. ' +
-    'La vérification automatique ne peut pas revenir sur cette décision : ' +
-    'renvoie une nouvelle photo et une nouvelle pièce (recto et verso), ' +
-    'ou contacte l’administration.';
+    'La vérification automatique ne peut pas revenir sur cette ' +
+    'décision, même avec de nouveaux documents : renvoie une nouvelle ' +
+    'photo et une nouvelle pièce (recto et verso), puis contacte ' +
+    'l’administration — elle seule peut lever le refus après examen.';
   const suspendedMessage = 'Compte suspendu : contacte l’administration.';
   const incompleteMessage =
     'Dossier incomplet : photo, pièce d’identité recto ET verso et plaque sont obligatoires.';
   const decisionMessages = {
-    valide: '✅ Dossier validé automatiquement : tu peux maintenant payer ton abonnement et travailler.',
+    valide: '✅ Identité validée automatiquement (photo, pièce et nom concordants ; plaque déclarée au format plausible, non photographiée) : tu peux maintenant payer ton abonnement et travailler.',
     a_verifier_admin: 'Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR. Tu pourras payer dès validation — aucun argent ne t’est demandé avant.',
     a_renvoyer: 'Tes documents ne sont pas lisibles : renvoie une photo nette de ton visage et de ta pièce d’identité recto et verso, puis relance la vérification.',
   } as const;
@@ -470,8 +504,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const claim = claimData as ClaimResult;
     if (claim.claimed !== true) {
       switch (claim.reason) {
+        case 'admin_refused_admin_only':
         case 'admin_refused_same_dossier':
           return json(req, { decision: 'refuse', status: 'refuse', message: refuseMessage });
+        case 'incomplete_dossier':
+          return json(req, { decision: 'a_renvoyer', message: incompleteMessage });
         case 'same_dossier_already_checked':
           return alreadyCheckedResponse(c0.verification_status);
         case 'already_in_progress':
@@ -562,10 +599,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
             decision: 'refuse',
             status: 'refuse',
             aiDecision: decision,
-            message:
-              'Ton nouveau dossier a été examiné, mais le refus de ' +
-              'l’administration SOUTRAMOTOR reste en place : contacte ' +
-              'l’administration, ou renvoie des documents différents.',
+            message: refuseMessage,
           });
         case 'admin_refused':
           claimSettled = true;
@@ -649,13 +683,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       await releaseClaim('suspended_before_gemini');
       return json(req, { decision: 'a_verifier_admin', message: suspendedMessage });
     }
-    // Refus admin posé entre le claim et Gemini sur CE dossier
-    // (empreinte refusée = empreinte réservée, ou legacy sans
-    // empreinte) : on n'appelle pas Gemini, on libère l'essai.
-    // Empreinte refusée différente = nouveau dossier : le SQL a
-    // autorisé le re-contrôle, on continue.
-    if ((c.verification_status === 'refuse' || c.verification_refused_at) &&
-        (!c.refused_dossier_hash || c.refused_dossier_hash === claimHash)) {
+    // Refus admin posé entre le claim et Gemini : on n'appelle pas
+    // Gemini, on libère l'essai. Seule l'administration lève un refus.
+    if (c.verification_status === 'refuse' || c.verification_refused_at) {
       await releaseClaim('admin_refused_before_gemini');
       return json(req, { decision: 'refuse', status: 'refuse', message: refuseMessage });
     }

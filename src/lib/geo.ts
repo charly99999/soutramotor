@@ -215,13 +215,40 @@ export function deliveryDistanceError(
   return null;
 }
 
-export async function geocodeAddress(query: string, city: string, opts: GeoFetchOptions = {}): Promise<LatLng | null> {
+export interface GeocodeResult {
+  point: LatLng;
+  /** 'area_center' = centre du quartier reconnu (point approximatif, à
+   *  signaler et à déplacer) ; 'address' = résultat Nominatim précis. */
+  kind: 'area_center' | 'address';
+  /** Nom du quartier reconnu quand kind = 'area_center', sinon null. */
+  areaName: string | null;
+  /** Libellé cohérent avec le point (suffixe « centre de X » si approximatif). */
+  label: string;
+}
+
+/**
+ * Géocodage détaillé (M11) : dit si le point est le CENTRE d'un quartier
+ * du dictionnaire (approximatif) ou une adresse Nominatim, pour que
+ * l'écran le signale et garde libellé et point cohérents.
+ */
+export async function geocodeAddressDetailed(
+  query: string, city: string, opts: GeoFetchOptions = {},
+): Promise<GeocodeResult | null> {
   // C16 : le dictionnaire ne connaît que des quartiers d'Abidjan. Il ne
   // doit JAMAIS répondre pour une autre ville (« Bouaké + Angré » donnait
   // les coordonnées d'Abidjan, dispatchées aux livreurs de Bouaké).
   if (normalizeText(city) === 'abidjan') {
     const area = findArea(query);
-    if (area) return { lat: area.lat, lng: area.lng };
+    if (area) {
+      const base = query.trim();
+      const already = normalizeText(base).includes('centre de');
+      return {
+        point: { lat: area.lat, lng: area.lng },
+        kind: 'area_center',
+        areaName: area.name,
+        label: already ? base : `${base} (centre de ${area.name} — point à préciser)`,
+      };
+    }
   }
   try {
     const url =
@@ -237,13 +264,23 @@ export async function geocodeAddress(query: string, city: string, opts: GeoFetch
         const point = { lat, lng };
         // Résultat hors de la ville choisie = lieu homonyme ailleurs :
         // on le refuse plutôt que d'envoyer les livreurs dans une autre ville.
-        return isPointInCity(point, city) ? point : null;
+        return isPointInCity(point, city)
+          ? { point, kind: 'address' as const, areaName: null, label: query.trim() }
+          : null;
       }
     }
   } catch {
     // réseau indisponible : on laisse l'utilisateur placer le point à la main
   }
   return null;
+}
+
+/** Géocodage simple (point seul) — préférer geocodeAddressDetailed à l'écran. */
+export async function geocodeAddress(
+  query: string, city: string, opts: GeoFetchOptions = {},
+): Promise<LatLng | null> {
+  const r = await geocodeAddressDetailed(query, city, opts);
+  return r?.point ?? null;
 }
 
 /**
@@ -393,11 +430,11 @@ export function priceForDistance(distanceKm: number): number {
 
 /**
  * PLANCHER SERVEUR (soutra_price_floor, migration dispatch) : le serveur
- * stocke greatest(prix_app, plancher) où le plancher est calculé sur la
- * distance à vol d'oiseau × 1,0 (migration finales C10). Le prix AFFICHÉ doit donc être ce
- * maximum, sinon le client voit un prix puis paie plus (audit C10 :
- * route « droite » 11 km pour 10 km à vol d'oiseau → 1 600 F affichés,
- * 1 750 F stockés).
+ * REJETTE tout prix sous le plancher calculé sur la distance à vol
+ * d'oiseau × 1,0 (il ne stocke pas greatest(prix, plancher)). Le prix
+ * affiché/envoyé doit donc être au moins ce plancher, sinon la demande
+ * est refusée après coup. Le repli distance routière, lui, est
+ * haversine × 1,35 (roadRoute) — à ne pas confondre avec le plancher.
  *   standard = max(800, plafond50(600 + 90 × haversine))
  *   urgent   = max(1200, plafond50(standard × 1,5))
  */
@@ -409,8 +446,9 @@ export function serverPriceFloor(haversineDistanceKm: number, speed: DeliverySpe
 }
 
 /**
- * Prix FINAL d'une course : celui qui sera réellement stocké par le
- * serveur. = max(prix sur distance routière, plancher serveur).
+ * Prix FINAL d'une course : max(prix sur distance routière — repli
+ * haversine × 1,35 si OSRM muet —, plancher serveur haversine × 1,0).
+ * Envoyer au moins le plancher évite le rejet serveur sous-plancher.
  */
 export function finalPriceForRoute(
   pickup: LatLng,
@@ -493,7 +531,7 @@ export async function makePriceQuote(
     ...input,
     key: priceQuoteKey(input),
     distanceKm: route.distanceKm,
-    // Prix final = prix stocké par le serveur (plancher inclus, C10).
+    // Prix final ≥ plancher serveur ×1,0 (sinon rejet serveur) ; repli route ×1,35.
     price: finalPriceForRoute(input.pickup, input.dropoff, route.distanceKm, 'standard'),
     source: route.source,
     computedAt: Date.now(),

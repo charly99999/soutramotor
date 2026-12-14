@@ -8,8 +8,10 @@
 //   • Vitesses : 'standard' et 'urgent'.
 //   • Prix standard = max(800, plafond50(600 + 90 × km_route_estimée)).
 //     Prix urgent   = max(1200, plafond50(standard × 1,5)).
-//     Ici `distanceKm` est la distance ROUTIÈRE estimée (OSRM, ou repli
-//     haversine × 1,25 comme le plancher serveur). 100 % pour le livreur.
+//     Ici `distanceKm` est la distance ROUTIÈRE estimée (OSRM ; repli
+//     prix haversine × 1,35 dans geo.ts). Le plancher serveur, lui, est
+//     haversine × 1,0 et le serveur REJETTE tout prix sous ce plancher.
+//     100 % pour le livreur.
 //   • Vagues d'offres : vague 1 = 3 livreurs, vague 2 = 5 suivants,
 //     vague 3 = 10 suivants, ensuite liste ouverte (dispatch_open).
 //   • Une offre expire après 30 s. Refuser ou laisser expirer est GRATUIT :
@@ -20,7 +22,9 @@
 //   • Détour (1 active standard + 1 nouvelle standard) : on énumère tous
 //     les ordres de points restants en respectant retrait avant livraison
 //     pour chaque course, départ = position fraîche du livreur (sinon le
-//     retrait de la course active). Distances haversine × 1,25 à 25 km/h.
+//     retrait de la course active). Distances de détour haversine × 1,25
+//     à 25 km/h (estimation de détour uniquement : ni plancher prix ×1,0,
+//     ni repli prix ×1,35).
 //     Pour chaque course, le retard d'arrivée estimé par rapport à son
 //     trajet direct (depuis le même départ) doit être ≤ 15 min OU ≤ 30 %
 //     de la durée directe. On retient l'ordre qui minimise le pire retard
@@ -43,7 +47,8 @@ export const WAVE_SIZES: readonly number[] = [3, 5, 10];
 /** Une position GPS est « fraîche » pendant 5 minutes (tri des offres). */
 export const FRESH_POSITION_MS = 5 * 60_000;
 
-/** Majoration haversine → route estimée (même facteur que le plancher SQL). */
+/** Majoration haversine → route estimée pour les DÉTOURS uniquement
+ *  (plancher prix serveur = ×1,0 avec rejet en dessous ; repli prix = ×1,35). */
 export const ROAD_FACTOR = 1.25;
 
 /** Vitesse moyenne prudente d'une moto en ville, pour les estimations. */
@@ -94,7 +99,7 @@ export function haversineKm(a: LatLng, b: LatLng): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Durée estimée d'un trajet direct a → b, en minutes (haversine × 1,25 à 25 km/h). */
+/** Durée estimée d'un trajet direct a → b, en minutes (détour : haversine × 1,25 à 25 km/h). */
 export function legMinutes(a: LatLng, b: LatLng): number {
   return ((haversineKm(a, b) * ROAD_FACTOR) / URBAN_SPEED_KMH) * 60;
 }

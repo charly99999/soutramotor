@@ -3,7 +3,7 @@ import {
   AlertTriangle, BadgeCheck, Ban, Bike, CheckCircle2, ClipboardList, Eye, EyeOff,
   LifeBuoy, Phone, RefreshCw, Search, ShieldCheck, Ticket, Users, Wallet,
 } from 'lucide-react';
-import { useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive, isToday } from '../store';
+import { useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive, isToday, withServerTimeout } from '../store';
 import type { ReportStatus } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
@@ -11,7 +11,7 @@ import { frenchServerError, supabase } from '../lib/supabase';
 
 // ─── Admin SOUTRAMOTOR (correction audit 2026-12-14) ─────────────────────────
 // Principes appliqués ici :
-//  • Le badge « Vérifié » ne se pose qu'APRÈS visualisation réelle de la
+//  • Le badge « identité vérifiée » ne se pose qu'APRÈS visualisation réelle de la
 //    photo + pièce d'identité (RPC get_courier_documents, admin uniquement),
 //    via admin_verify_courier. Valider un abonnement ne vérifie personne.
 //  • Suspension via suspend_courier (drapeau serveur) : un paiement ne
@@ -36,6 +36,7 @@ type Row = Record<string, any>;
 const REPORT_CATEGORY_LABELS: Record<string, string> = {
   retard: 'Livraison en retard', code: 'Problème de code', colis: 'Colis perdu / abîmé',
   comportement: 'Comportement', paiement: 'Paiement / prix', autre: 'Autre',
+  course: 'Course', compte: 'Compte',
 };
 
 function errText(e: unknown): string {
@@ -85,17 +86,30 @@ function stuckReason(d: Row): string | null {
 
 async function rpc(name: string, args?: Row): Promise<unknown> {
   if (!supabase) throw new Error('Configuration serveur manquante.');
-  const { data, error } = await supabase.rpc(name, args ?? {});
+  const { data, error } = await withServerTimeout(supabase.rpc(name, args ?? {}), 20_000);
   if (error) throw error;
   return data;
 }
-/** Essaie plusieurs signatures de RPC (nom de paramètre) avant d'abandonner. */
-async function rpcTry(name: string, argVariants: Row[]): Promise<unknown> {
-  let last: unknown = null;
-  for (const args of argVariants) {
-    try { return await rpc(name, args); } catch (e) { last = e; }
+/** Codes retour RPC traduits (C-1) : seul le code succès explicite vaut succès, null ≠ succès. */
+function verifyCodeText(code: unknown): string | null {
+  switch (String(code)) {
+    case 'ok': return null;
+    case 'not_admin': return 'Action réservée à l’administration : reconnectez-vous avec le compte admin.';
+    case 'not_found': return 'Livreur introuvable côté serveur : actualisez la liste.';
+    case 'incomplete_dossier': return 'Dossier incomplet côté serveur (photo ou pièce recto/verso manquante) : badge identité non accordé.';
+    case 'dossier_changed': return 'Le dossier a changé depuis que vous l’avez vu : décision refusée. Rechargez les documents, contrôlez les 3 images, puis recommencez.';
+    default: return 'Le serveur n’a pas confirmé la vérification (réponse inattendue) : aucun badge n’a été posé.';
   }
-  throw last;
+}
+function suspendCodeText(code: unknown, suspended: boolean): string | null {
+  switch (String(code)) {
+    case 'ok': return null;
+    case 'already_suspended': return 'Ce livreur est déjà suspendu côté serveur.';
+    case 'not_suspended': return 'Ce livreur n’est pas suspendu côté serveur : rien à lever.';
+    case 'not_admin': return 'Action réservée à l’administration : reconnectez-vous avec le compte admin.';
+    case 'not_found': return 'Livreur introuvable côté serveur : actualisez la liste.';
+    default: return `Le serveur n’a pas confirmé la ${suspended ? 'suspension' : 'dé-suspension'} (réponse inattendue) : état inchangé.`;
+  }
 }
 function firstRow(data: unknown): Row {
   if (Array.isArray(data)) return (data[0] as Row) ?? {};
@@ -152,7 +166,19 @@ function useDebouncedSearch(onResetPage: () => void) {
   return { input, setInput, query };
 }
 
-interface DocsState { photo: string | null; idCard: string | null; idCardBack: string | null; viewed: boolean; error: string; note: string; trace?: string }
+interface DocsState {
+  photo: string | null; idCard: string | null; idCardBack: string | null;
+  /** true seulement après chargement RÉEL des 3 images (M1). */
+  viewed: boolean;
+  loaded: { photo: boolean; idCard: boolean; idCardBack: boolean };
+  loadFailed: string;
+  /** Empreinte des URLs : si le dossier change, l'ancien « vu » est invalidé. */
+  fingerprint: string;
+  /** Empreinte serveur du dossier vu (get_courier_documents.dossier_hash). */
+  dossierHash: string | null;
+  error: string; note: string; trace?: string;
+}
+const emptyLoaded = () => ({ photo: false, idCard: false, idCardBack: false });
 
 export default function AdminHome() {
   const store = useStore();
@@ -189,7 +215,7 @@ export default function AdminHome() {
         const idCol = table === 'saspay_sessions' ? 'session_id' : 'id';
         let q: Row = supabase!.from(table).select(idCol, { count: 'exact', head: true });
         if (build) q = build(q);
-        const { count, error } = await q;
+        const { count, error } = await withServerTimeout(q as PromiseLike<Row>, 20_000);
         return error ? null : count;
       } catch { return null; }
     };
@@ -326,7 +352,7 @@ export default function AdminHome() {
           )}
           <p className="text-[11px] text-neutral-400 mt-4 leading-relaxed">
             Modèle : {formatPrice(SUBSCRIPTION_PRICE)} / mois par livreur, 0 % de commission.
-            Les compteurs viennent du serveur (total réel) ; les listes se chargent par pages de {PAGE_SIZE}.
+            Les compteurs viennent du serveur (total réel) quand ils répondent ; sinon ils sont étiquetés « chargés localement ». Les listes se chargent par pages de {PAGE_SIZE}, plafonds affichés sur chaque liste.
           </p>
         </div>
       )}
@@ -358,7 +384,10 @@ function pickNum(o: Row, keys: string[]): number | null {
   return null;
 }
 function fmtCount(server: number | null | undefined, fallback: number): string {
-  return (server ?? fallback).toLocaleString('fr-FR');
+  // Compteur de repli toujours étiqueté (M16), jamais présenté comme total serveur.
+  return server !== null && server !== undefined
+    ? server.toLocaleString('fr-FR')
+    : `${fallback.toLocaleString('fr-FR')} (chargés localement, total serveur indisponible)`;
 }
 
 interface AdminCtx {
@@ -393,20 +422,20 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
       let { data, count, error } = search.query
         ? { data: null, count: null, error: new Error('search') }
-        : await query;
+        : await withServerTimeout(query as PromiseLike<Row>, 20_000);
       if (error && search.query) {
         // Recherche nom OU téléphone réelle via la RPC admin (la recherche
         // directe ne voyait que le nom, jamais le téléphone).
         // Repli : chercher d'abord les profils, puis leurs fiches livreur.
-        const rpcRes = await supabase.rpc('admin_search_profiles', { p_query: search.query });
+        const rpcRes = await withServerTimeout(supabase.rpc('admin_search_profiles', { p_query: search.query }), 20_000);
         const profs = rpcRes.data; const pErr = rpcRes.error;
         if (pErr) throw pErr;
         const ids = (profs ?? []).map((p: Row) => p.id);
         if (!ids.length) { setRows([]); setTotal(0); setLoadError(''); return; }
         const byId = new Map((profs ?? []).map((p: Row) => [p.id, p]));
-        const res = await supabase.from('couriers').select('id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, rating_avg, rating_count, created_at, referral_code, cancellations_count', { count: 'exact' })
+        const res = await withServerTimeout(supabase.from('couriers').select('id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, rating_avg, rating_count, created_at, referral_code, cancellations_count', { count: 'exact' })
           .in('id', ids).order('created_at', { ascending: false })
-          .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
+          .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1), 20_000);
         if (res.error) throw res.error;
         data = (res.data ?? []).map((c: Row) => ({ ...c, profiles: byId.get(c.id) }));
         count = res.count;
@@ -417,9 +446,9 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       // Abonnement courant de chaque livreur de la page.
       const subsByCourier = new Map<string, Row>();
       if (couriers.length) {
-        const { data: subs } = await supabase.from('subscriptions').select('id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at')
+        const { data: subs } = await withServerTimeout(supabase.from('subscriptions').select('id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at')
           .in('courier_id', couriers.map((c) => c.id))
-          .order('created_at', { ascending: false });
+          .order('created_at', { ascending: false }), 20_000).catch(() => ({ data: null }));
         for (const s of (subs ?? []) as Row[]) {
           const cur = subsByCourier.get(s.courier_id);
           const score = (x: Row) => (x.status === 'actif' && x.ends_at && new Date(x.ends_at).getTime() > Date.now() ? 3
@@ -427,7 +456,20 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
           if (!cur || score(s) > score(cur)) subsByCourier.set(s.courier_id, s);
         }
       }
+      // Téléphones de la page via RPC admin (jamais profiles.phone direct).
+      if (couriers.length && couriers.some((c) => !c.profiles?.phone)) {
+        const { data: profs } = await withServerTimeout(
+          supabase.rpc('admin_get_profiles', { p_ids: couriers.map((c) => c.id) }), 20_000,
+        ).catch(() => ({ data: null }));
+        const byId = new Map(((profs ?? []) as Row[]).map((pr) => [pr.id, pr]));
+        for (const c of couriers) {
+          const pr = byId.get(c.id);
+          if (pr) c.profiles = { ...(c.profiles ?? {}), name: pr.name ?? c.profiles?.name, phone: pr.phone ?? null };
+        }
+      }
       setRows(couriers.map((c) => ({ ...c, _sub: subsByCourier.get(c.id) ?? null })));
+      // Rechargement de liste = dossiers peut-être changés : tout « vu » est invalidé.
+      setDocs({});
       setTotal(count ?? couriers.length);
       setLoadError('');
     } catch (e) {
@@ -439,7 +481,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
   useEffect(() => { void load(); }, [load, reloadTick]);
 
   const viewDocs = (c: Row) => run(`docs-${c.id}`, async () => {
-    setDocs((d) => ({ ...d, [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, error: '', note: 'Chargement des documents…' } }));
+    setDocs((d) => ({ ...d, [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, loaded: emptyLoaded(), loadFailed: '', fingerprint: '', dossierHash: null, error: '', note: 'Chargement des documents…' } }));
     try {
       const trace = await store.getVerificationTrace(c.id).catch(() => null);
       const traceText = trace
@@ -450,10 +492,15 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       const photo = pickStr(o, ['photo_url', 'photoUrl', 'photo', 'profile_photo_url']);
       const idCard = pickStr(o, ['id_card_url', 'idCardUrl', 'id_card', 'identity_url', 'document_url', 'piece_url']);
       const idCardBack = pickStr(o, ['id_card_back_url', 'idCardBackUrl']);
+      const dossierHash = pickStr(o, ['dossier_hash', 'dossierHash']);
       setDocs((d) => ({
         ...d,
         [c.id]: {
-          photo, idCard, idCardBack, viewed: true, error: '', trace: traceText,
+          photo, idCard, idCardBack,
+          viewed: false, loaded: emptyLoaded(), loadFailed: '',
+          fingerprint: `${photo ?? ''}|${idCard ?? ''}|${idCardBack ?? ''}|${dossierHash ?? ''}`,
+          dossierHash,
+          error: '', trace: traceText,
           note: !photo ? 'Aucune photo du livreur dans le dossier : validation impossible, demandez-la au livreur.'
             : !idCard ? 'Aucune pièce d’identité (recto) dans le dossier : validation impossible, demandez-la au livreur.'
             : !idCardBack ? 'Verso de la pièce absent : dossier incomplet, validation impossible tant que le livreur n’a pas ajouté le verso.' : '',
@@ -470,33 +517,67 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         setDocs((d) => ({
           ...d,
           [c.id]: {
-            photo, idCard, idCardBack, viewed: true, error: '',
+            photo, idCard, idCardBack,
+            viewed: false, loaded: emptyLoaded(), loadFailed: '',
+            fingerprint: `${photo ?? ''}|${idCard ?? ''}|${idCardBack ?? ''}|`,
+            dossierHash: null,
+            error: '',
             note: `RPC get_courier_documents indisponible (${errText(e)}) — images affichées depuis l’ancienne fiche. Appliquez la migration pour le circuit privé.`,
           },
         }));
       } else {
         setDocs((d) => ({
           ...d,
-          [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, error: `Documents inaccessibles : ${errText(e)}`, note: '' },
+          [c.id]: { photo: null, idCard: null, idCardBack: null, viewed: false, loaded: emptyLoaded(), loadFailed: '', fingerprint: '', dossierHash: null, error: `Documents inaccessibles : ${errText(e)}`, note: '' },
         }));
       }
     }
   });
 
+  /** Une image vient de se charger (ou d'échouer) : « vu » seulement si les 3 sont chargées. */
+  const markDocLoaded = (courierId: string, kind: 'photo' | 'idCard' | 'idCardBack', okLoad: boolean, fingerprint: string) => {
+    setDocs((d) => {
+      const cur = d[courierId];
+      if (!cur || cur.fingerprint !== fingerprint) return d; // dossier changé entre-temps
+      const loaded = { ...cur.loaded, [kind]: okLoad };
+      const all = loaded.photo && loaded.idCard && loaded.idCardBack;
+      return {
+        ...d,
+        [courierId]: {
+          ...cur, loaded, viewed: all,
+          loadFailed: okLoad ? cur.loadFailed
+            : 'Une image du dossier n’a pas pu se charger : validation impossible tant que les 3 images ne s’affichent pas. Réessayez « Revoir ».',
+        },
+      };
+    });
+  };
+
   const verify = (c: Row, verified: boolean) => run(`verify-${c.id}`, async () => {
     const doc = docs[c.id];
-    if (!doc?.viewed) { fail('Ouvrez d’abord les documents du livreur : le badge ne se pose qu’après contrôle visuel.'); return; }
+    if (!doc?.viewed) { fail('Attendez le chargement complet des 3 images (photo + pièce recto + verso) : le badge identité ne se pose qu’après contrôle visuel réel.'); return; }
+    if (!doc.dossierHash) { fail('Empreinte du dossier vu indisponible : rechargez les documents via « Revoir » avant toute décision, pour ne pas valider un dossier différent de celui affiché.'); return; }
     if (verified && !doc.photo) { fail('Pas de photo du livreur au dossier : validation du badge impossible.'); return; }
     if (verified && !doc.idCard) { fail('Pas de pièce d’identité (recto) au dossier : validation du badge impossible.'); return; }
     if (verified && !doc.idCardBack) { fail('Verso de la pièce absent : dossier incomplet, validation du badge impossible.'); return; }
     const name = c.profiles?.name ?? 'ce livreur';
     if (!window.confirm(verified
-      ? `Valider le badge « Vérifié » de ${name} ? Vous confirmez avoir contrôlé sa photo et sa pièce d’identité.`
-      : `Refuser / retirer le badge « Vérifié » de ${name} ? Il ne pourra plus se présenter comme vérifié.`)) return;
+      ? `Valider le badge « identité vérifiée » de ${name} ? Vous confirmez avoir contrôlé sa photo et sa pièce d’identité. La plaque reste déclarée, non vérifiée.`
+      : `Refuser / retirer le badge « identité vérifiée » de ${name} ? Il ne pourra plus se présenter comme identité vérifiée.`)) return;
     try {
-      await rpc('admin_verify_courier', { p_courier: c.id, p_verified: verified });
+      const code = await rpc('admin_verify_courier', {
+        p_courier: c.id, p_verified: verified,
+        p_seen_dossier_hash: doc.dossierHash,
+      });
+      const problem = verifyCodeText(code);
+      if (problem) {
+        if (String(code) === 'dossier_changed') {
+          setDocs((d) => ({ ...d, [c.id]: { ...doc, viewed: false, loaded: emptyLoaded(), note: problem } }));
+        }
+        fail(problem);
+        return;
+      }
       setRows((rs) => rs.map((r) => (r.id === c.id ? { ...r, verified, verification_refused_at: verified ? null : new Date().toISOString() } : r)));
-      ok(verified ? `Badge « Vérifié » accordé à ${name} après contrôle des documents.` : `Badge retiré / refusé pour ${name}.`);
+      ok(verified ? `Badge « identité vérifiée » accordé à ${name} après contrôle photo/pièce (plaque déclarée, non vérifiée).` : `Badge identité retiré / refusé pour ${name}.`);
       await refreshStore();
     } catch (e) {
       fail(`Vérification impossible : ${errText(e)} (migration admin_verify_courier appliquée ?)`);
@@ -509,7 +590,9 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       ? `Suspendre ${name} ? Il ne pourra plus accepter de course, et un paiement d’abonnement ne lèvera PAS la suspension : seul cet écran le pourra.`
       : `Lever la suspension de ${name} ? Il pourra de nouveau accepter des courses si son abonnement est actif.`)) return;
     try {
-      await rpc('suspend_courier', { p_courier_id: c.id, p_suspend: suspended });
+      const code = await rpc('suspend_courier', { p_courier_id: c.id, p_suspend: suspended });
+      const problem = suspendCodeText(code, suspended);
+      if (problem) { fail(problem); return; }
       setRows((rs) => rs.map((r) => (r.id === c.id ? { ...r, suspended, online: suspended ? false : r.online } : r)));
       ok(suspended ? `${name} est suspendu (non contournable par paiement).` : `Suspension de ${name} levée.`);
       await refreshStore();
@@ -562,7 +645,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                       {suspended && <span className="text-[10px] bg-red-600 text-white font-bold px-1.5 py-0.5 rounded-full">SUSPENDU</span>}
                     </div>
                     <div className="text-xs text-neutral-500">
-                      {phone} — {c.plate || 'plaque non renseignée'}<br />
+                      {phone || 'téléphone non chargé (actualisez)'} — {c.plate || 'plaque non renseignée (dossier incomplet)'}<br />
                       {c.zone}, {c.city} — {suspended
                         ? '⚪ hors ligne (suspendu)'
                         : c.online && c.last_seen_at && Date.now() - new Date(c.last_seen_at).getTime() <= 90000
@@ -598,30 +681,34 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                 {/* Documents : photo + pièce, avant toute vérification */}
                 <button onClick={() => void viewDocs(c)} disabled={busy[`docs-${c.id}`]}
                   className="mt-3 w-full py-2.5 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black flex items-center justify-center gap-1.5">
-                  <Eye className="w-4 h-4" /> {busy[`docs-${c.id}`] ? 'Chargement…' : doc?.viewed ? 'Revoir photo + pièce recto/verso' : 'Voir photo + pièce recto/verso'}
+                  <Eye className="w-4 h-4" /> {busy[`docs-${c.id}`] ? 'Chargement…' : doc ? 'Revoir photo + pièce recto/verso' : 'Voir photo + pièce recto/verso'}
                 </button>
                 {doc && (
                   <div className="mt-2 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
                     {doc.error && <p className="text-red-700 text-xs font-semibold">{doc.error}</p>}
                     {doc.note && <p className="text-amber-800 text-xs font-semibold mb-2">{doc.note}</p>}
                     {doc.trace && <p className="text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5 text-xs font-semibold mb-2">{doc.trace}</p>}
-                    {doc.viewed && (
+                    {doc.loadFailed && <p className="text-red-700 text-xs font-semibold mb-2">{doc.loadFailed}</p>}
+                    {(doc.photo || doc.idCard || doc.idCardBack) && !doc.viewed && !doc.loadFailed && (
+                      <p className="text-amber-800 text-xs font-semibold mb-2">Chargement des images en cours… la validation s’activera quand les 3 images seront affichées.</p>
+                    )}
+                    {(doc.photo || doc.idCard || doc.idCardBack) && (
                       <div className="grid grid-cols-2 gap-2">
                         <figure>
                           {doc.photo
-                            ? <a href={doc.photo} target="_blank" rel="noreferrer"><img src={doc.photo} alt={`Photo de ${name}`} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
+                            ? <a href={doc.photo} target="_blank" rel="noreferrer"><img src={doc.photo} alt={`Photo de ${name}`} onLoad={() => markDocLoaded(c.id, 'photo', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'photo', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
                             : <div className="w-full h-36 rounded-lg bg-neutral-200 flex items-center justify-center text-xs font-bold text-neutral-500">Photo absente</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Photo du livreur (toucher pour agrandir)</figcaption>
                         </figure>
                         <figure>
                           {doc.idCard
-                            ? <a href={doc.idCard} target="_blank" rel="noreferrer"><img src={doc.idCard} alt={`Pièce d’identité de ${name}`} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
+                            ? <a href={doc.idCard} target="_blank" rel="noreferrer"><img src={doc.idCard} alt={`Pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCard', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCard', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
                             : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Pièce d’identité absente</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — RECTO (CNI / permis)</figcaption>
                         </figure>
                         <figure>
                           {doc.idCardBack
-                            ? <a href={doc.idCardBack} target="_blank" rel="noreferrer"><img src={doc.idCardBack} alt={`Verso de la pièce d’identité de ${name}`} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
+                            ? <a href={doc.idCardBack} target="_blank" rel="noreferrer"><img src={doc.idCardBack} alt={`Verso de la pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCardBack', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCardBack', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
                             : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Verso absent — dossier incomplet</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — VERSO</figcaption>
                         </figure>
@@ -629,18 +716,18 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     )}
                     <p className="text-[11px] text-neutral-500 mt-2">
                       Contrôlez : visage = photo, nom de la pièce = nom du compte, pièce lisible et en cours de validité.
-                      Le badge « Vérifié » ne doit être accordé qu’après ce contrôle.
+                      Le badge « identité vérifiée » ne doit être accordé qu’après ce contrôle. Il ne vérifie pas la plaque : plaque déclarée par le livreur, format plausible seulement.
                     </p>
                     <div className="grid grid-cols-2 gap-2 mt-2">
                       <button onClick={() => void verify(c, true)}
                         disabled={!doc.viewed || !doc.photo || !doc.idCard || !doc.idCardBack || busy[`verify-${c.id}`] || Boolean(c.verified)}
                         className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
-                        {c.verified ? 'Déjà vérifié ✓' : busy[`verify-${c.id}`] ? '…' : '✅ Valider la vérification'}
+                        {c.verified ? 'Identité déjà vérifiée ✓' : busy[`verify-${c.id}`] ? '…' : '✅ Valider l’identité'}
                       </button>
                       <button onClick={() => void verify(c, false)}
                         disabled={!doc.viewed || busy[`verify-${c.id}`]}
                         className="py-2.5 rounded-xl bg-red-50 disabled:opacity-40 text-red-700 border border-red-200 text-xs font-black">
-                        {c.verified ? 'Retirer le badge' : '❌ Refuser la vérification'}
+                        {c.verified ? 'Retirer le badge identité' : '❌ Refuser l’identité'}
                       </button>
                     </div>
                   </div>
@@ -685,6 +772,11 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
   const [loadError, setLoadError] = useState('');
   const [reloadTick, setReloadTick] = useState(0);
   const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const revealTimers = useRef<Record<string, number>>({});
+  useEffect(() => () => {
+    // Changement d'onglet / démontage : codes masqués immédiatement.
+    Object.values(revealTimers.current).forEach((t) => window.clearTimeout(t));
+  }, []);
   const [contacts, setContacts] = useState<Record<string, string>>({});
   // Clôture manuelle
   const [closingId, setClosingId] = useState<string | null>(null);
@@ -700,7 +792,10 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       // admin, puis courses de ces clients/livreurs.
       let searchProfileIds: string[] | null = null;
       if (search.query) {
-        const { data: profs } = await supabase.rpc('admin_search_profiles', { p_query: search.query });
+        const { data: profs, error: searchErr } = await withServerTimeout(
+          supabase.rpc('admin_search_profiles', { p_query: search.query }), 20_000,
+        ).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (searchErr) throw searchErr;
         searchProfileIds = ((profs ?? []) as Row[]).map((pr) => pr.id);
       }
       const buildQuery = (cols: string) => {
@@ -722,15 +817,15 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
         }
         return q;
       };
-      let res = await buildQuery(DELIVERY_COLS_EXTRA);
-      if (res.error) res = await buildQuery(DELIVERY_COLS); // colonne stuck_* pas encore migrée
+      let res = await withServerTimeout(buildQuery(DELIVERY_COLS_EXTRA) as PromiseLike<Row>, 20_000);
+      if (res.error) res = await withServerTimeout(buildQuery(DELIVERY_COLS) as PromiseLike<Row>, 20_000); // colonne stuck_* pas encore migrée
       if (res.error && mode === 'stuck') {
         // Statut « restitution » peut ne pas exister encore dans l'enum.
         let q: Row = supabase.from('deliveries').select(DELIVERY_COLS, { count: 'exact' })
           .in('status', ['acceptee', 'recuperee', 'en_route', 'a_restituer'])
           .order('accepted_at', { ascending: true, nullsFirst: false })
           .range(0, PAGE_SIZE - 1);
-        res = await q;
+        res = await withServerTimeout(q as PromiseLike<Row>, 20_000);
       }
       if (res.error) throw res.error;
       let deliveries = (res.data ?? []) as Row[];
@@ -739,7 +834,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       const ids = [...new Set(deliveries.flatMap((d) => [d.client_id, d.courier_id]).filter(Boolean))];
       const byId = new Map<string, Row>();
       if (ids.length) {
-        const { data: profs } = await supabase.rpc('admin_get_profiles', { p_ids: ids });
+        const { data: profs } = await withServerTimeout(supabase.rpc('admin_get_profiles', { p_ids: ids }), 20_000).catch(() => ({ data: null }));
         for (const p of (profs ?? []) as Row[]) byId.set(p.id, p);
       }
       setRows(deliveries.map((d) => ({
@@ -747,7 +842,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
         _client: byId.get(d.client_id) ?? null,
         _courier: d.courier_id ? byId.get(d.courier_id) ?? null : null,
       })));
-      setTotal(mode === 'stuck' ? deliveries.length : res.count ?? deliveries.length);
+      setTotal(mode === 'stuck' ? (res.count ?? deliveries.length) : res.count ?? deliveries.length);
       setLoadError('');
     } catch (e) {
       setLoadError(`Chargement des livraisons impossible : ${errText(e)}`);
@@ -760,8 +855,19 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
   /** Code masqué par défaut : révélé uniquement via la RPC autorisée
    *  get_my_confirmation_code(p_delivery) — client propriétaire ou admin.
    *  Aucun SELECT direct (refusé par le serveur, même à l'admin). */
+  const codeRevealNeeded = (d: Row): boolean =>
+    Boolean(stuckReason(d)) || (d.code_attempts ?? 0) >= 5 || Boolean(d.code_help_requested_at)
+    || d.status === 'a_restituer' || Boolean(d.restitution_requested_at);
   const revealCode = (d: Row) => run(`code-${d.id}`, async () => {
-    if (revealed[d.id]) { setRevealed((r) => { const n = { ...r }; delete n[d.id]; return n; }); return; }
+    if (revealed[d.id]) {
+      window.clearTimeout(revealTimers.current[d.id]);
+      setRevealed((r) => { const n = { ...r }; delete n[d.id]; return n; });
+      return;
+    }
+    if (!codeRevealNeeded(d)) {
+      fail('Code non révélé : il ne se montre que si nécessaire (course coincée, code bloqué/signalé ou restitution). Le destinataire le donne au livreur.');
+      return;
+    }
     if (d.status === 'livree' || d.status === 'annulee') {
       fail('Course terminée : le code de confirmation reste masqué.');
       return;
@@ -771,6 +877,10 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       const code = typeof data === 'string' ? data : pickStr(firstRow(data), ['confirmation_code', 'code']);
       if (!code) throw new Error('code non retourné par le serveur');
       setRevealed((r) => ({ ...r, [d.id]: code }));
+      window.clearTimeout(revealTimers.current[d.id]);
+      revealTimers.current[d.id] = window.setTimeout(() => {
+        setRevealed((r) => { const n = { ...r }; delete n[d.id]; return n; });
+      }, 30_000); // masquage automatique après 30 s
     } catch (e) {
       fail(`Code inaccessible : ${errText(e)}. Ne le demandez jamais au livreur par message — vérifiez la réception par téléphone et clôturez avec motif si besoin.`);
     }
@@ -785,7 +895,16 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
         pickStr(o, ['courier_name']) && `Livreur : ${o.courier_name}${o.courier_phone ? ` — ${o.courier_phone}` : ''}`,
         pickStr(o, ['recipient_name']) && `Destinataire : ${o.recipient_name}${o.recipient_phone ? ` — ${o.recipient_phone}` : ''}`,
       ].filter(Boolean);
-      setContacts((c) => ({ ...c, [d.id]: parts.length ? parts.join(' · ') : JSON.stringify(o) }));
+      const fallbackParts = [
+        d._client && `Client : ${d._client.name} — ${d._client.phone}`,
+        d._courier && `Livreur : ${d._courier.name} — ${d._courier.phone}`,
+        d.recipient_name && `Destinataire : ${d.recipient_name} (téléphone non retourné par le serveur)`,
+      ].filter(Boolean).join(' · ');
+      setContacts((c) => ({
+        ...c,
+        [d.id]: parts.length ? parts.join(' · ')
+          : fallbackParts || 'Contacts non retournés par le serveur (réponse vide) : réessayez, ou appelez via les informations de la course.',
+      }));
     } catch (e) {
       const fallback = [
         d._client && `Client : ${d._client.name} — ${d._client.phone}`,
@@ -816,7 +935,8 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       return;
     }
     if (!closeReason.trim()) { setCloseError('Le motif de clôture de la restitution est obligatoire.'); return; }
-    if (!closeVerified) { setCloseError('Confirmez d’abord la vérification téléphonique (colis bien rapporté, client prévenu).'); return; }
+    if (closeReason.trim().length > 1000) { setCloseError('Motif trop long (1 000 caractères maximum).'); return; }
+    if (!closeVerified) { setCloseError('Confirmez d’abord la vérification téléphonique (colis bien rapporté, client joint par téléphone).'); return; }
     setCloseError('');
     try {
       await store.adminCloseRestitution(d.id, closeReason.trim());
@@ -838,7 +958,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
             Acceptée sans récupération depuis plus de 30 min, récupérée sans départ depuis plus de 1 h,
             en route depuis plus de 3 h, colis à restituer, code bloqué ou signalé.
             Appelez le livreur puis le client ; seule la restitution se clôture ici, après vérification téléphonique et avec motif obligatoire.
-            {total !== null && total >= PAGE_SIZE ? ` (premières ${PAGE_SIZE} courses actives examinées)` : ''}
+            {` (plafond d’examen : ${PAGE_SIZE} courses actives les plus anciennes${total !== null ? ` sur ${total} actives au total côté serveur` : ''} — au-delà, traitez celles-ci puis actualisez)`}
           </p>
         </div>
       )}
@@ -877,11 +997,15 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
 
                 <div className="flex items-center gap-2 mt-2.5 text-xs font-semibold text-neutral-600">
                   <span>🔑 Code de confirmation : <b className="tracking-widest">{code ?? '••••••'}</b></span>
-                  <button onClick={() => void revealCode(d)} disabled={busy[`code-${d.id}`]}
-                    className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] flex items-center gap-1 disabled:opacity-40">
-                    {code ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    {busy[`code-${d.id}`] ? '…' : code ? 'Masquer' : 'Révéler (admin)'}
-                  </button>
+                  {codeRevealNeeded(d) || code ? (
+                    <button onClick={() => void revealCode(d)} disabled={busy[`code-${d.id}`]}
+                      className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] flex items-center gap-1 disabled:opacity-40">
+                      {code ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      {busy[`code-${d.id}`] ? '…' : code ? 'Masquer' : 'Révéler (admin, 30 s)'}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-neutral-400">révélation seulement si coincée / code bloqué / restitution</span>
+                  )}
                   <button onClick={() => void loadContact(d)} disabled={busy[`contact-${d.id}`]}
                     className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] disabled:opacity-40">
                     {busy[`contact-${d.id}`] ? '…' : 'Contacts'}
@@ -913,14 +1037,14 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                       <p className="text-xs text-neutral-600 mt-1.5 leading-relaxed">
                         {d.restitution_confirmed_at
                           ? `Le livreur a confirmé avoir rapporté le colis (${ageLabel(d.restitution_confirmed_at)}). Vérifiez auprès du client, puis clôturez avec un motif : la course passera en « annulée » (restitution).`
-                          : 'Le livreur n’a pas encore confirmé le retour du colis dans l’application. Ne clôturez qu’après avoir vérifié par téléphone que le colis est bien rapporté et le client prévenu.'}
+                          : 'Le livreur n’a pas encore confirmé le retour du colis dans l’application. Ne clôturez qu’après avoir vérifié par téléphone que le colis est bien rapporté et le client joint.'}
                       </p>
-                      <textarea value={closeReason} onChange={(e) => setCloseReason(e.target.value)} rows={2}
+                      <textarea value={closeReason} maxLength={1000} onChange={(e) => setCloseReason(e.target.value)} rows={2}
                         placeholder="Motif obligatoire (ex. colis rapporté au client le 14/12 à 15h10, confirmé par téléphone avec le client)"
                         className="mt-2 w-full border-2 border-neutral-200 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-brand bg-white" />
                       <label className="flex items-start gap-2 mt-2 text-xs text-neutral-600">
                         <input type="checkbox" checked={closeVerified} onChange={(e) => setCloseVerified(e.target.checked)} className="mt-0.5" />
-                        Je confirme avoir vérifié par téléphone que le colis est rapporté et le client prévenu.
+                        Je confirme avoir vérifié par téléphone que le colis est rapporté et le client joint.
                       </label>
                       {closeError && <p className="text-red-600 text-xs font-semibold mt-2">{closeError}</p>}
                       <div className="grid grid-cols-2 gap-2 mt-2.5">
@@ -985,9 +1109,12 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       // Sessions (paginées, filtrables, recherchables)
       let courierIds: string[] | null = null;
       if (search.query) {
-        const { data: profs } = await supabase.from('profiles').select('id')
-          .or(`name.ilike.%${search.query}%,phone.ilike.%${search.query}%`).range(0, PAGE_SIZE - 1);
-        courierIds = (profs ?? []).map((p: Row) => p.id);
+        // Recherche nom/téléphone via RPC admin uniquement (jamais profiles.phone direct).
+        const { data: profs, error: searchErr } = await withServerTimeout(
+          supabase.rpc('admin_search_profiles', { p_query: search.query }), 20_000,
+        ).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (searchErr) errs.push(`Recherche par nom/téléphone impossible : ${errText(searchErr)}`);
+        courierIds = ((profs ?? []) as Row[]).map((pr) => pr.id);
       }
       let q: Row = supabase.from('saspay_sessions').select('session_id, courier_id, amount, status, transaction_reference, checkout_url, created_at, updated_at', { count: 'exact' })
         .order('created_at', { ascending: false })
@@ -998,21 +1125,21 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         if (courierIds?.length) ors.push(`courier_id.in.(${courierIds.join(',')})`);
         q = q.or(ors.join(','));
       }
-      const sRes = await q;
+      const sRes = await withServerTimeout(q as PromiseLike<Row>, 20_000).catch((e) => ({ data: null, count: null, error: e }));
       if (sRes.error) { errs.push(`Sessions SasPay inaccessibles : ${errText(sRes.error)}`); setSessions([]); setTotal(null); }
       else { setSessions((sRes.data ?? []) as Row[]); setTotal(sRes.count ?? null); }
 
       // Événements webhook non rapprochés / en échec : l'argent potentiellement perdu.
-      const eRes = await supabase.from('saspay_events').select('id, event, transaction_id, transaction_reference, session_id, courier_id, amount, currency, network, outcome, created_at, updated_at')
+      const eRes = await withServerTimeout(supabase.from('saspay_events').select('id, event, transaction_id, transaction_reference, session_id, courier_id, amount, currency, network, outcome, created_at, updated_at')
         .in('outcome', ['unmatched', 'failed', 'received'])
-        .order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1);
+        .order('created_at', { ascending: false }).range(0, PAGE_SIZE - 1), 20_000).catch((e) => ({ data: null, error: e }));
       if (eRes.error) { errs.push(`Événements SasPay inaccessibles : ${errText(eRes.error)}`); setEvents([]); }
       else setEvents((eRes.data ?? []) as Row[]);
 
       // Activations récentes via SasPay.
-      const aRes = await supabase.from('subscriptions').select('id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at')
+      const aRes = await withServerTimeout(supabase.from('subscriptions').select('id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at')
         .eq('payment_method', 'saspay').not('validated_at', 'is', null)
-        .order('validated_at', { ascending: false }).range(0, 49);
+        .order('validated_at', { ascending: false }).range(0, 49), 20_000).catch((e) => ({ data: null, error: e }));
       if (aRes.error) { errs.push(`Activations inaccessibles : ${errText(aRes.error)}`); setActivations([]); }
       else setActivations((aRes.data ?? []) as Row[]);
 
@@ -1023,7 +1150,7 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         ...((aRes.data ?? []) as Row[]).map((a) => a.courier_id),
       ].filter(Boolean))];
       if (ids.length) {
-        const { data: profs } = await supabase.rpc('admin_get_profiles', { p_ids: ids });
+        const { data: profs } = await withServerTimeout(supabase.rpc('admin_get_profiles', { p_ids: ids }), 20_000).catch(() => ({ data: null }));
         const byId = new Map(((profs ?? []) as Row[]).map((p) => [p.id, p]));
         const attach = (list: Row[]) => list.map((r) => ({ ...r, _courier: byId.get(r.courier_id) ?? null }));
         setSessions((prev) => attach(prev));
@@ -1040,24 +1167,37 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
   useEffect(() => { void load(); }, [load, reloadTick]);
 
-  /** Rattrapage : RPC de réconciliation si elle existe, sinon instructions honnêtes. */
+  /** Rattrapage : signature unique admin_reconcile_saspay_session(p_session_id),
+   *  code retour exigé et traduit (C-1) — null/autre ≠ succès. */
   const reconcile = (sessionId: string | null, courierId: string | null) => run(`recon-${sessionId ?? courierId}`, async () => {
-    const attempts: [string, Row][] = sessionId
-      ? [['admin_reconcile_saspay_session', { p_session: sessionId }],
-         ['admin_reconcile_saspay_session', { p_session_id: sessionId }],
-         ['admin_reconcile_saspay', { p_session: sessionId }]]
-      : [['admin_reconcile_saspay', { p_courier: courierId }]];
-    let lastErr: unknown = null;
-    for (const [name, args] of attempts) {
-      try {
-        await rpc(name, args);
-        ok('Réconciliation lancée côté serveur. Vérifiez l’activation ci-dessous dans quelques secondes, puis Actualiser.');
-        setTimeout(() => setReloadTick((t) => t + 1), 3000);
-        await refreshStore();
-        return;
-      } catch (e) { lastErr = e; }
+    if (!sessionId) {
+      fail('Réconciliation impossible sans identifiant de session SasPay : vérifiez la transaction dans le tableau de bord SasPay avec sa référence. L’activation reste automatique après paiement confirmé.');
+      return;
     }
-    fail(`Réconciliation automatique indisponible (${errText(lastErr)}). Vérifiez dans le tableau de bord SasPay que la transaction est bien encaissée (référence ci-dessus) : l’activation est automatique après paiement SasPay, aucune validation manuelle n’existe.`);
+    try {
+      const code = String(await rpc('admin_reconcile_saspay_session', { p_session_id: sessionId }));
+      if (code === 'activated') {
+        ok('Paiement réconcilié : abonnement activé côté serveur.');
+      } else if (code === 'already_activated') {
+        ok('Déjà activé : cette session avait déjà activé l’abonnement, rien à rattraper.');
+      } else if (code === 'not_paid_no_activation') {
+        fail('Session non payée côté serveur : aucune activation n’a été faite. Si le livreur a été débité, vérifiez la référence dans le tableau de bord SasPay.');
+        return;
+      } else if (code === 'not_admin') {
+        fail('Réconciliation réservée à l’administration : reconnectez-vous avec le compte admin.');
+        return;
+      } else if (code === 'not_found') {
+        fail('Session SasPay introuvable côté serveur : vérifiez la référence dans le tableau de bord SasPay.');
+        return;
+      } else {
+        fail(`Réconciliation non confirmée par le serveur (${code === 'activation_failed' ? 'activation refusée' : 'réponse inattendue'}) : aucun abonnement n’a été activé par cette tentative.`);
+        return;
+      }
+      setTimeout(() => setReloadTick((t) => t + 1), 1500);
+      await refreshStore();
+    } catch (e) {
+      fail(`Réconciliation indisponible (${errText(e)}). Vérifiez dans le tableau de bord SasPay que la transaction est bien encaissée (référence ci-dessus) : l’activation est automatique après paiement SasPay, aucune validation manuelle n’existe.`);
+    }
   });
 
   const stalePending = sessions.filter((s) => s.status === 'pending'
@@ -1084,9 +1224,11 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       {loading && <p className="text-sm text-neutral-500 font-semibold mb-3">Chargement…</p>}
 
       {/* Événements non rapprochés */}
-      <h3 className="font-black text-neutral-900 mb-2">🚨 Paiements non rapprochés / événements en échec ({events.length})</h3>
-      {events.length === 0 ? (
-        <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mb-4">✅ Aucun événement « unmatched », « failed » ou bloqué en « received ».</p>
+      <h3 className="font-black text-neutral-900 mb-2">🚨 Paiements non rapprochés / événements en échec ({events.length} affichés, plafond {PAGE_SIZE} plus récents)</h3>
+      {events.length === 0 && errors.length > 0 ? (
+        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mb-4">Événements non chargés (voir erreur ci-dessus) : impossible de dire s’il y en a. Actualisez.</p>
+      ) : events.length === 0 ? (
+        <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mb-4">✅ Aucun événement « unmatched », « failed » ou bloqué en « received » parmi les {PAGE_SIZE} plus récents.</p>
       ) : (
         <div className="space-y-2.5 mb-5">
           {events.map((e) => (
@@ -1120,7 +1262,9 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         ))}
       </div>
       <SearchBox value={search.input} onChange={search.setInput} placeholder="Rechercher : nom, téléphone, session, référence…" />
-      {sessions.length === 0 && !loading ? (
+      {sessions.length === 0 && !loading && errors.length > 0 ? (
+        <EmptyState text="Sessions non chargées (voir erreur ci-dessus) : impossible de dire s’il y en a. Actualisez." />
+      ) : sessions.length === 0 && !loading ? (
         <EmptyState text="Aucune session dans ce filtre." />
       ) : (
         <div className="space-y-2.5">
@@ -1156,8 +1300,10 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       <Pager page={page} total={total} onPage={setPage} />
 
       {/* Activations */}
-      <h3 className="font-black text-neutral-900 mt-6 mb-2">✅ Activations SasPay récentes ({activations.length})</h3>
-      {activations.length === 0 ? (
+      <h3 className="font-black text-neutral-900 mt-6 mb-2">✅ Activations SasPay récentes ({activations.length} affichées, plafond 50 plus récentes)</h3>
+      {activations.length === 0 && errors.length > 0 ? (
+        <EmptyState text="Activations non chargées (voir erreur ci-dessus). Actualisez." />
+      ) : activations.length === 0 ? (
         <EmptyState text="Aucune activation SasPay enregistrée pour le moment." />
       ) : (
         <div className="space-y-2">
@@ -1181,6 +1327,7 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
   const [filter, setFilter] = useState<'tous' | ReportStatus>('tous');
   const nextStatus = (s: ReportStatus): ReportStatus => (s === 'nouveau' ? 'en_cours' : 'resolu');
   const reports = state.supportReports.filter((r) => filter === 'tous' || r.status === filter);
+  const storeLoadError = store.loadError;
   const business = state.businessRequests.filter((b) => filter === 'tous' || b.status === filter);
 
   const setReport = (id: string, status: ReportStatus) => run(`rep-${id}`, async () => {
@@ -1211,9 +1358,10 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       </div>
 
       <h3 className="font-black text-neutral-900 flex items-center gap-2 mb-3">
-        <LifeBuoy className="w-5 h-5 text-brand" /> Signalements des utilisateurs ({reports.length})
+        <LifeBuoy className="w-5 h-5 text-brand" /> Signalements des utilisateurs ({reports.length} affichés, plafond 200 plus récents chargés)
       </h3>
-      {reports.length === 0 ? <EmptyState text="Aucun signalement dans ce filtre." /> : (
+      {reports.length === 0 && storeLoadError ? <EmptyState text="Signalements non chargés (erreur de chargement) : impossible de dire s’il y en a. Actualisez." />
+        : reports.length === 0 ? <EmptyState text="Aucun signalement dans ce filtre." /> : (
         <div className="space-y-3">
           {reports.map((r) => {
             const delivery = r.deliveryId ? state.deliveries.find((d) => d.id === r.deliveryId) : undefined;
@@ -1250,8 +1398,9 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         </div>
       )}
 
-      <h3 className="font-black text-neutral-900 mt-7 mb-3">🏢 Demandes SOUTRAMOTOR Entreprise ({business.length})</h3>
-      {business.length === 0 ? <EmptyState text="Aucune demande entreprise dans ce filtre." /> : (
+      <h3 className="font-black text-neutral-900 mt-7 mb-3">🏢 Demandes SOUTRAMOTOR Entreprise ({business.length} affichées, plafond 200 plus récentes chargées)</h3>
+      {business.length === 0 && storeLoadError ? <EmptyState text="Demandes non chargées (erreur de chargement). Actualisez." />
+        : business.length === 0 ? <EmptyState text="Aucune demande entreprise dans ce filtre." /> : (
         <div className="space-y-3">
           {business.map((b) => (
             <div key={b.id} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
@@ -1298,12 +1447,19 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
 
   const submit = () => run('promo-create', async () => {
     setError(''); setCreated(false);
+    if (code.trim().length < 8 || code.trim().length > 40) return setError('Le code promo doit faire entre 8 et 40 caractères (ex. BIENVENUE7).');
+    if (!/^\d+$/.test(days.trim())) return setError('Le nombre de jours offerts doit être un entier (ex. 7, pas 7,5).');
     const daysNum = parseInt(days, 10);
-    if (!code.trim()) return setError('Le code est obligatoire (ex. BIENVENUE7).');
-    if (!Number.isFinite(daysNum) || daysNum <= 0) return setError('Le nombre de jours offerts doit être un nombre positif.');
+    if (daysNum < 1 || daysNum > 365) return setError('Le nombre de jours offerts doit être entre 1 et 365.');
+    if (maxUses.trim() && !/^\d+$/.test(maxUses.trim())) {
+      return setError('Le nombre maximum d’utilisations doit être un entier (ou laissez vide pour illimité).');
+    }
     const maxUsesNum = maxUses.trim() ? parseInt(maxUses, 10) : null;
-    if (maxUsesNum !== null && (!Number.isFinite(maxUsesNum) || maxUsesNum <= 0)) {
-      return setError('Le nombre maximum d’utilisations doit être positif (ou laissez vide pour illimité).');
+    if (maxUsesNum !== null && (maxUsesNum < 1 || maxUsesNum > 100_000)) {
+      return setError('Le nombre maximum d’utilisations doit être entre 1 et 100 000 (ou laissez vide pour illimité).');
+    }
+    if (expires && new Date(`${expires}T23:59:59`).getTime() <= Date.now()) {
+      return setError('La date d’expiration doit être dans le futur.');
     }
     try {
       const err = await store.adminCreatePromoCode({
@@ -1332,20 +1488,20 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
         <Ticket className="w-5 h-5 text-brand" /> Créer un code promo
       </h3>
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
-        <input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())}
-          placeholder="Code (ex. BIENVENUE7, FÊTE30)" className={`${inputCls} uppercase font-bold`} />
+        <input value={code} maxLength={40} onChange={(e) => setCode(e.target.value.toUpperCase())}
+          placeholder="Code 8 à 40 caractères (ex. BIENVENUE7, FETE2026)" className={`${inputCls} uppercase font-bold`} />
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Jours offerts</label>
+            <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Jours offerts (entier 1–365)</label>
             <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" className={`${inputCls} mt-1`} />
           </div>
           <div>
-            <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Utilisations max (vide = illimité)</label>
+            <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Utilisations max (entier, vide = illimité)</label>
             <input value={maxUses} onChange={(e) => setMaxUses(e.target.value)} inputMode="numeric" placeholder="Illimité" className={`${inputCls} mt-1`} />
           </div>
         </div>
         <div>
-          <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Date d’expiration (optionnel)</label>
+          <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Date d’expiration future (optionnel)</label>
           <input type="date" value={expires} onChange={(e) => setExpires(e.target.value)} className={`${inputCls} mt-1`} />
         </div>
         {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
@@ -1356,8 +1512,9 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
         </button>
       </div>
 
-      <h3 className="font-black text-neutral-900 mt-6 mb-3">Codes existants</h3>
-      {state.promoCodes.length === 0 ? <EmptyState text="Aucun code promo créé pour le moment." /> : (
+      <h3 className="font-black text-neutral-900 mt-6 mb-3">Codes existants ({state.promoCodes.length} affichés, plafond 200 plus récents chargés)</h3>
+      {state.promoCodes.length === 0 && store.loadError ? <EmptyState text="Codes non chargés (erreur de chargement). Actualisez." />
+        : state.promoCodes.length === 0 ? <EmptyState text="Aucun code promo créé pour le moment." /> : (
         <div className="space-y-2.5">
           {state.promoCodes.map((p) => {
             const expired = p.expiresAt !== null && new Date(p.expiresAt).getTime() < Date.now();
@@ -1376,10 +1533,17 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
                   <span>Créé le {formatDate(p.createdAt)}</span>
                   {p.expiresAt && <span>Expire le {formatDate(p.expiresAt)}</span>}
                 </div>
-                <button onClick={() => void toggle(p.id, !p.active)} disabled={busy[`promo-${p.id}`]}
-                  className={`mt-3 w-full py-2 rounded-xl text-xs font-black disabled:opacity-40 ${p.active ? 'bg-red-50 text-red-600' : 'bg-green-600 text-white'}`}>
-                  {busy[`promo-${p.id}`] ? '…' : p.active ? 'Désactiver ce code' : 'Réactiver ce code'}
-                </button>
+                {!p.active && (expired || exhausted) ? (
+                  <p className="mt-3 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                    {expired ? 'Code expiré : réactivation impossible, créez un nouveau code avec une date future.'
+                      : 'Code épuisé (utilisations max atteintes) : réactivation impossible, créez un nouveau code.'}
+                  </p>
+                ) : (
+                  <button onClick={() => void toggle(p.id, !p.active)} disabled={busy[`promo-${p.id}`]}
+                    className={`mt-3 w-full py-2 rounded-xl text-xs font-black disabled:opacity-40 ${p.active ? 'bg-red-50 text-red-600' : 'bg-green-600 text-white'}`}>
+                    {busy[`promo-${p.id}`] ? '…' : p.active ? 'Désactiver ce code' : 'Réactiver ce code'}
+                  </button>
+                )}
               </div>
             );
           })}

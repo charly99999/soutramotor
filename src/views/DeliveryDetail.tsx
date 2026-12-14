@@ -35,7 +35,7 @@ function parseContact(data: unknown): DeliveryContact | null {
   const row = Array.isArray(data) ? data[0] : data;
   if (!row || typeof row !== 'object') return null;
   const o = row as Record<string, unknown>;
-  return {
+  const parsed: DeliveryContact = {
     clientName: pickString(o, ['client_name', 'clientName']),
     clientPhone: pickString(o, ['client_phone', 'clientPhone']),
     recipientName: pickString(o, ['recipient_name', 'recipientName']),
@@ -52,6 +52,9 @@ function parseContact(data: unknown): DeliveryContact | null {
     courierRatingCount: typeof o.courier_rating_count === 'number' ? o.courier_rating_count
       : typeof o.rating_count === 'number' ? o.rating_count : undefined,
   };
+  // Objet vide / aucun champ utile = réponse inexploitable : repli sur les
+  // coordonnées déjà connues ou erreur visible, jamais coordonnées vides.
+  return Object.values(parsed).some((v) => v !== undefined && v !== '') ? parsed : null;
 }
 
 function parseCode(data: unknown): string | null {
@@ -84,7 +87,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [helpSent, setHelpSent] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const proofRef = useRef<HTMLInputElement>(null);
-  const [stars, setStars] = useState(5);
+  const [stars, setStars] = useState(0); // aucune présélection
   const [comment, setComment] = useState('');
   const [rated, setRated] = useState(false);
   // Lot V4 : signalement + annulation par le livreur
@@ -133,6 +136,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [confirmRestitutionBusy, setConfirmRestitutionBusy] = useState(false);
   const [confirmRestitutionMsg, setConfirmRestitutionMsg] = useState('');
   const actionLock = useRef(false);
+  const contactSeqRef = useRef(0);
+  const codeSeqRef = useRef(0);
+  const dispatchSeqRef = useRef(0);
   useEffect(() => {
     const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
     return () => window.clearInterval(timer);
@@ -158,6 +164,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   useEffect(() => {
     if (!deliveryStatus) return;
     let cancelled = false;
+    const seq = ++contactSeqRef.current;
     setContactState('loading');
     void (async () => {
       try {
@@ -174,11 +181,11 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           );
           parsed = error ? null : parseContact(data);
         }
-        if (cancelled) return;
+        if (cancelled || seq !== contactSeqRef.current) return;
         if (parsed) { setContact(parsed); setContactState('idle'); }
         else setContactState('error');
       } catch {
-        if (!cancelled) setContactState('error');
+        if (!cancelled && seq === contactSeqRef.current) setContactState('error');
       }
     })();
     return () => { cancelled = true; };
@@ -189,6 +196,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   useEffect(() => {
     if (myRole !== 'client' || !deliveryStatus || deliveryStatus === 'annulee' || deliveryStatus === 'livree') return;
     let cancelled = false;
+    const seq = ++codeSeqRef.current;
     setCodeState('loading');
     void (async () => {
       try {
@@ -204,11 +212,11 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           );
           if (!error) value = parseCode(data);
         }
-        if (cancelled) return;
+        if (cancelled || seq !== codeSeqRef.current) return;
         if (value) { setCodeValue(value); setCodeState('idle'); }
         else setCodeState('error');
       } catch {
-        if (!cancelled) setCodeState('error');
+        if (!cancelled && seq === codeSeqRef.current) setCodeState('error');
       }
     })();
     return () => { cancelled = true; };
@@ -226,11 +234,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     }
     let cancelled = false;
     const poll = async () => {
+      const seq = ++dispatchSeqRef.current;
       try {
-        const status = await store.getDispatchStatus(deliveryId);
-        if (!cancelled) setDispatchStatus(status);
+        const status = await withTimeout(Promise.resolve(store.getDispatchStatus(deliveryId)), 10_000);
+        if (!cancelled && seq === dispatchSeqRef.current) setDispatchStatus(status);
       } catch {
-        if (!cancelled) setDispatchStatus(null);
+        if (!cancelled && seq === dispatchSeqRef.current) setDispatchStatus(null);
       }
     };
     void poll();
@@ -279,6 +288,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const courierPlate = contact?.courierPlate || courier?.plate || '';
   const codeLocked = delivery.codeAttempts >= MAX_CODE_ATTEMPTS &&
     !['livree', 'annulee'].includes(delivery.status);
+  const knownStatus = ['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer', 'livree', 'annulee'].includes(statusStr);
+  const acceptedMinutes = delivery.acceptedAt
+    ? Math.floor((nowTick - new Date(delivery.acceptedAt).getTime()) / 60_000)
+    : null;
+  const clientCanCancelAccepted = delivery.status === 'acceptee'
+    && acceptedMinutes !== null && acceptedMinutes > 30;
 
   // Course coincée : délais honnêtes selon le statut.
   const stuckMinutes = (() => {
@@ -324,7 +339,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     setFailReason(null);
     let res;
     try {
-      res = await store.completeDelivery(delivery.id, code);
+      res = await withTimeout(Promise.resolve(store.completeDelivery(delivery.id, code)), 25_000);
     } catch {
       res = { ok: false as const, reason: 'network' as const };
     } finally {
@@ -365,7 +380,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     setConfirming(true);
     setConfirmError('');
     try {
-      const ok = await store.clientConfirmDelivery(delivery.id);
+      const ok = await withTimeout(Promise.resolve(store.clientConfirmDelivery(delivery.id)), 15_000);
       if (!ok) {
         setConfirmError('La confirmation n’a pas abouti (connexion ou course déjà clôturée). Actualise la page et réessaie ; si ça persiste, contacte le support.');
         await refreshAll();
@@ -389,13 +404,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       let ok = false;
       if (fn) {
         const res = await withTimeout(Promise.resolve(fn.call(anyStore, delivery.id)), 12_000);
-        ok = res !== false;
+        ok = res === true || res === 'ok';
       } else {
         const { data, error } = await withTimeout(
           Promise.resolve(requireSupabase().rpc('unlock_confirmation_code', { p_delivery_id: delivery.id })),
           12_000,
         );
-        ok = !error && data !== false;
+        ok = !error && (data === true || data === 'ok');
       }
       if (ok) {
         setUnlockMsg('Saisie déverrouillée : le livreur peut à nouveau saisir le code. Transmets le bon code au destinataire.');
@@ -421,7 +436,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       setHelpSent(true);
       await refreshAll();
     } catch {
-      setHelpError('L’alerte au client n’a pas pu être envoyée (connexion). Appelle directement le client ou le destinataire ci-dessous.');
+      setHelpError('Le problème de code n’a pas pu être enregistré dans l’application (connexion). Appelle directement le client ou le destinataire ci-dessous.');
     } finally {
       setHelpBusy(false);
     }
@@ -440,23 +455,24 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   // Lot V4 : signalement vers l'équipe SOUTRAMOTOR (visible par l'admin).
   const submitReport = async () => {
     if (reportSending) return;
-    if (!reportMessage.trim()) return setReportError('Décris le problème en quelques mots.');
+    if (reportMessage.trim().length < 5) return setReportError('Décris le problème en quelques mots (5 caractères minimum).');
+    if (reportMessage.trim().length > 1000) return setReportError('Message trop long (1 000 caractères maximum).');
     setReportSending(true);
     setReportError('');
     try {
-      const ok = await store.submitSupportReport({
+      const ok = await withTimeout(Promise.resolve(store.submitSupportReport({
         deliveryId: delivery.id,
         category: reportCategory,
         message: reportMessage,
-      });
+      })), 15_000);
       if (ok) {
         setReportSent(true);
         setShowReport(false);
       } else {
-        setReportError('L’envoi a échoué (problème de connexion). Réessaie.');
+        setReportError('L’envoi a échoué : vérifie le message (5 à 1 000 caractères) et ta connexion, puis réessaie.');
       }
     } catch {
-      setReportError('L’envoi a échoué (problème de connexion). Réessaie.');
+      setReportError('L’envoi a échoué : vérifie le message (5 à 1 000 caractères) et ta connexion, puis réessaie.');
     } finally {
       setReportSending(false);
     }
@@ -475,7 +491,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     setCancelling(true);
     setCancelError('');
     try {
-      const err = await store.courierCancelRun(delivery.id);
+      const err = await withTimeout(Promise.resolve(store.courierCancelRun(delivery.id)), 15_000);
       if (err) setCancelError(err);
       else back();
     } catch {
@@ -490,8 +506,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   // vente comme si le colis était encore au point de retrait.
   const requestRestitution = async () => {
     if (restitutionBusy) return;
-    if (!restitutionReason.trim()) {
+    if (restitutionReason.trim().length < 5) {
       setRestitutionMsg('Explique le problème en quelques mots (destinataire absent, adresse introuvable, panne…).');
+      return;
+    }
+    if (restitutionReason.trim().length > 1000) {
+      setRestitutionMsg('Motif trop long (1 000 caractères maximum).');
       return;
     }
     setRestitutionBusy(true);
@@ -518,11 +538,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           ),
           15_000,
         );
-        ok = !error && data !== false;
+        ok = !error && (data === 'ok' || data === 'already_requested');
+        if (!ok && typeof data === 'string') storeError = data;
       }
       if (ok) {
         setRestitutionMsg(
-          'Demande de restitution enregistrée : le client et l’administration sont alertés. Garde le colis en sécurité et attends leurs instructions pour le restituer — la course n’est pas remise en vente.',
+          'Demande de restitution enregistrée dans l’application (notification seulement si elle est ouverte et autorisée). Garde le colis en sécurité, appelle le client et attends les instructions du client ou de l’administration — la course n’est pas remise en vente.',
         );
         setShowRestitution(false);
         await refreshAll();
@@ -552,7 +573,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       if (err) {
         setConfirmRestitutionMsg(err);
       } else {
-        setConfirmRestitutionMsg('✅ Confirmation enregistrée : l’administration est alertée et clôturera la restitution après vérification.');
+        setConfirmRestitutionMsg('✅ Confirmation enregistrée dans l’application : l’administration vérifiera puis clôturera la restitution. Si c’est urgent, écris aussi au support.');
         await refreshAll();
       }
     } catch {
@@ -580,7 +601,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     setAdvanceBusy(true);
     setAdvanceError('');
     try {
-      const ok = await store.advanceDelivery(delivery.id);
+      const ok = await withTimeout(Promise.resolve(store.advanceDelivery(delivery.id)), 15_000);
       await refreshAll();
       if (ok === false) {
         setAdvanceError('Le changement de statut n’a pas été confirmé par le serveur : vérifie le statut affiché avant de retoucher le bouton.');
@@ -601,6 +622,14 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       setRatingError('Tu ne peux pas noter ta propre course.');
       return;
     }
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) {
+      setRatingError('Choisis d’abord une note en touchant les étoiles (aucune note n’est présélectionnée).');
+      return;
+    }
+    if (comment.trim().length > 500) {
+      setRatingError('Commentaire trop long (500 caractères maximum).');
+      return;
+    }
     setRatingBusy(true);
     setRatingError('');
     try {
@@ -612,7 +641,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       setRated(true);
       await refreshAll();
     } catch {
-      setRatingError('Ta note n’a pas pu être enregistrée (connexion). Réessaie.');
+      setRatingError('Ta note n’a pas pu être enregistrée : vérifie la note, le commentaire (500 caractères maximum) et ta connexion, puis réessaie.');
     } finally {
       setRatingBusy(false);
     }
@@ -620,7 +649,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
   const onProofFile = (file: File) => {
     if (proofBusy) return;
-    if (!file.type.startsWith('image/')) { setProofError('Choisis une image du colis remis.'); return; }
+    if (!file.type.startsWith('image/')) { setProofError('Choisis une image (photo du colis remis ou photo du lieu si le destinataire est absent).'); return; }
     if (file.size > 8 * 1024 * 1024) { setProofError('Image trop lourde (8 Mo maximum) : reprends la photo en qualité normale.'); return; }
     setProofBusy(true);
     setProofError('');
@@ -658,7 +687,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           setProofSent(true);
           await refreshAll();
         } catch {
-          setProofError('La photo de preuve n’a pas pu être envoyée (connexion). Elle n’est pas enregistrée : réessaie avant de quitter cette page.');
+          setProofError('La photo n’a pas pu être envoyée : elle n’est pas enregistrée. Vérifie ta connexion et réessaie avant de quitter cette page.');
         } finally {
           setProofBusy(false);
         }
@@ -702,6 +731,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         <EtaEstimate
           courierPos={courier?.position ?? null}
           positionUpdatedAt={courier?.positionUpdatedAt}
+          positionAccuracyM={courier?.positionAccuracyM}
           target={delivery.pickup}
           label="Le livreur arrive"
           showStaleMessage
@@ -711,6 +741,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         <EtaEstimate
           courierPos={courier?.position ?? null}
           positionUpdatedAt={courier?.positionUpdatedAt}
+          positionAccuracyM={courier?.positionAccuracyM}
           target={delivery.dropoff}
           label="Livraison"
         />
@@ -726,8 +757,27 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           {isPositionStale(courier?.positionUpdatedAt)
             ? `Dernière position connue du livreur : ${positionAgeLabel(courier?.positionUpdatedAt)} — elle n’est plus en direct (marqueur gris).`
             : `Position GPS du livreur en direct (${positionAgeLabel(courier?.positionUpdatedAt)}).`}
+          {courier?.positionAccuracyM !== null && courier?.positionAccuracyM !== undefined
+            ? ` Précision ±${courier.positionAccuracyM} m.`
+            : ' Précision GPS inconnue.'}
           {' '}La ligne pointillée relie le retrait à la destination, ce n’est pas l’itinéraire routier.
         </p>
+      )}
+
+      {!knownStatus && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
+          <p className="text-sm font-black text-amber-900">Statut ancien ou inconnu : « {statusStr} »</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            Cette livraison vient peut-être d’une ancienne version. Aucune action automatique n’est
+            proposée pour ne pas faire d’erreur : actualisez, revenez en arrière, ou écrivez au support
+            avec les adresses et le prix affichés.
+          </p>
+          <div className="flex flex-wrap items-center gap-2 mt-3">
+            <RefreshButton />
+            <button onClick={back} className="font-black text-sm text-brand-dark underline underline-offset-2">← Retour</button>
+          </div>
+          <SupportWhatsAppButton className="mt-3" message="Bonjour SOUTRAMOTOR, une livraison affiche un statut ancien ou inconnu. Pouvez-vous vérifier ?" />
+        </div>
       )}
 
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 space-y-3 shadow-sm">
@@ -866,6 +916,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           <button
             disabled={relaunching}
             onClick={async () => {
+              if (relaunching) return;
               setRelaunchError('');
               setRelaunching(true);
               try {
@@ -874,7 +925,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 let phone = recipientPhone;
                 let name = recipientName;
                 if (!phone) {
-                  const fresh = await store.getDeliveryContact(delivery.id, true).catch(() => null);
+                  const fresh = await withTimeout(Promise.resolve(store.getDeliveryContact(delivery.id, true)), 12_000).catch(() => null);
                   phone = fresh?.recipientPhone ?? null;
                   name = fresh?.recipientName ?? name;
                 }
@@ -882,7 +933,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   setRelaunchError('Le numéro du destinataire n’a pas pu être récupéré (connexion) : la relance est bloquée pour ne pas appeler la mauvaise personne. Réessaie dans un instant.');
                   return;
                 }
-                const created = await store.createDelivery({
+                const created = await withTimeout(Promise.resolve(store.createDelivery({
                   city: delivery.city,
                   pickupLabel: delivery.pickupLabel,
                   pickup: delivery.pickup,
@@ -893,11 +944,14 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   speed: delivery.speed,
                   recipientName: name || delivery.recipientName,
                   recipientPhone: phone,
-                });
+                })), 25_000);
                 if (openDelivery) openDelivery(created);
                 else back();
-              } catch {
-                setRelaunchError('La relance n’a pas abouti. Vérifie ta connexion et réessaie.');
+              } catch (e) {
+                const msg = e instanceof Error && e.message ? e.message : '';
+                setRelaunchError(msg && !/timeout/i.test(msg)
+                  ? `La relance n’a pas abouti : ${msg}`
+                  : 'La relance n’a pas abouti (connexion ou délai dépassé). Actualise pour vérifier si une nouvelle demande existe déjà avant de relancer encore.');
               } finally {
                 setRelaunching(false);
               }
@@ -1058,7 +1112,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       {delivery.deliveryProofUrl && (
         <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
           <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-2">
-            Preuve de livraison — photo du colis remis
+            Photo enregistrée — colis remis, ou lieu de passage si destinataire absent
           </div>
           <img src={delivery.deliveryProofUrl} alt="Preuve de livraison" className="w-full rounded-xl object-cover max-h-64" />
         </div>
@@ -1087,11 +1141,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               </select>
               <textarea
                 value={reportMessage}
+                maxLength={1000}
                 onChange={(e) => setReportMessage(e.target.value)}
                 rows={3}
                 placeholder="Décrivez le problème (que s’est-il passé ?)"
                 className="mt-2.5 w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white"
               />
+              <p className="text-[11px] text-neutral-400 mt-1">Message : 1 000 caractères maximum ({reportMessage.length}/1000).</p>
               {reportError && <p className="text-red-600 text-sm font-medium mt-2">{reportError}</p>}
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button
@@ -1125,19 +1181,22 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         <div className="bg-brand-light border border-brand/30 rounded-2xl p-4 mt-4">
           <div className="font-black text-neutral-900 mb-2">Comment s'est passée la livraison ?</div>
           <Stars value={stars} onRate={setStars} size={28} />
+          <p className="text-xs text-neutral-500 mt-1">{stars === 0 ? 'Aucune note choisie pour le moment.' : `Ta note : ${stars}/5`}</p>
           <input
             value={comment}
+            maxLength={500}
             onChange={(e) => setComment(e.target.value)}
-            placeholder="Un petit commentaire (optionnel)…"
+            placeholder="Un petit commentaire (optionnel, 500 caractères maximum)…"
             className="mt-3 w-full border-2 border-white rounded-xl px-3 py-2.5 outline-none text-sm font-medium focus:border-brand bg-white"
           />
+          <p className="text-[11px] text-neutral-400 mt-1">Commentaire : {comment.length}/500.</p>
           {ratingError && <p className="text-red-600 text-xs font-semibold mt-2">{ratingError}</p>}
           <button
             onClick={() => void submitRating()}
-            disabled={ratingBusy}
+            disabled={ratingBusy || stars === 0}
             className="w-full mt-3 bg-brand disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl"
           >
-            {ratingBusy ? 'Envoi…' : 'Envoyer ma note'}
+            {ratingBusy ? 'Envoi…' : stars === 0 ? 'Choisis une note d’abord' : 'Envoyer ma note'}
           </button>
         </div>
       )}
@@ -1155,9 +1214,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               sans frais, tant qu’aucun livreur n’a accepté.
             </li>
             <li>
-              🟡 <b>Course acceptée mais coincée</b> (plus de 30 min sans récupération du colis) :
-              l’annulation et la relance sont possibles — appelle d’abord le livreur, puis le
-              support si tu es sans réponse.
+              🟡 <b>Course acceptée :</b> pendant les 30 premières minutes, l’annulation directe
+              n’est pas possible (appelle le livreur, ou le support si le colis ne doit plus partir).
+              Après plus de 30 min sans récupération, le client peut annuler directement ci-dessous.
             </li>
             <li>
               🔴 <b>Colis déjà récupéré :</b> plus d’annulation ni de remise en vente. En cas de
@@ -1168,11 +1227,18 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               relancée auprès des autres livreurs (demande prioritaire), le client n’a rien à refaire.
             </li>
           </ul>
-          {isClient && stuckMinutes !== null && delivery.status === 'acceptee' && (
-            <SupportWhatsAppButton
-              className="mt-3"
-              message="Bonjour SOUTRAMOTOR, ma course est acceptée depuis plus de 30 minutes sans récupération du colis. Je demande son annulation et sa relance."
-            />
+          {isClient && delivery.status === 'acceptee' && !clientCanCancelAccepted && (
+            <div className="mt-3">
+              <p className="text-xs text-neutral-600 leading-relaxed">
+                Annulation directe pas encore possible : le serveur l’autorise seulement si la course
+                reste acceptée plus de 30 minutes sans récupération. En attendant, appelle le livreur ;
+                si le colis ne doit plus partir, écris au support.
+              </p>
+              <SupportWhatsAppButton
+                className="mt-2"
+                message="Bonjour SOUTRAMOTOR, ma course vient d’être acceptée et je dois l’annuler. Pouvez-vous m’aider ?"
+              />
+            </div>
           )}
         </div>
       )}
@@ -1180,8 +1246,14 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       {/* Annulation — côté client : résultat vérifié avant de revenir en
           arrière ; en cas d'échec (demande déjà acceptée entre-temps,
           connexion…), le message s'affiche et l'écran reste ouvert. */}
-      {isClient && delivery.status === 'en_attente' && (
+      {isClient && (delivery.status === 'en_attente' || clientCanCancelAccepted) && (
         <div className="mt-4">
+          {clientCanCancelAccepted && (
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2 leading-relaxed">
+              Course acceptée depuis plus de 30 minutes sans récupération : l’annulation directe est
+              maintenant autorisée par le serveur. Appelle d’abord le livreur si tu peux.
+            </p>
+          )}
           <button
             disabled={cancellingDemand}
             onClick={async () => {
@@ -1189,22 +1261,18 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               setCancelDemandError('');
               setCancellingDemand(true);
               try {
-                const ok = await store.cancelDelivery(delivery.id);
-                if (ok) back();
-                else {
-                  setCancelDemandError(
-                    'L’annulation n’a pas abouti : la demande vient peut-être d’être acceptée par un livreur, ou la connexion a échoué. L’écran a été mis à jour.',
-                  );
-                }
+                const reason = await withTimeout(Promise.resolve(store.cancelDelivery(delivery.id)), 15_000);
+                if (reason === null) back();
+                else setCancelDemandError(reason);
               } catch {
-                setCancelDemandError('L’annulation n’a pas abouti (connexion). Réessaie.');
+                setCancelDemandError('L’annulation n’a pas été confirmée (connexion ou délai dépassé). Actualise l’écran pour voir l’état réel avant de réessayer.');
               } finally {
                 setCancellingDemand(false);
               }
             }}
             className="w-full py-3 rounded-2xl border-2 border-red-200 text-red-600 font-bold text-sm disabled:opacity-50"
           >
-            {cancellingDemand ? 'Annulation…' : 'Annuler cette demande'}
+            {cancellingDemand ? 'Annulation…' : delivery.status === 'en_attente' ? 'Annuler cette demande' : 'Annuler cette course coincée'}
           </button>
           {cancelDemandError && (
             <p className="text-red-600 text-xs font-medium mt-2">{cancelDemandError}</p>
@@ -1335,9 +1403,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 {delivery.deliveryProofUrl ? (
                   <div>
                     <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-1.5">
-                      Photo du colis remis ✓ (preuve)
+                      Photo enregistrée ✓ (colis remis ou lieu de passage)
                     </div>
-                    <img src={delivery.deliveryProofUrl} alt="Colis remis" className="w-full rounded-xl object-cover max-h-52" />
+                    <img src={delivery.deliveryProofUrl} alt="Photo du colis remis ou du lieu de passage" className="w-full rounded-xl object-cover max-h-52" />
                     <button onClick={() => proofRef.current?.click()} disabled={proofBusy} className="text-xs font-bold text-brand mt-1.5 disabled:opacity-50">
                       {proofBusy ? 'Envoi de la photo…' : 'Remplacer la photo'}
                     </button>
@@ -1348,7 +1416,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                     disabled={proofBusy}
                     className="w-full py-2.5 rounded-xl border-2 border-dashed border-neutral-300 disabled:opacity-50 text-neutral-500 text-sm font-bold flex items-center justify-center gap-2"
                   >
-                    <Camera className="w-4 h-4" /> {proofBusy ? 'Envoi de la photo…' : 'Ajouter une photo du colis remis (preuve, si demandée)'}
+                    <Camera className="w-4 h-4" /> {proofBusy ? 'Envoi de la photo…' : 'Ajouter une photo : colis remis, ou lieu si destinataire absent'}
                   </button>
                 )}
                 <input
@@ -1362,11 +1430,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 {proofError && <p className="text-xs font-semibold text-red-600 mt-2">{proofError}</p>}
               </div>
 
-              {/* Problème avec le code : alerte le client + appel destinataire */}
+              {/* Problème avec le code : enregistré dans l’application + appel destinataire */}
               <div className="border-t border-neutral-100 mt-4 pt-3">
                 {helpSent || delivery.codeHelpRequestedAt ? (
                   <div className="text-sm text-neutral-600">
-                    <p className="font-bold text-neutral-800">Le client a été prévenu du problème. 📲</p>
+                    <p className="font-bold text-neutral-800">Problème de code enregistré dans l’application. 📲</p>
+                    <p className="mt-1">Notification au client seulement si son application est ouverte et autorisée : appelle aussi le destinataire.</p>
                     <p className="mt-1">Appelle le destinataire pour vérifier le code avec lui :</p>
                     {recipientPhone && (
                       <a
@@ -1384,7 +1453,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                       disabled={helpBusy}
                       className="w-full py-2.5 rounded-xl bg-amber-50 border border-amber-300 disabled:opacity-50 text-amber-800 text-sm font-bold flex items-center justify-center gap-2"
                     >
-                      <LifeBuoy className="w-4 h-4" /> {helpBusy ? 'Envoi de l’alerte…' : 'Problème avec le code'}
+                      <LifeBuoy className="w-4 h-4" /> {helpBusy ? 'Enregistrement…' : 'Problème avec le code'}
                     </button>
                     {helpError && <p className="text-xs font-semibold text-red-600 mt-2">{helpError}</p>}
                   </>
@@ -1400,7 +1469,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 <li><b>Appelle le destinataire</b> dès ton arrivée{recipientPhone ? ` (${recipientName} — ${recipientPhone})` : ''}.</li>
                 <li><b>Attends 5 minutes</b> sur place.</li>
                 <li><b>Rappelle une 2ᵉ fois</b> (destinataire, puis le client si besoin).</li>
-                <li>Toujours absent : <b>prends une photo du lieu</b> (devanture / point de rendez-vous) comme preuve de ton passage, via « photo du colis remis » ci-dessus.</li>
+                <li>Toujours absent : <b>prends une photo du lieu</b> (devanture / point de rendez-vous) comme preuve de ton passage, via le bouton photo ci-dessus (« lieu si destinataire absent »).</li>
                 <li>Ne laisse jamais le colis sans le code : <b>contacte le support</b> ci-dessous, qui organisera le retour / la restitution du colis avec le client.</li>
               </ol>
               {recipientPhone && (
@@ -1448,14 +1517,15 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
                 Tu as déjà récupéré le colis : la course ne peut plus être annulée ni remise en vente.
                 Si tu ne peux pas livrer (destinataire absent, adresse introuvable, panne…), demande la
-                restitution : le client et l’administration seront alertés et te diront où rapporter le colis.
+                restitution : elle sera enregistrée dans l’application (notification seulement si elle est ouverte et autorisée), puis appelle le client pour savoir où rapporter le colis.
               </p>
               {restitutionMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{restitutionMsg}</p>}
               {showRestitution ? (
                 <>
-                  <textarea value={restitutionReason} onChange={(e) => setRestitutionReason(e.target.value)} rows={3}
+                  <textarea value={restitutionReason} maxLength={1000} onChange={(e) => setRestitutionReason(e.target.value)} rows={3}
                     placeholder="Explique le problème (destinataire absent, adresse introuvable, panne…)"
                     className="mt-3 w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm" />
+                  <p className="text-[11px] text-neutral-400 mt-1">Motif : 1 000 caractères maximum ({restitutionReason.length}/1000).</p>
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <button onClick={() => setShowRestitution(false)}
                       className="py-2.5 rounded-xl border-2 border-neutral-200 font-bold text-sm text-neutral-600">

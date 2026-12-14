@@ -79,3 +79,10 @@ Deno.test('nom comparé en code : accents/ordre indifférents, injection sans ef
   assert(compareNames('Konan Marc', '') === 'illisible', 'vide');
   assert(compareNames('', 'KONAN MARC') === 'illisible', 'compte vide');
 });
+
+Deno.test('plaque honnête : format seulement, jamais « vérifiée »', () => {
+  const r = decideVerification(parfait, '1234 AB 01');
+  const text = r.reasons.join(' ');
+  assert(text.includes('non photographiée'), text);
+  assert(!/plaque (?:plausible|vérifiée) : validé/.test(text), text);
+});

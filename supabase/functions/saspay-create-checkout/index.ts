@@ -27,7 +27,8 @@
 //     Index unique partiel (courier_id) where status='pending' posé par
 //     migration_corrections_finales_2026-12-14.sql.
 //   • Session pending existante : statut RE-VÉRIFIÉ chez SasPay avant
-//     réutilisation. PAID ⇒ recent_payment ; PENDING ⇒ même URL
+//     réutilisation. PAID ⇒ activation puis recent_payment ;
+//     PENDING ⇒ même URL
 //     réutilisée ; FAILED/EXPIRED/CANCELLED ⇒ session marquée et
 //     nouvelle création ; statut inconnu/erreur ⇒ already_pending
 //     (on ne crée pas une deuxième session payable dans le doute).
@@ -40,19 +41,28 @@
 //     profil) JAMAIS ignorées : échec = refus prudent 502, pas de garde
 //     sautée silencieusement.
 //
-// Corrections finales du 14 déc. 2026 :
-//   • saspay_expire_stale_pending(livreur, 30 min) appelée AVANT la
-//     création d'une nouvelle session, mais APRÈS la re-vérification
-//     SasPay des sessions pending existantes (comme l'exige le SQL :
-//     « après vérification SasPay qu'elle n'est pas payée ») : une
-//     session pending encore vivante chez SasPay est réutilisée, jamais
-//     expirée localement puis doublée d'une deuxième URL payable. Au
-//     point d'appel, il ne reste que des pending périmées non examinées
-//     (hors fenêtre, doublons anciens) qui bloqueraient l'index unique
-//     « 1 pending par livreur » à l'insertion. Échec de la RPC = refus
-//     prudent 502 AVANT toute création chez SasPay.
-//   • Insertion pending refusée par l'index unique (23505, session
-//     créée en parallèle) ⇒ already_pending, pas une erreur générique.
+// Corrections audit final du 14 déc. 2026 (migration rang 14) :
+//   • Session pending relue PAID chez SasPay : saspay_mark_session_paid
+//     est appelée AVANT toute réponse recent_payment, avec preuve
+//     (référence, montant session 2 000 F, devise XOF, montant/devise
+//     relus si fournis). Activation confirmée ou doublon => seulement
+//     alors recent_payment. Sinon erreur de réconciliation EXPLICITE
+//     (status 'reconciliation_error', HTTP 502, ne pas repayer) —
+//     jamais un « déjà activé » mensonger.
+//   • TOUTES les sessions pending du livreur sont examinées (plus de
+//     fenêtre 30 jours ni plafond de 5) et aucune n'est expirée sans
+//     statut terminal SasPay vérifié (saspay_mark_session_terminal,
+//     trace durable). saspay_expire_stale_pending n'est plus appelée.
+//   • Session déjà 'paid' en base mais non activée (webhook manqué) :
+//     marquée/activée ici aussi, avant tout nouveau checkout.
+//   • Verrou « creating » atomique en base via saspay_claim_checkout
+//     (index unique partiel) + saspay_release_checkout_claim.
+//
+// (Historique : l'expiration locale des pending périmées des
+// corrections finales est SUPPRIMÉE par l'audit final ci-dessus —
+// aucune session payable n'expire sans statut SasPay vérifié.)
+// Insertion pending refusée par l'index unique (23505, session créée
+// en parallèle) => already_pending, pas une erreur générique.
 //
 // API SasPay (doc officielle, https://docs.saspay.me) :
 //   POST https://api.saspay.me/api/v1/checkout-sessions/  (slash final)
@@ -63,11 +73,18 @@
 //   Statut : GET /checkout-sessions/{id}/status/ → data.status
 //   (PENDING / PAID / FAILED / EXPIRED / CANCELLED).
 //
-// L'activation ne se fait PAS ici : elle est déclenchée par l'événement
-// « transaction.success » reçu par « saspay-webhook » (signature vérifiée),
-// jamais par le simple retour du navigateur.
+// L'activation normale se fait par le webhook signé ; ici, seule la
+// réconciliation d'un paiement DÉJÀ prouvé chez SasPay (statut PAID
+// relu par l'API) peut activer, via la même RPC atomique. Jamais sur
+// le simple retour du navigateur.
 // verify_jwt = true (supabase/config.toml) + JWT relu ici via getUser.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import {
+  decidePendingAction,
+  isValidCheckoutUrl as isValidCheckoutUrlLogic,
+  validatePaidProof,
+  type PendingOutcome,
+} from './logic.ts';
 
 const ALLOWED_ORIGINS = new Set([
   'https://www.soutramotor.com',
@@ -98,9 +115,6 @@ const SASPAY_CURRENCY = 'XOF';
 const DEFAULT_API_BASE = 'https://api.saspay.me/api/v1';
 const RETURN_URL = 'https://www.soutramotor.com/?saspay=retour';
 const RECENT_PAYMENT_MS = 10 * 60_000; // anti double-paiement 10 min
-const LOCK_TTL_MS = 2 * 60_000; // ligne verrou « creating » périmée après 2 min
-const PENDING_LOOKBACK_MS = 30 * 24 * 3600_000; // sessions pending examinées
-const MAX_PENDING_CHECKED = 5;
 
 // Verrou mémoire par livreur (même isolate).
 const inFlight = new Set<string>();
@@ -108,38 +122,34 @@ const inFlight = new Set<string>();
 // deno-lint-ignore no-explicit-any
 type AdminClient = any;
 
-/** checkout_url acceptable : https + domaine SasPay (ou liste explicite). */
 function isValidCheckoutUrl(raw: unknown): raw is string {
-  if (typeof raw !== 'string' || raw.length > 2048) return false;
-  let u: URL;
-  try {
-    u = new URL(raw);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'https:') return false;
-  const host = u.hostname.toLowerCase();
   const extra = (Deno.env.get('SASPAY_CHECKOUT_HOSTS') ?? '')
     .split(',')
     .map((h) => h.trim().toLowerCase())
     .filter(Boolean);
-  if (extra.length > 0) {
-    return extra.some((h) => host === h || host.endsWith(`.${h}`));
-  }
-  return host === 'saspay.me' || host.endsWith('.saspay.me');
+  return isValidCheckoutUrlLogic(raw, extra);
 }
 
 /**
- * Statut réel d'une session chez SasPay.
- * Retourne le statut en majuscules, 'NOT_FOUND' (404), ou null si le
- * statut est inconnu (réseau, timeout, 5xx…) — dans le doute, l'appelant
- * ne crée AUCUNE nouvelle session payable.
+ * Statut réel d'une session chez SasPay, avec la preuve disponible
+ * (référence/id de transaction, montant/devise si l'API les fournit).
+ * Retourne null si le statut est inconnu (réseau, timeout, 5xx…) —
+ * dans le doute, l'appelant ne crée AUCUNE nouvelle session payable
+ * et n'expire rien.
  */
+interface SaspaySessionStatus {
+  status: string;
+  transactionReference: string | null;
+  transactionId: string | null;
+  amount: number | null;
+  currency: string | null;
+}
+
 async function fetchSaspaySessionStatus(
   apiBase: string,
   secret: string,
   sessionId: string,
-): Promise<string | null> {
+): Promise<SaspaySessionStatus | null> {
   try {
     const res = await fetch(
       `${apiBase}/checkout-sessions/${encodeURIComponent(sessionId)}/status/`,
@@ -148,15 +158,40 @@ async function fetchSaspaySessionStatus(
         signal: AbortSignal.timeout(5_000),
       },
     );
-    if (res.status === 404) return 'NOT_FOUND';
+    if (res.status === 404) {
+      return {
+        status: 'NOT_FOUND',
+        transactionReference: null,
+        transactionId: null,
+        amount: null,
+        currency: null,
+      };
+    }
     if (!res.ok) return null;
     const envelope = (await res.json().catch(() => null)) as {
-      data?: { status?: string };
+      data?: {
+        status?: string;
+        transaction_id?: string | null;
+        transaction_reference?: string | null;
+        amount?: string | number | null;
+        currency?: string | null;
+      };
     } | null;
     const status = envelope?.data?.status;
-    return typeof status === 'string' && status.trim()
-      ? status.trim().toUpperCase()
-      : null;
+    if (typeof status !== 'string' || !status.trim()) return null;
+    const rawAmount = envelope?.data?.amount;
+    const amount = typeof rawAmount === 'number'
+      ? rawAmount
+      : typeof rawAmount === 'string' && rawAmount.trim() !== ''
+        ? Number(rawAmount)
+        : null;
+    return {
+      status: status.trim().toUpperCase(),
+      transactionReference: envelope?.data?.transaction_reference ?? null,
+      transactionId: envelope?.data?.transaction_id ?? null,
+      amount: amount !== null && Number.isFinite(amount) ? amount : null,
+      currency: envelope?.data?.currency ?? null,
+    };
   } catch {
     return null;
   }
@@ -180,6 +215,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
       'ferme et rouvre l’application.';
     // Contrat app : HTTP 200 + status + message (voir en-tête).
     return json(req, { status: 'recent_payment', code: 'recent_payment', message, error: message });
+  };
+  const reconciliationError = () => {
+    const message =
+      'Ton paiement est bien reçu chez SasPay, mais son activation ' +
+      'n’est pas encore confirmée de notre côté. Ne paie surtout pas ' +
+      'une deuxième fois : réessaie dans quelques minutes, et si ton ' +
+      'abonnement ne s’affiche toujours pas, contacte l’administration ' +
+      'SOUTRAMOTOR avec ta référence de paiement.';
+    return json(req, {
+      status: 'reconciliation_error',
+      code: 'reconciliation_error',
+      message,
+      error: message,
+    }, 502);
   };
   const alreadyPending = () => {
     const message =
@@ -261,8 +310,227 @@ Deno.serve(async (req: Request): Promise<Response> => {
     inFlight.add(user.id);
     lockedUid = user.id;
 
+    // ── Examen de TOUTES les sessions pending + paid non activées ──────────
+    // Aucune fenêtre de temps, aucun plafond d'examen, aucune expiration
+    // sans statut terminal SasPay vérifié. PAID prouvé =>
+    // saspay_mark_session_paid AVANT recent_payment.
+    const outcomes: PendingOutcome[] = [];
+
+    const markPaidAndBonus = async (
+      sessionId: string,
+      reference: string,
+    ): Promise<boolean> => {
+      const { data: mark, error: markErr } = await admin.rpc(
+        'saspay_mark_session_paid',
+        {
+          p_session_id: sessionId,
+          p_transaction_reference: reference,
+          p_amount: SUBSCRIPTION_PRICE_FCFA,
+          p_currency: SASPAY_CURRENCY,
+        },
+      );
+      if (markErr) {
+        console.error(
+          'saspay-create-checkout: saspay_mark_session_paid en échec',
+          sessionId, markErr,
+        );
+        return false;
+      }
+      const result = (mark ?? {}) as {
+        activated?: boolean;
+        duplicate?: boolean;
+        reason?: string;
+      };
+      if (result.activated !== true && result.duplicate !== true) {
+        console.error(
+          'saspay-create-checkout: activation non confirmée',
+          sessionId, result.reason ?? '(sans raison)',
+        );
+        return false;
+      }
+      await admin
+        .rpc('apply_referral_bonus', { p_referred: user.id })
+        .then(undefined, (err: unknown) => {
+          console.error(
+            'saspay-create-checkout: bonus parrainage non appliqué', err,
+          );
+        });
+      return true;
+    };
+
+    const { data: pendingRows, error: pendingErr } = await admin
+      .from('saspay_sessions')
+      .select('session_id, checkout_url, amount, currency, created_at')
+      .eq('courier_id', user.id)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true });
+    if (pendingErr || !Array.isArray(pendingRows)) {
+      console.error(
+        'saspay-create-checkout: sessions pending illisibles', pendingErr,
+      );
+      return unavailable();
+    }
+    for (const pending of pendingRows) {
+      const proof = await fetchSaspaySessionStatus(
+        apiBase, saspaySecret, pending.session_id,
+      );
+      if (proof === null) {
+        outcomes.push({ kind: 'unknown' });
+        continue;
+      }
+      if (proof.status === 'PAID') {
+        const validated = validatePaidProof(
+          {
+            amount: typeof pending.amount === 'number'
+              ? pending.amount
+              : Number(pending.amount),
+            currency: pending.currency,
+          },
+          {
+            status: proof.status,
+            transactionReference: proof.transactionReference,
+            amount: proof.amount,
+            currency: proof.currency,
+          },
+        );
+        if (!validated.ok) {
+          console.error(
+            'saspay-create-checkout: preuve PAID incomplète',
+            pending.session_id, validated.reason,
+          );
+          outcomes.push({ kind: 'reconciliation_error' });
+          continue;
+        }
+        const marked = await markPaidAndBonus(
+          pending.session_id, validated.reference,
+        );
+        outcomes.push({
+          kind: marked ? 'paid_marked' : 'reconciliation_error',
+        });
+        continue;
+      }
+      if (proof.status === 'PENDING') {
+        outcomes.push(isValidCheckoutUrl(pending.checkout_url)
+          ? {
+            kind: 'pending_reusable',
+            sessionId: pending.session_id,
+            checkoutUrl: pending.checkout_url,
+          }
+          : { kind: 'pending_unusable' });
+        continue;
+      }
+      if (
+        proof.status === 'FAILED' || proof.status === 'EXPIRED' ||
+        proof.status === 'CANCELLED' || proof.status === 'NOT_FOUND'
+      ) {
+        const { data: term, error: termErr } = await admin.rpc(
+          'saspay_mark_session_terminal',
+          {
+            p_session_id: pending.session_id,
+            p_saspay_status: proof.status,
+            p_source: 'checkout_status_check',
+          },
+        );
+        const termResult = (term ?? {}) as {
+          marked?: boolean;
+          duplicate?: boolean;
+        };
+        if (termErr || (termResult.marked !== true &&
+            termResult.duplicate !== true)) {
+          console.error(
+            'saspay-create-checkout: session terminale non marquée',
+            pending.session_id, proof.status, termErr, term,
+          );
+          outcomes.push({ kind: 'unknown' });
+        } else {
+          outcomes.push({ kind: 'terminal_marked' });
+        }
+        continue;
+      }
+      // REFUNDED / CHARGEBACK / statut inattendu : doute, pas de création.
+      console.error(
+        'saspay-create-checkout: statut SasPay inattendu',
+        pending.session_id, proof.status,
+      );
+      outcomes.push({ kind: 'unknown' });
+    }
+
+    // Sessions déjà 'paid' en base mais jamais activées (webhook manqué) :
+    // les activer ici plutôt que de vendre un deuxième abonnement.
+    const { data: paidRows, error: paidRowsErr } = await admin
+      .from('saspay_sessions')
+      .select('session_id, transaction_reference, transaction_id, amount, currency')
+      .eq('courier_id', user.id)
+      .eq('status', 'paid')
+      .order('paid_at', { ascending: false, nullsFirst: false });
+    if (paidRowsErr || !Array.isArray(paidRows)) {
+      console.error(
+        'saspay-create-checkout: sessions paid illisibles', paidRowsErr,
+      );
+      return unavailable();
+    }
+    if (paidRows.length > 0) {
+      const refs = paidRows
+        .flatMap((row) => [row.transaction_reference, row.transaction_id,
+          row.session_id])
+        .filter((ref) => typeof ref === 'string' && ref.trim() !== '');
+      const { data: activations, error: actErr } = await admin
+        .from('payment_activations')
+        .select('payment_ref')
+        .eq('courier_id', user.id)
+        .in('payment_ref', refs);
+      if (actErr || !Array.isArray(activations)) {
+        console.error(
+          'saspay-create-checkout: activations illisibles', actErr,
+        );
+        return unavailable();
+      }
+      const activatedRefs = new Set(
+        activations.map((row) => row.payment_ref),
+      );
+      for (const paid of paidRows) {
+        const knownRefs = [paid.transaction_reference, paid.transaction_id,
+          paid.session_id]
+          .filter((ref) => typeof ref === 'string' && ref.trim() !== '');
+        if (knownRefs.some((ref) => activatedRefs.has(ref))) continue;
+        const reference = (paid.transaction_reference ?? '').trim();
+        if (!reference ||
+            Number(paid.amount) !== SUBSCRIPTION_PRICE_FCFA ||
+            (paid.currency ?? '').trim().toUpperCase() !== SASPAY_CURRENCY) {
+          console.error(
+            'saspay-create-checkout: session paid sans preuve complète',
+            paid.session_id,
+          );
+          outcomes.push({ kind: 'reconciliation_error' });
+          continue;
+        }
+        const marked = await markPaidAndBonus(paid.session_id, reference);
+        outcomes.push({
+          kind: marked ? 'paid_marked' : 'reconciliation_error',
+        });
+      }
+    }
+
+    const decision = decidePendingAction(outcomes);
+    if (decision.action === 'reconciliation_error') {
+      return reconciliationError();
+    }
+    if (decision.action === 'already_pending') return alreadyPending();
+    if (decision.action === 'recent_payment') return recentPayment();
+    if (decision.action === 'reuse' &&
+        decision.reuse?.kind === 'pending_reusable') {
+      return json(req, {
+        status: 'checkout_reused',
+        checkout_url: decision.reuse.checkoutUrl,
+        session_id: decision.reuse.sessionId,
+        reused: true,
+        suspended: false,
+      });
+    }
+
     // ── Anti double-paiement : activation récente (< 10 min) ───────────────
-    // Erreurs de garde JAMAIS ignorées : échec de lecture = refus prudent.
+    // À ce stade, toute session payée connue a été activée ou a produit
+    // une erreur de réconciliation : recent_payment dit vrai.
     const recentSince = new Date(Date.now() - RECENT_PAYMENT_MS).toISOString();
     const { data: recentActivation, error: activationErr } = await admin
       .from('payment_activations')
@@ -274,7 +542,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .limit(1)
       .maybeSingle();
     if (activationErr) {
-      console.error('saspay-create-checkout: garde activation illisible', activationErr);
+      console.error(
+        'saspay-create-checkout: garde activation illisible', activationErr,
+      );
       return unavailable();
     }
     if (recentActivation) return recentPayment();
@@ -289,134 +559,34 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .limit(1)
       .maybeSingle();
     if (subErr) {
-      console.error('saspay-create-checkout: garde abonnement illisible', subErr);
+      console.error(
+        'saspay-create-checkout: garde abonnement illisible', subErr,
+      );
       return unavailable();
     }
     if (recentSub) return recentPayment();
 
-    const { data: recentPaid, error: paidErr } = await admin
-      .from('saspay_sessions')
-      .select('session_id, paid_at')
-      .eq('courier_id', user.id)
-      .eq('status', 'paid')
-      .gte('paid_at', recentSince)
-      .order('paid_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (paidErr) {
-      console.error('saspay-create-checkout: garde session payée illisible', paidErr);
-      return unavailable();
-    }
-    if (recentPaid) return recentPayment();
-
-    // ── Session pending existante : re-vérifier chez SasPay avant tout ─────
-    const pendingSince = new Date(Date.now() - PENDING_LOOKBACK_MS).toISOString();
-    const { data: pendingRows, error: pendingErr } = await admin
-      .from('saspay_sessions')
-      .select('session_id, checkout_url, created_at')
-      .eq('courier_id', user.id)
-      .eq('status', 'pending')
-      .gte('created_at', pendingSince)
-      .order('created_at', { ascending: false })
-      .limit(MAX_PENDING_CHECKED);
-    if (pendingErr || !Array.isArray(pendingRows)) {
-      console.error('saspay-create-checkout: sessions pending illisibles', pendingErr);
-      return unavailable();
-    }
-    for (const pending of pendingRows) {
-      const status = await fetchSaspaySessionStatus(
-        apiBase, saspaySecret, pending.session_id,
+    // ── Verrou checkout atomique en base (tous isolates) ───────────────────
+    const { data: claimData, error: claimErr } = await admin.rpc(
+      'saspay_claim_checkout',
+      { p_courier: user.id },
+    );
+    if (claimErr || !claimData || typeof claimData !== 'object') {
+      console.error(
+        'saspay-create-checkout: saspay_claim_checkout en échec', claimErr,
       );
-      if (status === 'PAID') return recentPayment();
-      if (status === 'PENDING') {
-        if (isValidCheckoutUrl(pending.checkout_url)) {
-          return json(req, {
-            status: 'checkout_reused',
-            checkout_url: pending.checkout_url,
-            session_id: pending.session_id,
-            reused: true,
-            suspended: false,
-          });
-        }
-        // Session vivante mais URL inutilisable : ne pas en créer une 2e.
-        console.error('saspay-create-checkout: checkout_url pending invalide', pending.session_id);
-        return alreadyPending();
-      }
-      if (
-        status === 'FAILED' || status === 'EXPIRED' ||
-        status === 'CANCELLED' || status === 'NOT_FOUND'
-      ) {
-        const { error: markErr } = await admin
-          .from('saspay_sessions')
-          .update({
-            status: status === 'NOT_FOUND' ? 'expired' : status.toLowerCase(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('session_id', pending.session_id)
-          .eq('status', 'pending');
-        if (markErr) {
-          console.error('saspay-create-checkout: session morte non marquée', markErr);
-          return alreadyPending();
-        }
-        continue; // session morte : examiner la suivante / créer
-      }
-      // Statut inconnu (erreur SasPay/réseau) : doute = pas de 2e session.
+      return unavailable();
+    }
+    const claim = claimData as {
+      claimed?: boolean;
+      lock_id?: string;
+      reason?: string;
+    };
+    if (claim.claimed !== true || !claim.lock_id) {
+      // creating_in_progress ou pending apparue en parallèle.
       return alreadyPending();
     }
-
-    // ── Verrou base « creating » (visible des autres isolates) ─────────────
-    const lockSince = new Date(Date.now() - LOCK_TTL_MS).toISOString();
-    const { data: creatingRows, error: creatingErr } = await admin
-      .from('saspay_sessions')
-      .select('session_id, created_at')
-      .eq('courier_id', user.id)
-      .eq('status', 'creating')
-      .gte('created_at', lockSince)
-      .limit(1);
-    if (creatingErr || !Array.isArray(creatingRows)) {
-      console.error('saspay-create-checkout: verrou illisible', creatingErr);
-      return unavailable();
-    }
-    if (creatingRows.length > 0) return alreadyPending();
-    // Nettoyage des verrous périmés (best-effort).
-    await admin.from('saspay_sessions')
-      .delete()
-      .eq('courier_id', user.id)
-      .eq('status', 'creating')
-      .lt('created_at', lockSince)
-      .then(undefined, () => undefined);
-
-    lockSessionId = `creating-${user.id}-${crypto.randomUUID()}`;
-    const { error: lockErr } = await admin.from('saspay_sessions').insert({
-      session_id: lockSessionId,
-      courier_id: user.id,
-      amount: SUBSCRIPTION_PRICE_FCFA,
-      currency: SASPAY_CURRENCY,
-      status: 'creating',
-      checkout_url: null,
-    });
-    if (lockErr) {
-      console.error('saspay-create-checkout: verrou non posé', lockErr);
-      return unavailable();
-    }
-
-    // ── Expirer les pending périmées AVANT création ─────────────────────────
-    // À ce stade, les pending examinées ont été re-vérifiées chez SasPay
-    // (PAID ⇒ recent_payment, PENDING ⇒ URL réutilisée, inconnue ⇒
-    // already_pending, morte ⇒ marquée) : aucune session vivante ou
-    // douteuse ne subsiste parmi elles. La RPC expire les pending de
-    // plus de 30 minutes restantes (non examinées : hors fenêtre de
-    // 30 jours, doublons anciens), qui sinon feraient échouer
-    // l'insertion sur l'index unique « 1 pending par livreur » après
-    // création chez SasPay. Erreur RPC = refus prudent, rien n'est créé.
-    const { error: expireErr } = await admin.rpc(
-      'saspay_expire_stale_pending',
-      { p_courier: user.id, p_max_age_minutes: 30 },
-    );
-    if (expireErr) {
-      console.error('saspay-create-checkout: expiration des pending périmées impossible', expireErr);
-      return unavailable();
-    }
+    lockSessionId = claim.lock_id;
 
     // ── Création de la session de checkout SasPay ───────────────────────────
     let createResponse: Response;
@@ -500,21 +670,19 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .select('session_id, checkout_url, created_at')
       .eq('courier_id', user.id)
       .eq('status', 'pending')
-      .gte('created_at', pendingSince)
       .order('created_at', { ascending: true })
-      .order('session_id', { ascending: true })
-      .limit(MAX_PENDING_CHECKED);
+      .order('session_id', { ascending: true });
     if (rivalsErr || !Array.isArray(rivals) || rivals.length === 0) {
       console.error('saspay-create-checkout: contrôle concurrence impossible', rivalsErr);
       return alreadyPending();
     }
     const winner = rivals[0];
     if (winner.session_id !== sessionData.id) {
-      await admin.from('saspay_sessions')
-        .update({ status: 'cancelled', updated_at: new Date().toISOString() })
-        .eq('session_id', sessionData.id)
-        .eq('status', 'pending')
-        .then(undefined, () => undefined);
+      await admin.rpc('saspay_mark_session_terminal', {
+        p_session_id: sessionData.id,
+        p_saspay_status: 'CANCELLED',
+        p_source: 'checkout_duplicate_never_delivered',
+      }).then(undefined, () => undefined);
       if (isValidCheckoutUrl(winner.checkout_url)) {
         return json(req, {
           status: 'checkout_reused',
@@ -540,11 +708,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   } finally {
     if (lockedUid) inFlight.delete(lockedUid);
     if (admin && lockSessionId) {
-      await admin.from('saspay_sessions')
-        .delete()
-        .eq('session_id', lockSessionId)
-        .eq('status', 'creating')
-        .then(undefined, () => undefined);
+      await admin.rpc('saspay_release_checkout_claim', {
+        p_lock_id: lockSessionId,
+      }).then(undefined, () => undefined);
     }
   }
 });

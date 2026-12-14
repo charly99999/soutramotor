@@ -218,7 +218,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={2}
               icon={PhoneCall}
               title="Un livreur accepte ta demande"
-              text="Tu vois son nom, sa plaque, sa zone et ses notes, ainsi que son badge « livreur vérifié » quand ses documents ont passé le contrôle automatique, avec l’administration qui tranche en cas de doute. Il t’appelle, récupère le colis, et tu peux suivre sa position sur la carte tant qu’il partage son GPS."
+              text="Tu vois son nom, sa plaque, sa zone et ses notes, ainsi que son badge « identité vérifiée » quand ses documents ont passé le contrôle automatique, avec l’administration qui tranche en cas de doute. Il t’appelle, récupère le colis, et tu peux suivre sa position sur la carte tant qu’il partage son GPS."
             />
             <Step
               n={3}
@@ -240,7 +240,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           <SectionTitle kicker="Sécurité" title="Aucun livreur n’est anonyme" />
           <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
             Pour passer en ligne, chaque livreur doit fournir sa photo, sa pièce d’identité recto + verso
-            et la plaque de sa moto : contrôle automatique des documents, administration en cas de doute.
+            et la plaque déclarée de sa moto : contrôle automatique de l’identité, administration en cas de doute ; la plaque n’est pas vérifiée par le badge.
             En cas de problème, l’administration sait quel compte a pris ton colis.
           </p>
           <div className="grid grid-cols-2 min-[520px]:grid-cols-4 gap-2.5 mt-6 max-w-xl mx-auto text-center">
@@ -259,9 +259,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           <div className="flex items-start gap-2.5 bg-brand-light border border-brand/20 rounded-3xl p-4 mt-3 max-w-xl mx-auto">
             <BadgeCheck className="w-5 h-5 text-brand shrink-0 mt-0.5" />
             <p className="text-sm text-neutral-600 leading-relaxed">
-              <b className="text-neutral-900">Badge « livreur vérifié »</b> : il n’apparaît qu’après le contrôle
-              des documents du livreur — contrôle automatique + administration en cas de doute. Tant que ce contrôle n’est pas fait, le profil
-              indique « en attente de validation ». Le suivi GPS dépend du partage de position du livreur,
+              <b className="text-neutral-900">Badge « identité vérifiée »</b> : il concerne uniquement la photo et la pièce d’identité — contrôle automatique + administration en cas de doute. La plaque affichée est déclarée par le livreur, non vérifiée par le badge. Tant que ce contrôle n’est pas fait, le profil indique « en vérification ». Le suivi GPS dépend du partage de position du livreur,
               et le code de confirmation valide la remise au destinataire.
             </p>
           </div>
@@ -292,7 +290,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           <SectionTitle kicker="Sans Play Store" title="Installation directe, en 30 secondes" />
           <p className="text-center text-sm text-neutral-500 leading-relaxed mt-3 max-w-md mx-auto">
             Pas besoin du Play Store : installe l’application depuis cette page,
-            ou télécharge le fichier APK et partage-le de téléphone à téléphone par Xender.
+            ou, sur Android, télécharge le fichier APK et partage-le de téléphone à téléphone par Xender. Sur iPhone/iPad, utilise Safari → Partager → « Sur l’écran d’accueil ».
           </p>
           <div className="max-w-xl mx-auto mt-6">
             <InstallAppSection />
@@ -324,7 +322,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               <p className="mt-1">
                 Ton numéro de téléphone sert à créer ton compte et à permettre au client et au livreur
                 d’une même course de s’appeler. La photo et la pièce d’identité des livreurs sont demandées
-                pour le contrôle d’identité (contrôle automatique + administration en cas de doute) et l’attribution du badge « livreur vérifié » :
+                pour le contrôle d’identité (contrôle automatique + administration en cas de doute) et l’attribution du badge « identité vérifiée » :
                 elles ne sont pas affichées aux clients. La position GPS du livreur n’est partagée que
                 pendant son activité, pour le suivi de la course en cours ; le lien de suivi public ne
                 montre ni numéro de téléphone ni code, et il cesse d’afficher la position après la livraison.

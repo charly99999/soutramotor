@@ -10,7 +10,8 @@
 project_id = "soutramotor"
 
 # Inscription publique : pas encore de compte, donc pas de JWT utilisateur.
-# Vérification interne : validation stricte, rate-limit IP + numéro,
+# Vérification interne : validation stricte, rate-limit durable en
+# base IP + numéro après validation (migration rang 14),
 # mot de passe ≥ 8, réponses anti-énumération, CORS soutramotor.com.
 [functions.register-user]
 verify_jwt = false
@@ -24,13 +25,15 @@ verify_jwt = false
 
 # Création de checkout : livreur connecté uniquement.
 # Vérification interne en plus du JWT plateforme : getUser(token),
-# livreur déduit du JWT, vérifié + non suspendu, anti-double-session.
+# livreur déduit du JWT, vérifié + non suspendu, anti-double-session,
+# PAID re-vérifié activé avant recent_payment, verrou claim en base.
 [functions.saspay-create-checkout]
 verify_jwt = true
 
 # Validation IA du dossier : livreur connecté uniquement.
 # Vérification interne en plus du JWT plateforme : getUser(token),
-# dossier lu pour ce seul utilisateur, refus admin non contournable,
+# dossier lu pour ce seul utilisateur, refus admin levable par
+# l'administration seule (aucun re-contrôle IA),
 # compteur anti-abus par réservation.
 [functions.verify-courier-documents]
 verify_jwt = true

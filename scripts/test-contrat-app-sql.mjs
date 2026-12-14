@@ -65,6 +65,7 @@ const CANONICAL_SQL = [
   'migration_reparation_privileges.sql',
   'migration_sans_validation_manuelle_abonnement.sql',
   'migration_corrections_finales_2026-12-14.sql',
+  'migration_audit_final_2026-12-14.sql',
 ];
 // Fichiers supabase/*.sql volontairement HORS chaîne (jamais rejoués dans un
 // déploiement) : correctif de données ponctuel déjà exécuté le 12 déc. 2026.

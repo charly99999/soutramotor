@@ -3,7 +3,7 @@ import { BadgeCheck, Bike, Clock, MapPin, MessageCircle, Package, RefreshCw, Sta
 import type { DeliverySpeed, DeliveryStatus } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { useStore } from '../store';
-import { requireSupabase } from '../lib/supabase';
+import { frenchServerError, requireSupabase } from '../lib/supabase';
 
 // ─── Helpers partagés des écrans client / livreur ────────────────────────────
 
@@ -43,9 +43,11 @@ export function RefreshButton({ className = '' }: { className?: string }) {
     setBusy(true);
     setFailed(false);
     try {
-      const fn = (store.refresh ?? store.refreshData) as (() => Promise<void>) | undefined;
+      // refreshOrThrow en priorité : un échec de chargement doit être
+      // visible, pas avalé comme un succès.
+      const fn = (store.refreshOrThrow ?? store.refresh ?? store.refreshData) as (() => Promise<void>) | undefined;
       if (!fn) throw new Error('refresh indisponible');
-      await fn.call(store);
+      await withTimeout(Promise.resolve(fn.call(store)), 20_000);
     } catch {
       setFailed(true);
     } finally {
@@ -69,9 +71,10 @@ export function RefreshButton({ className = '' }: { className?: string }) {
 }
 
 /**
- * Badge livreur honnête : « vérifié » seulement si l’administration a contrôlé
- * les documents (verified=true côté serveur). Dossier complet mais pas encore
- * contrôlé = « en attente de validation », jamais « vérifié ».
+ * Badge livreur honnête : « vérifié » seulement si le contrôle automatique
+ * IA (administration en cas de doute) a validé les documents côté serveur.
+ * Dossier complet mais pas encore contrôlé = « en vérification », jamais
+ * « vérifié ».
  */
 export function CourierVerificationBadge({
   verified,
@@ -85,14 +88,14 @@ export function CourierVerificationBadge({
   if (verified) {
     return (
       <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full ${className}`}>
-        <BadgeCheck className="w-3.5 h-3.5" /> Livreur vérifié
+        <BadgeCheck className="w-3.5 h-3.5" /> Identité vérifiée
       </span>
     );
   }
   if (docsComplete) {
     return (
       <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ${className}`}>
-        <Clock className="w-3.5 h-3.5" /> En attente de validation par l’administration
+        <Clock className="w-3.5 h-3.5" /> Vérification automatique IA (administration en cas de doute)
       </span>
     );
   }
@@ -122,7 +125,9 @@ export function withTimeout<T>(promise: Promise<T>, ms = 12_000): Promise<T> {
  */
 export function AccountSecurity() {
   const store = useStore() as unknown as Record<string, unknown>;
-  const [email, setEmail] = useState('');
+  const profile = store.currentProfile as { recoveryEmail?: string | null } | null | undefined;
+  const [savedEmail, setSavedEmail] = useState<string>(profile?.recoveryEmail ?? '');
+  const [email, setEmail] = useState<string>(profile?.recoveryEmail ?? '');
   const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
@@ -133,8 +138,12 @@ export function AccountSecurity() {
   const saveEmail = async () => {
     if (busy) return;
     const value = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-      setError('Entre un e-mail valide : il servira uniquement à récupérer ton mot de passe.');
+    if (value.length > 120) {
+      setError('E-mail trop long : 120 caractères maximum.');
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+      setError('Entre un e-mail valide : il servira de preuve d’identité auprès du support (aucun lien automatique).');
       return;
     }
     setBusy('email'); setError(''); setMsg('');
@@ -149,10 +158,11 @@ export function AccountSecurity() {
         );
         if (rpcError) throw rpcError;
       }
+      setSavedEmail(value);
+      setEmail(value);
       setMsg('E-mail de récupération enregistré dans ton profil. Attention : aucun lien automatique ne peut y être envoyé (ton compte est identifié par ton téléphone) — il servira de preuve d’identité auprès du support si tu perds ton mot de passe. Ta connexion par téléphone ne change pas.');
-      setEmail('');
-    } catch {
-      setError('L’e-mail de récupération n’a pas pu être enregistré. Vérifie ta connexion et réessaie, ou contacte le support.');
+    } catch (e) {
+      setError(`L’e-mail de récupération n’est pas enregistré : ${frenchServerError(e, 'vérifie ta connexion et réessaie, ou contacte le support.')}`);
     } finally {
       setBusy(null);
     }
@@ -197,8 +207,8 @@ export function AccountSecurity() {
         Enregistrer cet e-mail ne change pas ta connexion par téléphone.
       </p>
       <div className="flex gap-2 mt-3">
-        <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
-          placeholder="Ton e-mail de récupération" className={`${inputCls} flex-1 min-w-0`} />
+        <input value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
+          placeholder="Ton e-mail de récupération (120 caractères max)" className={`${inputCls} flex-1 min-w-0`} />
         <button onClick={() => void saveEmail()} disabled={busy !== null}
           className="bg-neutral-900 disabled:bg-neutral-300 text-white font-black px-3 rounded-xl text-sm shrink-0">
           {busy === 'email' ? '…' : 'Enregistrer'}
@@ -208,7 +218,7 @@ export function AccountSecurity() {
         placeholder="Mot de passe actuel" className={`${inputCls} mt-3`} />
       <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 mt-2">
         <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="new-password"
-          placeholder="Nouveau mot de passe (6 min.)" className={inputCls} />
+          placeholder="Nouveau mot de passe (8 caractères minimum)" className={inputCls} />
         <input value={password2} onChange={(e) => setPassword2(e.target.value)} type="password" autoComplete="new-password"
           placeholder="Confirme le nouveau mot de passe" className={inputCls} />
       </div>
@@ -216,6 +226,15 @@ export function AccountSecurity() {
         className="w-full mt-2 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm transition">
         {busy === 'password' ? 'Modification…' : 'Changer mon mot de passe'}
       </button>
+      {savedEmail ? (
+        <p className="text-xs font-semibold text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2">
+          ✅ E-mail de récupération déjà enregistré : {savedEmail}
+        </p>
+      ) : (
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
+          ⚠️ Aucun e-mail de récupération enregistré pour le moment.
+        </p>
+      )}
       {msg && <p className="text-xs font-semibold text-green-700 mt-2">{msg}</p>}
       {error && <p className="text-xs font-semibold text-red-600 mt-2">{error}</p>}
     </div>
@@ -264,7 +283,7 @@ export function StatusBadge({ status }: { status: DeliveryStatus }) {
   };
   return (
     <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${colors[status] ?? 'bg-neutral-100 text-neutral-600'}`}>
-      {labels[status] ?? status}
+      {labels[status] ?? `Statut inconnu : ${status}`}
     </span>
   );
 }

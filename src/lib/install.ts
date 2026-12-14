@@ -50,14 +50,31 @@ export function isNativeShell(): boolean {
   return Boolean(cap?.isNativePlatform?.());
 }
 
-/** Déclenche l'invite d'installation du navigateur. */
+/** Vrai sur iPhone/iPad (l'APK Android ne s'y installe pas). */
+export function isIosDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent ?? '';
+  return /iPhone|iPad|iPod/i.test(ua)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+/** Déclenche l'invite d'installation du navigateur (jamais de rejet non géré). */
 export async function promptInstall(): Promise<'accepted' | 'dismissed' | 'unavailable'> {
   if (!deferredPrompt) return 'unavailable';
-  await deferredPrompt.prompt();
-  const choice = await deferredPrompt.userChoice;
-  if (choice.outcome === 'accepted') deferredPrompt = null;
-  notify();
-  return choice.outcome;
+  const prompt = deferredPrompt;
+  try {
+    await prompt.prompt();
+    const choice = await prompt.userChoice;
+    if (choice.outcome === 'accepted') deferredPrompt = null;
+    notify();
+    return choice.outcome;
+  } catch {
+    // Invite refusée par le navigateur (déjà utilisée, geste absent…) :
+    // on l'oublie et l'écran affichera l'installation manuelle.
+    deferredPrompt = null;
+    notify();
+    return 'unavailable';
+  }
 }
 
 /** S'abonner aux changements de disponibilité de l'invite (pour React). */

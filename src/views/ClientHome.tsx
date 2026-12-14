@@ -3,7 +3,7 @@ import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, P
 import { useStore, formatPrice, formatDateTime } from '../store';
 import type { Delivery, DeliverySpeed, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
-import { deliveryDistanceError, finalPriceForRoute, geocodeAddress, haversineKm, isSamePoint, labelForPoint, normalizeText, roadDistanceKm } from '../lib/geo';
+import { deliveryDistanceError, finalPriceForRoute, geocodeAddressDetailed, haversineKm, isSamePoint, labelForPoint, normalizeText, roadDistanceKm, type GeocodeResult } from '../lib/geo';
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
@@ -28,12 +28,80 @@ async function distanceWithTimeout(a: LatLng, b: LatLng): Promise<number> {
 }
 
 /** Géocodage avec timeout dur : null visible à l’écran, jamais d’attente infinie. */
-async function geocodeWithTimeout(label: string, city: string): Promise<LatLng | null> {
+async function geocodeWithTimeout(label: string, city: string): Promise<GeocodeResult | null> {
   try {
-    return await withTimeout(geocodeAddress(label, city), 8_000);
+    return await withTimeout(geocodeAddressDetailed(label, city), 8_000);
   } catch {
     return null;
   }
+}
+
+/** Choix destinataire explicite (M19) : aucun préremplissage silencieux. */
+function RecipientChoice({
+  mode, onMode, name, phone, onName, onPhone, myName, myPhone, inputCls,
+}: {
+  mode: 'me' | 'other' | null;
+  onMode: (m: 'me' | 'other') => void;
+  name: string; phone: string;
+  onName: (v: string) => void; onPhone: (v: string) => void;
+  myName: string; myPhone: string; inputCls: string;
+}) {
+  return (
+    <div>
+      <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Qui reçoit le colis ?</span>
+      <div className="grid grid-cols-2 gap-2 mt-1.5">
+        <button type="button" onClick={() => onMode('me')} aria-pressed={mode === 'me'}
+          className={`py-2.5 rounded-xl text-sm font-black border-2 ${mode === 'me' ? 'border-brand bg-orange-50 text-neutral-900' : 'border-neutral-200 text-neutral-600'}`}>
+          🙋 Pour moi
+        </button>
+        <button type="button" onClick={() => onMode('other')} aria-pressed={mode === 'other'}
+          className={`py-2.5 rounded-xl text-sm font-black border-2 ${mode === 'other' ? 'border-brand bg-orange-50 text-neutral-900' : 'border-neutral-200 text-neutral-600'}`}>
+          👤 Autre personne
+        </button>
+      </div>
+      {mode === null && (
+        <p className="text-[11px] text-neutral-400 mt-1">Choisis : le livreur appellera ce numéro et lui demandera le code à 6 chiffres.</p>
+      )}
+      {mode !== null && (
+        <>
+          <div className="grid grid-cols-2 gap-3 mt-2">
+            <input value={name} onChange={(e) => onName(e.target.value)} maxLength={80}
+              placeholder="Nom du destinataire" className={inputCls} />
+            <input value={phone} onChange={(e) => onPhone(e.target.value)} maxLength={20}
+              placeholder="Tél. destinataire" inputMode="tel" className={inputCls} />
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-1">
+            {mode === 'me'
+              ? `Tes coordonnées (${myName} — ${myPhone}) : vérifie-les, tu peux les corriger.`
+              : 'Coordonnées de la personne qui recevra le colis : le livreur l’appellera.'}
+            {' '}Nom : 80 caractères max.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Confirmation après envoi (C-2) : formulaire effacé, pas de renvoi possible. */
+function CreatedConfirmation({ delivery, onOpen, onNew }: {
+  delivery: Delivery; onOpen: () => void; onNew: () => void;
+}) {
+  return (
+    <div className="bg-green-50 border-2 border-green-300 rounded-2xl p-4 space-y-3">
+      <p className="font-black text-green-800">✅ Demande envoyée !</p>
+      <p className="text-sm text-green-800 leading-relaxed">
+        {delivery.pickupLabel} → {delivery.dropoffLabel} · {formatPrice(delivery.price)}.
+        Elle est proposée aux livreurs en ligne les plus proches. Le formulaire a été effacé :
+        cette demande ne peut pas être renvoyée en double.
+      </p>
+      <button onClick={onOpen} className="w-full bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm">
+        Voir ma livraison et le code
+      </button>
+      <button onClick={onNew} className="w-full bg-white border-2 border-green-300 text-green-800 font-black py-3 rounded-2xl text-sm">
+        Nouvelle livraison
+      </button>
+    </div>
+  );
 }
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
@@ -240,8 +308,8 @@ function BusinessRequestsFollow() {
 // l'envoi, et publie. La demande part aux livreurs en ligne abonnés de son
 // secteur (table deliveries, statut 'en_attente' — même moteur que la
 // demande détaillée) ; le premier qui accepte vient à elle et l'appelle.
-// Le destinataire est pré-rempli avec le client lui-même (nom + numéro du
-// profil) : c'est ce numéro que le livreur appellera.
+// Destinataire : choix explicite « Pour moi / Autre personne » (M19),
+// aucun préremplissage silencieux.
 
 /**
  * Choix Standard / Urgent avec les DEUX prix affichés avant confirmation.
@@ -323,7 +391,7 @@ function SpeedChoice({
 }
 
 function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
-  const { createDelivery, currentProfile } = useStore();
+  const { createDelivery, currentProfile, resetCreateDeliveryFingerprint } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
   const city = CITIES.find((c) => c.name === cityName) ?? CITIES[0];
   const [pickup, setPickup] = useState<LatLng | null>(null);
@@ -332,8 +400,11 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [pickupLabel, setPickupLabel] = useState('');
   const [dropoffLabel, setDropoffLabel] = useState('');
   const [parcel, setParcel] = useState('');
-  const [recipientName, setRecipientName] = useState(currentProfile?.name ?? '');
-  const [recipientPhone, setRecipientPhone] = useState(currentProfile?.phone ?? '');
+  const [recipientMode, setRecipientMode] = useState<'me' | 'other' | null>(null);
+  const [recipientName, setRecipientName] = useState('');
+  const [recipientPhone, setRecipientPhone] = useState('');
+  const [created, setCreated] = useState<Delivery | null>(null);
+  const [geoNote, setGeoNote] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
@@ -358,6 +429,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setPicking(kind);
     programmaticLabel.current[kind] = '';
     setDistanceKm(null);
+    setGeoNote((n) => ({ ...n, [kind]: '' }));
     if (kind === 'pickup') { setPickup(null); setPickupLabel(value); }
     else { setDropoff(null); setDropoffLabel(value); }
   };
@@ -367,6 +439,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setPickup(null); setDropoff(null); setDistanceKm(null);
     programmaticLabel.current = { pickup: '', dropoff: '' };
     setGeoError({ pickup: '', dropoff: '' });
+    setGeoNote({ pickup: '', dropoff: '' });
     setPicking('pickup');
   };
 
@@ -407,12 +480,17 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     let cancelled = false;
     setGeocoding('pickup');
     const t = setTimeout(() => {
-      void geocodeWithTimeout(value, cityName).then((pos) => {
+      void geocodeWithTimeout(value, cityName).then((res) => {
         if (cancelled) return;
         setGeocoding((g) => (g === 'pickup' ? null : g));
-        if (pos) {
-          setPickup(pos);
+        if (res) {
+          setPickup(res.point);
           setGeoError((e) => ({ ...e, pickup: '' }));
+          if (res.kind === 'area_center') {
+            programmaticLabel.current.pickup = res.label;
+            setPickupLabel(res.label);
+            setGeoNote((n) => ({ ...n, pickup: `📍 Point placé au CENTRE de ${res.areaName} (approximatif) : glisse le marqueur sur la carte pour le mettre au bon endroit.` }));
+          } else setGeoNote((n) => ({ ...n, pickup: '' }));
         } else {
           setPickup(null);
           setGeoError((e) => ({ ...e, pickup: 'Adresse de départ non reconnue : précise le quartier ou touche la carte pour placer le point.' }));
@@ -427,12 +505,17 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     let cancelled = false;
     setGeocoding('dropoff');
     const t = setTimeout(() => {
-      void geocodeWithTimeout(value, cityName).then((pos) => {
+      void geocodeWithTimeout(value, cityName).then((res) => {
         if (cancelled) return;
         setGeocoding((g) => (g === 'dropoff' ? null : g));
-        if (pos) {
-          setDropoff(pos);
+        if (res) {
+          setDropoff(res.point);
           setGeoError((e) => ({ ...e, dropoff: '' }));
+          if (res.kind === 'area_center') {
+            programmaticLabel.current.dropoff = res.label;
+            setDropoffLabel(res.label);
+            setGeoNote((n) => ({ ...n, dropoff: `📍 Point placé au CENTRE de ${res.areaName} (approximatif) : glisse le marqueur sur la carte pour le mettre au bon endroit.` }));
+          } else setGeoNote((n) => ({ ...n, dropoff: '' }));
         } else {
           setDropoff(null);
           setGeoError((e) => ({ ...e, dropoff: 'Adresse de destination non reconnue : précise le quartier ou touche la carte pour placer le point.' }));
@@ -479,7 +562,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(!pickup ? ['ta position de départ'] : []),
     ...(!dropoff ? ['la destination'] : []),
     ...(!parcel.trim() ? ['ce qu’il faut livrer'] : []),
-    ...(!recipientPhone.trim() ? ['ton numéro de téléphone'] : []),
+    ...(recipientMode === null ? ['qui reçoit le colis (Pour moi / Autre personne)'] : []),
+    ...(recipientMode !== null && !recipientName.trim() ? ['le nom du destinataire'] : []),
+    ...(recipientMode !== null && !recipientPhone.trim() ? ['le téléphone du destinataire'] : []),
   ];
   const canSubmit =
     missing.length === 0 && price !== null && !sending && !distanceLoading && !geocoding && !identical;
@@ -498,7 +583,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (!pickupLabel.trim()) return setError('Précisez l’adresse de départ (quartier, repère).');
     if (!dropoffLabel.trim()) return setError('Précisez l’adresse de destination (quartier, repère).');
     if (!parcel.trim()) return setError('Dites ce qu’il faut livrer (ex. documents, repas, petit carton).');
-    if (!recipientPhone.trim()) return setError('Ton numéro est obligatoire : c’est celui que le livreur appellera.');
+    if (recipientMode === null) return setError('Choisis qui reçoit le colis : « Pour moi » ou « Autre personne ».');
+    if (!recipientName.trim()) return setError('Le nom du destinataire est obligatoire.');
+    if (!recipientPhone.trim()) return setError('Le téléphone du destinataire est obligatoire : c’est celui que le livreur appellera.');
     if (price === null) return setError('Le prix est encore en cours de calcul : patiente une seconde puis réessaie.');
     setError('');
     submitLock.current = true;
@@ -507,12 +594,20 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
       const d = await createDelivery({
         city: cityName, pickup, dropoff, pickupLabel, dropoffLabel,
         parcelDescription: parcel, price, speed,
-        recipientName: recipientName.trim() || currentProfile?.name || 'Moi-même',
+        recipientName: recipientName.trim(),
         recipientPhone: normalizeCiPhone(recipientPhone) ?? recipientPhone,
       });
-      onCreated(d);
-    } catch {
-      setError('La demande n’a pas pu être envoyée (problème de connexion). Vérifie ton internet, puis réessaie une seule fois : si la demande apparaît dans « Mes livraisons », ne la renvoie pas.');
+      // C-2 : formulaire effacé + confirmation, jamais de renvoi doublon.
+      setPickup(null); setDropoff(null); setPickupLabel(''); setDropoffLabel('');
+      setParcel(''); setRecipientMode(null); setRecipientName(''); setRecipientPhone('');
+      setDistanceKm(null); setSpeed('standard'); setGeoNote({ pickup: '', dropoff: '' });
+      setGeoError({ pickup: '', dropoff: '' }); setPicking('pickup');
+      programmaticLabel.current = { pickup: '', dropoff: '' };
+      setCreated(d);
+    } catch (e) {
+      setError(e instanceof Error && e.message
+        ? e.message
+        : 'La demande n’a pas pu être envoyée (problème de connexion). Vérifie ton internet, puis réessaie une seule fois : si la demande apparaît dans « Mes livraisons », ne la renvoie pas.');
     } finally {
       submitLock.current = false;
       setSending(false);
@@ -527,6 +622,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(dropoff ? [{ id: 'd', pos: dropoff, kind: 'dropoff' as const, label: 'Destination de la livraison', draggable: true }] : []),
   ];
 
+  if (created) {
+    return <CreatedConfirmation delivery={created} onOpen={() => onCreated(created)}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }} />;
+  }
   return (
     <div className="space-y-4">
       <div className="bg-neutral-950 rounded-2xl p-4">
@@ -571,24 +670,28 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
           automatiquement. Tu peux aussi taper ton quartier ci-dessous, sans GPS.
         </p>
         <input
-          value={pickupLabel}
+          value={pickupLabel} maxLength={200}
           onChange={(e) => onLabelChange('pickup', e.target.value)}
           placeholder="Ton quartier / adresse de départ (ex. Angré, près de la pharmacie…)"
           className={`${inputCls} mt-2`}
         />
+        <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({pickupLabel.length}/200).</p>
         {geocoding === 'pickup' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
+        {geoNote.pickup && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.pickup}</p>}
         {geoError.pickup && <p className="text-xs font-semibold text-red-600 mt-1">{geoError.pickup}</p>}
       </div>
 
       <div>
         <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">2. Où la livraison doit arriver</span>
         <input
-          value={dropoffLabel}
+          value={dropoffLabel} maxLength={200}
           onChange={(e) => onLabelChange('dropoff', e.target.value)}
           placeholder="Quartier / adresse de destination (ex. Plateau, rue des Jardins…)"
           className={`${inputCls} mt-1.5`}
         />
+        <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({dropoffLabel.length}/200).</p>
         {geocoding === 'dropoff' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
+        {geoNote.dropoff && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.dropoff}</p>}
         {geoError.dropoff && <p className="text-xs font-semibold text-red-600 mt-1">{geoError.dropoff}</p>}
       </div>
 
@@ -631,19 +734,27 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         <p className="text-[11px] text-neutral-400 mt-1">Touchez la carte pour placer un point, ou glissez les marqueurs pour les ajuster.</p>
       </div>
 
-      <input
-        value={parcel}
-        onChange={(e) => setParcel(e.target.value)}
-        placeholder="Qu’est-ce qu’il faut livrer ? (ex. documents, repas, petit carton…)"
-        className={inputCls}
-      />
-      <div className="grid grid-cols-2 gap-3">
-        <input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder="Nom du destinataire" className={inputCls} />
-        <input value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder="Tél. destinataire" inputMode="tel" className={inputCls} />
+      <div>
+        <input
+          value={parcel} maxLength={300}
+          onChange={(e) => setParcel(e.target.value)}
+          placeholder="Qu’est-ce qu’il faut livrer ? (ex. documents, repas, petit carton…)"
+          className={inputCls}
+        />
+        <p className="text-[11px] text-neutral-400 mt-1">Description : 300 caractères maximum ({parcel.length}/300).</p>
       </div>
-      <p className="text-[11px] text-neutral-400 -mt-2">
-        Pré-rempli avec tes coordonnées : le livreur qui accepte t’appellera au {currentProfile?.phone ?? 'numéro de ton profil'}.
-      </p>
+      <RecipientChoice
+        mode={recipientMode}
+        onMode={(m) => {
+          setRecipientMode(m);
+          if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
+          else { setRecipientName(''); setRecipientPhone(''); }
+        }}
+        name={recipientName} phone={recipientPhone}
+        onName={setRecipientName} onPhone={setRecipientPhone}
+        myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
+        inputCls={inputCls}
+      />
 
       <SpeedChoice
         distanceKm={distanceKm}
@@ -692,7 +803,7 @@ type GeoHint = { kind: 'idle' | 'searching' | 'found' | 'notfound' | 'error'; te
 const IDLE_HINT: GeoHint = { kind: 'idle', text: '' };
 
 function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
-  const { createDelivery, state } = useStore();
+  const { createDelivery, state, currentProfile, resetCreateDeliveryFingerprint } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
   const city = CITIES.find((c) => c.name === cityName) ?? CITIES[0];
   const [pickup, setPickup] = useState<LatLng | null>(null);
@@ -701,8 +812,10 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [pickupLabel, setPickupLabel] = useState('');
   const [dropoffLabel, setDropoffLabel] = useState('');
   const [parcel, setParcel] = useState('');
+  const [recipientMode, setRecipientMode] = useState<'me' | 'other' | null>(null);
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
+  const [created, setCreated] = useState<Delivery | null>(null);
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
@@ -804,12 +917,18 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setHint({ kind: 'searching', text: 'Recherche du lieu sur la carte…' });
     let cancelled = false;
     const t = setTimeout(() => {
-      void geocodeWithTimeout(value, cityName).then((pos) => {
+      void geocodeWithTimeout(value, cityName).then((res) => {
         if (cancelled) return;
-        if (pos) {
-          setPoint(pos);
-          focusOn(pos);
-          setHint({ kind: 'found', text: '✓ Point placé automatiquement sur la carte (centre du lieu reconnu). Glisse le marqueur pour l’ajuster précisément.' });
+        if (res) {
+          setPoint(res.point);
+          focusOn(res.point);
+          if (res.kind === 'area_center') {
+            programmaticLabel.current[kind] = res.label;
+            if (kind === 'pickup') setPickupLabel(res.label); else setDropoffLabel(res.label);
+            setHint({ kind: 'found', text: `📍 Point placé au CENTRE de ${res.areaName} (approximatif) : glisse le marqueur sur la carte pour le mettre au bon endroit. Le libellé indique ce centre.` });
+          } else {
+            setHint({ kind: 'found', text: '✓ Point placé automatiquement sur la carte. Glisse le marqueur pour l’ajuster précisément.' });
+          }
         } else {
           setPoint(null);
           setHint({
@@ -862,6 +981,21 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const applySavedAddress = (kind: 'pickup' | 'dropoff', addr: SavedAddress) => {
     if (kind === 'pickup') setPicking('pickup');
     else setPicking('dropoff');
+    if (!addr.city) {
+      (kind === 'pickup' ? setPickupHint : setDropoffHint)({
+        kind: 'error',
+        text: 'Cette ancienne adresse favorite n’a pas de ville enregistrée : complète-la dans Profil → Adresses favorites (ville obligatoire), puis réutilise-la ici.',
+      });
+      return;
+    }
+    if (addr.city !== cityName) {
+      // Géocodage/point dans LA ville de l'adresse favorite (M10) :
+      // la course bascule dans cette ville, l'autre point est effacé.
+      setCityName(addr.city);
+      setDistanceKm(null);
+      if (kind === 'pickup') { setDropoff(null); programmaticLabel.current.dropoff = ''; }
+      else { setPickup(null); programmaticLabel.current.pickup = ''; }
+    }
     if (addr.point) {
       programmaticLabel.current[kind] = addr.addressText;
       if (kind === 'pickup') {
@@ -891,7 +1025,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
             className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-brand-light text-neutral-600 text-[11px] font-bold transition"
           >
             {a.label === 'Maison' ? <Home className="w-3 h-3" /> : a.label === 'Bureau' ? <Briefcase className="w-3 h-3" /> : <MapPin className="w-3 h-3" />}
-            {a.label}
+            {a.label}{a.city ? ` · ${a.city}` : ' · ville à préciser'}
           </button>
         ))}
       </div>
@@ -924,8 +1058,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(!pickup ? ['le point de retrait'] : []),
     ...(!dropoff ? ['le point de livraison'] : []),
     ...(!parcel.trim() ? ['la description du colis'] : []),
-    ...(!recipientName.trim() ? ['le nom du destinataire'] : []),
-    ...(!recipientPhone.trim() ? ['le téléphone du destinataire'] : []),
+    ...(recipientMode === null ? ['qui reçoit le colis (Pour moi / Autre personne)'] : []),
+    ...(recipientMode !== null && !recipientName.trim() ? ['le nom du destinataire'] : []),
+    ...(recipientMode !== null && !recipientPhone.trim() ? ['le téléphone du destinataire'] : []),
   ];
   const canSubmit =
     missing.length === 0 && price !== null && !sending && !distanceLoading && !searching && !identical;
@@ -944,6 +1079,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (!pickupLabel.trim()) return setError('Précisez l’adresse de départ (quartier, repère).');
     if (!dropoffLabel.trim()) return setError('Précisez l’adresse de destination (quartier, repère).');
     if (!parcel.trim()) return setError('Décrivez le colis à livrer (ex. documents, repas, carton 3 kg).');
+    if (recipientMode === null) return setError('Choisis qui reçoit le colis : « Pour moi » ou « Autre personne ».');
     if (!recipientName.trim()) return setError('Le nom du destinataire est obligatoire.');
     if (!recipientPhone.trim()) return setError('Le téléphone du destinataire est obligatoire.');
     if (price === null) return setError('Le prix est encore en cours de calcul : patiente une seconde puis réessaie.');
@@ -953,12 +1089,19 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     try {
       const d = await createDelivery({
         city: cityName, pickup, dropoff, pickupLabel, dropoffLabel,
-        parcelDescription: parcel, price, speed, recipientName,
+        parcelDescription: parcel, price, speed, recipientName: recipientName.trim(),
         recipientPhone: normalizeCiPhone(recipientPhone) ?? recipientPhone,
       });
-      onCreated(d);
-    } catch {
-      setError('La demande n’a pas pu être publiée (problème de connexion). Vérifie ton internet, puis réessaie une seule fois : si la demande apparaît dans « Mes livraisons », ne la renvoie pas.');
+      setPickup(null); setDropoff(null); setPickupLabel(''); setDropoffLabel('');
+      setParcel(''); setRecipientMode(null); setRecipientName(''); setRecipientPhone('');
+      setDistanceKm(null); setSpeed('standard');
+      setPickupHint(IDLE_HINT); setDropoffHint(IDLE_HINT); setPicking('pickup');
+      programmaticLabel.current = { pickup: '', dropoff: '' };
+      setCreated(d);
+    } catch (e) {
+      setError(e instanceof Error && e.message
+        ? e.message
+        : 'La demande n’a pas pu être publiée (problème de connexion). Vérifie ton internet, puis réessaie une seule fois : si la demande apparaît dans « Mes livraisons », ne la renvoie pas.');
     } finally {
       submitLock.current = false;
       setSending(false);
@@ -975,6 +1118,10 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         ? 'text-red-600'
         : 'text-neutral-500';
 
+  if (created) {
+    return <CreatedConfirmation delivery={created} onOpen={() => onCreated(created)}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }} />;
+  }
   return (
     <div className="space-y-4">
       <div>
@@ -1073,7 +1220,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       <div className="space-y-3">
         <div>
           <input
-            value={pickupLabel}
+            value={pickupLabel} maxLength={200}
             onChange={(e) => onLabelChange('pickup', e.target.value)}
             placeholder="Adresse de départ (ex. Angré, Yopougon, Plateau…)"
             className={inputCls}
@@ -1083,7 +1230,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         </div>
         <div>
           <input
-            value={dropoffLabel}
+            value={dropoffLabel} maxLength={200}
             onChange={(e) => onLabelChange('dropoff', e.target.value)}
             placeholder="Adresse de destination (ex. Plateau, Riviera, Koumassi…)"
             className={inputCls}
@@ -1091,11 +1238,22 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
           {savedChips('dropoff')}
           {dropoffHint.text && <p className={`text-xs font-medium mt-1 ${hintCls(dropoffHint)}`}>{dropoffHint.text}</p>}
         </div>
-        <input value={parcel} onChange={(e) => setParcel(e.target.value)} placeholder="Description du colis (ex. documents, repas, carton 3 kg)…" className={inputCls} />
-        <div className="grid grid-cols-2 gap-3">
-          <input value={recipientName} onChange={(e) => setRecipientName(e.target.value)} placeholder="Nom du destinataire" className={inputCls} />
-          <input value={recipientPhone} onChange={(e) => setRecipientPhone(e.target.value)} placeholder="Tél. destinataire" inputMode="tel" className={inputCls} />
+        <div>
+          <input value={parcel} maxLength={300} onChange={(e) => setParcel(e.target.value)} placeholder="Description du colis (ex. documents, repas, carton 3 kg)…" className={inputCls} />
+          <p className="text-[11px] text-neutral-400 mt-1">Adresses : 200 caractères max · description : 300 max ({parcel.length}/300).</p>
         </div>
+        <RecipientChoice
+          mode={recipientMode}
+          onMode={(m) => {
+            setRecipientMode(m);
+            if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
+            else { setRecipientName(''); setRecipientPhone(''); }
+          }}
+          name={recipientName} phone={recipientPhone}
+          onName={setRecipientName} onPhone={setRecipientPhone}
+          myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
+          inputCls={inputCls}
+        />
       </div>
 
       <SpeedChoice

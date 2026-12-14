@@ -23,7 +23,7 @@ import { requireSupabase } from '../lib/supabase';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
-function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: string) => void) {
+export function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: string) => void) {
   if (!file.type.startsWith('image/')) {
     onError?.('Choisis une image (photo de ton visage ou de ta pièce).');
     return;
@@ -59,6 +59,17 @@ function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: st
   reader.readAsDataURL(file);
 }
 
+/** Divulgation avant envoi des documents (transparence IA). */
+export function GeminiDisclosure() {
+  return (
+    <p className="text-[11px] text-neutral-500 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 leading-relaxed">
+      🤖 Avant l’envoi, sache-le : ta photo et ta pièce d’identité (recto + verso) seront transmises à
+      <b> Google Gemini</b> pour une comparaison automatique (visage, nom, lisibilité). Si l’IA a un doute,
+      l’administration SOUTRAMOTOR tranche. Aucun bouton à lancer : la vérification est automatique dès l’envoi.
+    </p>
+  );
+}
+
 export function CourierRegister() {
   const { currentProfile, registerCourier } = useStore();
   const [name, setName] = useState(currentProfile?.name ?? '');
@@ -71,6 +82,7 @@ export function CourierRegister() {
   const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(null);
   const [sponsorCode, setSponsorCode] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [saving, setSaving] = useState(false);
   const photoRef = useRef<HTMLInputElement>(null);
   const idRef = useRef<HTMLInputElement>(null);
@@ -89,14 +101,15 @@ export function CourierRegister() {
     if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage pour continuer.');
     if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…) pour continuer.');
     if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso pour continuer.');
-    setError('');
+    setError(''); setNotice('');
     setSaving(true);
     try {
-      const warning = await registerCourier({
+      const result = await registerCourier({
         name, phone, plate: plate.toUpperCase(), city, zone, photoUrl, idCardUrl, idCardBackUrl,
         referralCode: sponsorCode.trim() || undefined,
       });
-      if (typeof warning === 'string' && warning) setError(warning);
+      if (result.status === 'error') setError(result.message ?? 'L’enregistrement a échoué. Réessaie.');
+      else if (result.message) setNotice(result.message);
     } catch {
       setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
     } finally {
@@ -116,10 +129,10 @@ export function CourierRegister() {
       </p>
 
       <div className="space-y-3 mt-5">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom complet" className={inputCls} />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone (WhatsApp)" inputMode="tel" className={inputCls} />
+        <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Nom complet (80 caractères max)" className={inputCls} />
+        <input value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone (WhatsApp)" inputMode="tel" className={inputCls} />
         <p className="text-[11px] text-neutral-400 -mt-1.5">Ton nom sera enregistré tel quel et comparé à ta pièce d’identité. Ton numéro de téléphone est l’identifiant de ton compte : il ne peut pas être changé ici.</p>
-        <input value={plate} onChange={(e) => setPlate(e.target.value)} placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value)} placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
         <div className="grid grid-cols-2 gap-3">
           <select value={city} onChange={(e) => {
             const next = e.target.value;
@@ -174,10 +187,10 @@ export function CourierRegister() {
           <input ref={idBackRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
         </div>
-        <p className="text-[11px] text-neutral-400">Tes documents sont transmis à l’administration SOUTRAMOTOR, qui les contrôle avant d’activer le badge « livreur vérifié » de ton profil.</p>
+        <GeminiDisclosure />
 
         <input
-          value={sponsorCode}
+          value={sponsorCode} maxLength={40}
           onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
           placeholder="Code parrain d’un autre livreur (optionnel)"
           className={inputCls}
@@ -187,6 +200,7 @@ export function CourierRegister() {
         </p>
       </div>
 
+      {notice && <p className="text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm font-semibold mt-3">{notice}</p>}
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl transition">
         {saving ? 'Enregistrement et vérification automatique en cours…' : 'Créer mon compte livreur'}
@@ -202,6 +216,11 @@ export function CourierRegister() {
 
 function CompleteCourierDocs() {
   const { currentCourier, registerCourier } = useStore();
+  const [name, setName] = useState(currentCourier?.name ?? '');
+  const [plate, setPlate] = useState(currentCourier?.plate ?? '');
+  const [city, setCity] = useState(currentCourier?.city || 'Abidjan');
+  const [zone, setZone] = useState(currentCourier?.zone || 'Cocody');
+  const [notice, setNotice] = useState('');
   const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
   const [idCardUrl, setIdCardUrl] = useState<string | null>(currentCourier?.idCardUrl ?? null);
   const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(currentCourier?.idCardBackUrl ?? null);
@@ -217,14 +236,18 @@ function CompleteCourierDocs() {
     if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage.');
     if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…).');
     if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso.');
-    setError('');
+    if (name.trim().length < 2) return setError('Ton nom complet est obligatoire (il sera comparé à ta pièce).');
+    if (!plate.trim() || plate.trim().length < 4) return setError('L’immatriculation de ta moto est obligatoire (profil sans plaque = dossier incomplet).');
+    if (!city.trim() || !zone.trim()) return setError('Ville et zone d’activité sont obligatoires.');
+    setError(''); setNotice('');
     setSaving(true);
     try {
-      const warning = await registerCourier({
-        name: currentCourier.name, phone: currentCourier.phone, plate: currentCourier.plate,
-        city: currentCourier.city, zone: currentCourier.zone, photoUrl, idCardUrl, idCardBackUrl,
+      const result = await registerCourier({
+        name: name.trim(), phone: currentCourier.phone, plate: plate.trim().toUpperCase(),
+        city, zone, photoUrl, idCardUrl, idCardBackUrl,
       });
-      if (typeof warning === 'string' && warning) setError(warning);
+      if (result.status === 'error') setError(result.message ?? 'L’enregistrement a échoué. Réessaie.');
+      else if (result.message) setNotice(result.message);
     } catch {
       setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
     } finally {
@@ -234,7 +257,23 @@ function CompleteCourierDocs() {
 
   return (
     <div className="mt-3 rounded-2xl p-4 bg-red-50 border-2 border-red-300">
-      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — photo et pièce d’identité recto + verso obligatoires</p>
+      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — {currentCourier.plate ? 'photo et pièce d’identité recto + verso obligatoires' : 'plaque, photo et pièce d’identité recto + verso obligatoires'}</p>
+      <div className="space-y-2 mt-3">
+        <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Nom complet (comme sur ta pièce)"
+          className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white" />
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="Immatriculation moto (obligatoire)"
+          className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white" />
+        <div className="grid grid-cols-2 gap-2">
+          <select value={city} onChange={(e) => { setCity(e.target.value); setZone(e.target.value === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville'); }}
+            className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white">
+            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+          <select value={zone} onChange={(e) => setZone(e.target.value)}
+            className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white">
+            {(city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie']).map((z) => <option key={z} value={z}>{z}</option>)}
+          </select>
+        </div>
+      </div>
       <p className="text-xs text-red-700 mt-1 leading-relaxed">
         Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
         Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
@@ -259,6 +298,8 @@ function CompleteCourierDocs() {
         <input ref={idBackRef} type="file" accept="image/*" className="hidden"
           onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
       </div>
+      <div className="mt-3"><GeminiDisclosure /></div>
+      {notice && <p className="text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm font-semibold mt-3">{notice}</p>}
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
       <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
         {saving ? 'Enregistrement et vérification automatique en cours…' : 'Valider mon dossier'}
@@ -356,6 +397,8 @@ function OfferCard({
   delivery,
   nowMs,
   busy,
+  activeRuns,
+  courierPosition,
   onAccept,
   onRefuse,
 }: {
@@ -363,6 +406,8 @@ function OfferCard({
   delivery: Delivery | undefined;
   nowMs: number;
   busy: boolean;
+  activeRuns: Delivery[];
+  courierPosition: LatLng | null;
   onAccept: () => void;
   onRefuse: () => void;
 }) {
@@ -379,6 +424,14 @@ function OfferCard({
   const etaMin = tripKm !== null
     ? Math.max(1, Math.round(((tripKm * 1.35) / FALLBACK_URBAN_SPEED_KMH) * 60 * trafficCoefficient()))
     : null;
+  // ETA en 2 segments (M14) : toi → retrait, puis retrait → livraison.
+  const toPickupMin = offer.distanceKm !== null
+    ? Math.max(1, Math.round(((offer.distanceKm * 1.35) / FALLBACK_URBAN_SPEED_KMH) * 60 * trafficCoefficient()))
+    : null;
+  const totalEtaMin = toPickupMin !== null && etaMin !== null ? toPickupMin + etaMin : null;
+  const multiOrder = delivery && activeRuns.length > 0
+    ? orderedStops([...activeRuns, delivery], courierPosition)
+    : [];
   return (
     <div className="bg-neutral-950 border-2 border-brand rounded-3xl p-4 shadow-lg">
       <div className="flex items-center justify-between gap-2">
@@ -433,12 +486,41 @@ function OfferCard({
                 🛣️ Livraison : ~{formatKm(tripKm)} à vol d’oiseau
               </span>
             )}
+            {toPickupMin !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
+                ⏱️ Jusqu’au retrait : ~{toPickupMin} min (estimation)
+              </span>
+            )}
             {etaMin !== null && (
               <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
-                ⏱️ Environ {etaMin} min de route (estimation)
+                ⏱️ Puis livraison : ~{etaMin} min (estimation)
+              </span>
+            )}
+            {totalEtaMin !== null && (
+              <span className="text-[11px] font-bold bg-brand text-white px-2 py-1 rounded-full">
+                Total estimé : ~{totalEtaMin} min
               </span>
             )}
           </div>
+          {activeRuns.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mt-3">
+              <p className="text-xs font-black text-amber-900">
+                ⚠️ Tu as déjà {activeRuns.length} course{activeRuns.length > 1 ? 's' : ''} en cours
+                {delivery.speed === 'urgent' ? ' — une course URGENT doit être faite seule, le serveur refusera ce regroupement.' : ' : ce colis serait regroupé avec la course en cours.'}
+              </p>
+              {multiOrder.length > 0 && (
+                <ol className="mt-2 space-y-1">
+                  {multiOrder.map((stop, i) => (
+                    <li key={`${stop.delivery.id}-${stop.kind}`} className="text-xs text-amber-900">
+                      <b>{i + 1}.</b> {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
+                      {stop.delivery.id === delivery.id ? ' (nouvelle course)' : ' (course en cours)'}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="text-[11px] text-amber-800 mt-1.5">Ordre conseillé des points avant acceptation (retrait avant livraison pour chaque colis).</p>
+            </div>
+          )}
         </>
       ) : (
         <p className="text-sm text-neutral-300 mt-3">
@@ -476,58 +558,11 @@ function OfferCard({
 
 type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 
-// ── Auto-IA après « a_renvoyer » : empreinte locale du dossier ─────────────
-// Le serveur refuse de re-contrôler un dossier inchangé (anti-rejeu) ;
-// côté app, on ne relance donc la vérification automatique à l'ouverture
-// que si le dossier a changé depuis le dernier contrôle connu sur cet
-// appareil (nom, plaque, photo, recto, verso). Aucun bouton « lancer la
-// vérification » : tout est automatique, comme l'exige Marc.
-interface AiDossierBaseline { fp: string; checkedAt: string | null }
-
-function dossierFingerprint(c: {
-  name: string; plate: string;
-  photoUrl: string | null; idCardUrl: string | null; idCardBackUrl: string | null;
-}): string | null {
-  if (!c.photoUrl || !c.idCardUrl || !c.idCardBackUrl) return null;
-  // FNV-1a sur le contenu complet + longueurs : suffisant pour détecter
-  // un changement local ; la vraie garde anti-rejeu est côté serveur.
-  let h = 0x811c9dc5;
-  const mix = (text: string) => {
-    for (let i = 0; i < text.length; i += 1) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 0x01000193);
-    }
-    h ^= text.length;
-    h = Math.imul(h, 0x01000193);
-  };
-  mix(c.name.trim().toLowerCase());
-  mix(c.plate.trim().toUpperCase());
-  mix(c.photoUrl);
-  mix(c.idCardUrl);
-  mix(c.idCardBackUrl);
-  return (h >>> 0).toString(16);
-}
-
-function readAiBaseline(courierId: string): AiDossierBaseline | null {
-  try {
-    const raw = window.localStorage.getItem(`soutra-ai-dossier-${courierId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AiDossierBaseline>;
-    return typeof parsed.fp === 'string'
-      ? { fp: parsed.fp, checkedAt: typeof parsed.checkedAt === 'string' ? parsed.checkedAt : null }
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeAiBaseline(courierId: string, baseline: AiDossierBaseline): void {
-  try {
-    window.localStorage.setItem(`soutra-ai-dossier-${courierId}`, JSON.stringify(baseline));
-  } catch {
-    /* stockage indisponible : le serveur reste la garde anti-rejeu */
-  }
-}
+// ── Auto-IA : décision selon l'ÉTAT SERVEUR uniquement (M3) ────────────────
+// Aucun localStorage : en_attente = vérification automatique à lancer ;
+// a_renvoyer = documents à renvoyer par le livreur (la vérification repart
+// dès l'envoi via registerCourier), on ne re-soumet pas le même dossier.
+// Verrou promesse unique + timeout dans le store (C-3).
 
 export default function CourierHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const store = useStore();
@@ -559,6 +594,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     return () => window.clearInterval(timer);
   }, []);
   const seenOffersRef = useRef<Map<string, string>>(new Map());
+  const offersSeqRef = useRef(0);
   const stateRefForOffers = useRef<Delivery[]>([]);
   stateRefForOffers.current = state.deliveries;
   const gpsStatus = (store as unknown as Record<string, unknown>).gpsStatus as string | undefined;
@@ -611,9 +647,11 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     }
     let cancelled = false;
     const poll = async () => {
+      const seq = ++offersSeqRef.current;
       try {
         const fresh = await store.getMyOffers();
-        if (cancelled) return;
+        // Anti-réponse tardive (M13) + échec ≠ aucune offre.
+        if (cancelled || seq !== offersSeqRef.current || fresh === null) return;
         const seen = seenOffersRef.current;
         const hasNew = fresh.some((o) => seen.get(o.deliveryId) !== o.expiresAt);
         seenOffersRef.current = new Map(fresh.map((o) => [o.deliveryId, o.expiresAt]));
@@ -722,13 +760,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     setOfferBusyId(deliveryId);
     try {
       const ok = await store.refuseOffer(deliveryId);
-      setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
-      if (!ok) {
-        setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+      if (ok) {
+        setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+      } else {
+        // Refus NON confirmé : l'offre reste affichée jusqu'à son expiration.
+        setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
       }
     } catch {
-      setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
-      setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+      setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
     } finally {
       setOfferBusyId(null);
     }
@@ -769,67 +808,28 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl)
     ),
   );
-  // Validation IA 100 % automatique (Marc, 14 déc.) : le livreur n'a
-  // RIEN à lancer, aucun bouton. La vérification part dès l'ouverture
-  // de l'espace livreur quand :
-  //   • statut « en_attente » (dossier complet jamais tranché), ou
-  //   • statut « a_renvoyer » ET dossier changé depuis le dernier
-  //     contrôle connu sur cet appareil (empreinte locale) — sinon on
-  //     ne re-soumet pas le même dossier illisible (anti-rejeu serveur,
-  //     quota 5/24 h à ne pas brûler).
-  // Jamais si refusé par l'admin (le serveur l'interdit aussi), jamais
-  // si suspendu, jamais en attente d'arbitrage admin. Relances bornées
-  // (3 essais espacés par dossier ; limite serveur 5/24 h).
-  const dossierFp = useMemo(
-    () => (currentCourier ? dossierFingerprint(currentCourier) : null),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currentCourier?.name, currentCourier?.plate, currentCourier?.photoUrl,
-     currentCourier?.idCardUrl, currentCourier?.idCardBackUrl],
-  );
-  const aiBaseline = currentCourier ? readAiBaseline(currentCourier.id) : null;
-  const dossierChangedSinceCheck = Boolean(
-    currentCourier && dossierFp && aiBaseline &&
-    aiBaseline.checkedAt === currentCourier.verificationCheckedAt &&
-    aiBaseline.fp !== dossierFp,
-  );
+  // Validation IA 100 % automatique (Marc) : aucun bouton. Décision selon
+  // l'état SERVEUR : en_attente (dossier complet jamais tranché) → lancement
+  // automatique. a_renvoyer → le livreur renvoie ses documents ; dès
+  // l'enregistrement, registerCourier relance l'IA. Jamais si refusé admin,
+  // suspendu ou en arbitrage admin. Une série d'essais par état serveur
+  // observé (clé mémoire seulement, anti-boucle).
   const needsAutoAi = Boolean(
-    currentCourier && docsComplete && !currentCourier.verified && !currentCourier.suspended &&
-    !currentCourier.verificationRefusedAt &&
-    (currentCourier.verificationStatus === 'en_attente' ||
-      (currentCourier.verificationStatus === 'a_renvoyer' && dossierChangedSinceCheck)),
+    currentCourier && docsComplete && currentCourier.plate.trim().length >= 4
+    && !currentCourier.verified && !currentCourier.suspended
+    && !currentCourier.verificationRefusedAt
+    && currentCourier.verificationStatus === 'en_attente',
   );
   const courierIdForAi = currentCourier?.id ?? null;
   const verificationCheckedAtForAi = currentCourier?.verificationCheckedAt ?? null;
-
-  // Référence du dossier « a_renvoyer » observé : si aucun contrôle
-  // n'est encore connu sur cet appareil pour cette date de contrôle,
-  // le dossier actuel est celui qui vient d'être contrôlé (un vrai
-  // changement de documents via le profil repasse le statut en
-  // « en_attente » côté serveur). On enregistre l'empreinte sans
-  // relancer l'IA sur le même dossier.
-  useEffect(() => {
-    if (!currentCourier || !dossierFp) return;
-    if (currentCourier.verificationStatus !== 'a_renvoyer') return;
-    const baseline = readAiBaseline(currentCourier.id);
-    if (!baseline || baseline.checkedAt !== currentCourier.verificationCheckedAt) {
-      writeAiBaseline(currentCourier.id, {
-        fp: dossierFp,
-        checkedAt: currentCourier.verificationCheckedAt,
-      });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [courierIdForAi, dossierFp, verificationCheckedAtForAi, currentCourier?.verificationStatus]);
 
   useEffect(() => {
     if (!needsAutoAi || !courierIdForAi) return;
     // Une série d'essais par dossier : si le dossier change ensuite
     // (nouvelle empreinte), une nouvelle série peut repartir.
-    const attemptKey = `${courierIdForAi}:${dossierFp ?? 'sans-empreinte'}:${verificationCheckedAtForAi ?? ''}`;
+    const attemptKey = `${courierIdForAi}:en_attente:${verificationCheckedAtForAi ?? ''}`;
     if (aiAutoTriedRef.current === attemptKey) return;
     aiAutoTriedRef.current = attemptKey;
-    if (dossierFp) {
-      writeAiBaseline(courierIdForAi, { fp: dossierFp, checkedAt: verificationCheckedAtForAi });
-    }
     let cancelled = false;
     const timers: number[] = [];
     const attempt = (n: number) => {
@@ -851,14 +851,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             timers.push(window.setTimeout(() => attempt(n + 1), n === 1 ? 5_000 : 15_000));
             return;
           }
-          setAiMsg('Vérification automatique indisponible pour le moment : ton dossier est transmis à l’administration SOUTRAMOTOR.');
+          setAiMsg('Vérification automatique indisponible pour le moment : ton dossier reste enregistré, l’administration pourra le vérifier.');
         })
         .finally(() => { if (!cancelled) setAiBusy(false); });
     };
     attempt(1);
     return () => { cancelled = true; timers.forEach((x) => window.clearTimeout(x)); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsAutoAi, courierIdForAi, dossierFp, verificationCheckedAtForAi]);
+  }, [needsAutoAi, courierIdForAi, verificationCheckedAtForAi]);
 
   if (!currentCourier) return <CourierRegister />;
 
@@ -869,11 +869,23 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     gpsStatus === 'ok' &&
     Boolean(currentCourier.position) &&
     Boolean(currentCourier.positionUpdatedAt) &&
-    Date.now() - new Date(currentCourier.positionUpdatedAt!).getTime() <= 60_000;
+    Date.now() - new Date(currentCourier.positionUpdatedAt!).getTime() <= 60_000 &&
+    Date.now() - new Date(currentCourier.positionUpdatedAt!).getTime() >= -5_000;
   const onlineCouriers = state.couriers.filter((c) => c.online && c.position && c.city === currentCourier.city);
 
   // En ligne / hors ligne : le store exige une position GPS réelle avant de
   // confirmer « en ligne » et renvoie un message honnête en cas d’échec.
+  const onlineLabel = currentCourier.online
+    ? 'Passer hors ligne'
+    : currentCourier.suspended
+      ? 'Compte suspendu — en ligne impossible'
+      : !docsComplete || currentCourier.plate.trim().length < 4
+        ? 'Dossier à compléter avant de passer en ligne'
+        : !currentCourier.verified
+          ? 'Dossier en vérification — en ligne après validation'
+          : !subActive
+            ? 'Abonnement requis pour passer en ligne'
+            : 'Passer en ligne (GPS requis)';
   const toggleOnline = async () => {
     if (onlineBusy) return;
     setOnlineError('');
@@ -882,7 +894,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       return;
     }
     if (!currentCourier.online && !currentCourier.verified) {
-      setOnlineError('Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « livreur vérifié » sera accordé.');
+      setOnlineError('Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « identité vérifiée » sera accordé.');
       return;
     }
     if (!currentCourier.online && !subActive) {
@@ -966,8 +978,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         currentCourier.verificationRefusedAt ? (
           <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
             <p>
-              Ton dossier a été <b>refusé</b> par l’administration. Corrige ta photo ou ta pièce
-              d’identité dans ton profil, puis contacte le support. Aucun paiement ne t’a été demandé
+              Ton dossier a été <b>refusé</b> par l’administration. Seul l’admin peut lever ce refus : corriger ta photo ou ta pièce ne suffit pas et la vérification automatique ne le re-contrôlera pas. Contacte le support. Aucun paiement ne t’a été demandé
               et aucun paiement n’est possible tant que ton dossier n’est pas validé.
             </p>
             <button
@@ -983,7 +994,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               <>🤖 Tes documents ne sont pas lisibles : renvoie une <b>photo nette de ton visage</b> et
               de ta <b>pièce d’identité</b> dans ton profil, la vérification repartira automatiquement dès l’envoi.</>
             ) : currentCourier.verificationStatus === 'a_verifier_admin' ? (
-              <>Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR.
+              <>Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR (identité seulement ; plaque déclarée, non vérifiée).
               Tu pourras payer ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
             ) : (
               <>🤖 Dossier en cours de <b>vérification automatique</b> par SOUTRAMOTOR. Si tout concorde,
@@ -1025,7 +1036,22 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           {subActive ? (
             <>
               <div className="font-black text-green-800 text-sm">Abonnement actif</div>
-              <div className="text-xs text-green-700">Jusqu'au {formatDate(sub?.endsAt ?? null)} — tu peux accepter des courses.</div>
+              <div className="text-xs text-green-700">
+                Jusqu'au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}
+                {sub?.daysRemaining !== undefined ? ` (${sub.daysRemaining} jour(s) restant(s))` : ''}
+                {sub?.deferredDays ? `, dont ${sub.deferredDays} jour(s) en crédit différé` : ''}
+                {' '}— tu peux accepter des courses.
+              </div>
+            </>
+          ) : sub?.frozen ? (
+            <>
+              <div className="font-black text-amber-800 text-sm">Abonnement gelé</div>
+              <div className="text-xs text-amber-700">
+                Tes jours payés sont conservés
+                {sub.effectiveEndsAt ? ` jusqu’au ${formatDate(sub.effectiveEndsAt)}` : ''}
+                {sub.deferredDays ? `, avec ${sub.deferredDays} jour(s) en crédit différé` : ''}.
+                Le décompte reprendra après {sub.freezeReason === 'suspension' ? 'la levée de la suspension' : 'la validation de ton dossier'}.
+              </div>
             </>
           ) : sub?.status === 'en_attente_validation' ? (
             <>
@@ -1075,7 +1101,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60 ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
         >
           {currentCourier.online ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-          {onlineBusy ? 'Patiente…' : currentCourier.online ? 'Passer hors ligne' : 'Passer en ligne'}
+          {onlineBusy ? 'Patiente…' : onlineLabel}
         </button>
         <button
           onClick={() => void retryGps()}
@@ -1109,6 +1135,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       {currentCourier.position ? (
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
           Dernière position GPS : {positionAgeLabel(currentCourier.positionUpdatedAt)}
+          {currentCourier.positionAccuracyM !== null ? ` · précision ±${currentCourier.positionAccuracyM} m` : ' · précision inconnue'}
           {isPositionStale(currentCourier.positionUpdatedAt) ? ' — elle n’est plus en direct.' : ' — en direct.'}
         </p>
       ) : (
@@ -1131,6 +1158,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               delivery={state.deliveries.find((d) => d.id === offer.deliveryId)}
               nowMs={nowMs}
               busy={offerBusyId === offer.deliveryId}
+              activeRuns={activeRuns}
+              courierPosition={!isPositionStale(currentCourier.positionUpdatedAt) ? currentCourier.position : null}
               onAccept={() => void handleAccept(offer.deliveryId)}
               onRefuse={() => void handleRefuse(offer.deliveryId)}
             />
@@ -1187,7 +1216,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 onClick={goOnline}
                 className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
               >
-                Passer en ligne
+                {onlineLabel}
               </button>
             </div>
           ) : available.length === 0 ? (
@@ -1320,12 +1349,12 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <div className="bg-neutral-950 rounded-2xl p-4">
               <Wallet className="w-5 h-5 text-brand" />
               <div className="text-white font-black text-xl mt-2">{formatPrice(gainsToday)}</div>
-              <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui</div>
+              <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui (100 dernières courses chargées)</div>
             </div>
             <div className="bg-brand rounded-2xl p-4">
               <Banknote className="w-5 h-5 text-white" />
               <div className="text-white font-black text-xl mt-2">{formatPrice(gainsWeek)}</div>
-              <div className="text-white/80 text-xs">Montant des courses terminées (7 jours)</div>
+              <div className="text-white/80 text-xs">Montant des courses terminées, 7 jours (100 dernières courses chargées)</div>
             </div>
           </div>
           <p className="text-xs text-neutral-500 mt-3 bg-green-50 border border-green-200 rounded-xl px-3 py-2.5">
@@ -1358,7 +1387,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
               <div className={`font-black text-lg ${cancelRatePct >= 20 ? 'text-red-600' : 'text-neutral-900'}`}>{cancelRatePct} %</div>
               <div className="text-xs text-neutral-500">
-                Taux d’annulation ({currentCourier.cancellationsCount} annulation{currentCourier.cancellationsCount > 1 ? 's' : ''})
+                Taux d’annulation ({currentCourier.cancellationsCount} annulation{currentCourier.cancellationsCount > 1 ? 's' : ''} au total du compte, livrées des 100 dernières chargées)
               </div>
             </div>
           </div>
@@ -1391,6 +1420,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
       {tab === 'stats' && (
         <div>
+          <p className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 mb-3 leading-relaxed">
+            Périmètre honnête : les livrées, le mois et les communes portent sur les <b>100 dernières courses chargées</b> ;
+            les annulations sont le <b>compteur total du compte</b>. Le taux mélange donc ces deux périmètres : il est indicatif, pas un total depuis l’inscription.
+          </p>
           {/* Taux de livraison */}
           <div className="bg-brand rounded-3xl p-5 flex items-center justify-between shadow-sm">
             <div>
@@ -1431,26 +1464,26 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                 <CheckCircle2 className="w-5 h-5 text-green-600" />
               </div>
               <div className="font-black text-2xl text-green-600 mt-2">{delivered.length}</div>
-              <div className="text-xs text-neutral-500">Livrées</div>
+              <div className="text-xs text-neutral-500">Livrées (100 dernières courses chargées)</div>
             </div>
             <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
               <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center">
                 <Clock className="w-5 h-5 text-amber-600" />
               </div>
               <div className="font-black text-2xl text-neutral-900 mt-2">{deliveredThisMonth.length}</div>
-              <div className="text-xs text-neutral-500">Livrées ce mois-ci</div>
+              <div className="text-xs text-neutral-500">Livrées ce mois-ci (100 dernières chargées)</div>
             </div>
             <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
               <div className="w-9 h-9 rounded-xl bg-red-100 flex items-center justify-center">
                 <XCircle className="w-5 h-5 text-red-500" />
               </div>
               <div className="font-black text-2xl text-red-500 mt-2">{cancelledCount}</div>
-              <div className="text-xs text-neutral-500">Annulées</div>
+              <div className="text-xs text-neutral-500">Annulées (compteur total du compte)</div>
             </div>
           </div>
 
           {/* Top communes de livraison */}
-          <h3 className="font-black text-neutral-900 mt-5 mb-2">Top communes de livraison</h3>
+          <h3 className="font-black text-neutral-900 mt-5 mb-2">Top communes de livraison (100 dernières courses chargées)</h3>
           {topAreas.length === 0 ? (
             <EmptyState text="Aucune livraison terminée pour le moment : tes communes apparaîtront ici après tes premières livraisons." />
           ) : (
@@ -1474,8 +1507,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </div>
           )}
           <p className="text-[11px] text-neutral-400 mt-3">
-            Le taux de livraison = livraisons réussies ÷ courses terminées (livrées + annulées).
-            Les communes sont déduites du point de livraison GPS de chaque course terminée.
+            Le taux de livraison = livrées (100 dernières chargées) ÷ (livrées chargées + annulations totales du compte) : périmètres différents, taux indicatif.
+            Les communes sont déduites du point de livraison GPS de chaque course terminée chargée.
           </p>
         </div>
       )}
@@ -1542,11 +1575,14 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
     setPaying(true);
     try {
       const err = await store.startSaspaySubscription();
-      // Si err vaut null, la redirection vers SasPay est en cours :
-      // on laisse `paying` actif jusqu'à ce que la page quitte l'app.
       if (err) {
         setPayError(err);
         setPaying(false);
+      } else {
+        window.setTimeout(() => {
+          setPaying(false);
+          setPayError('La redirection vers le paiement n’est pas partie : vérifie ta connexion, puis réessaie. Ne paie pas deux fois si une page de paiement s’est ouverte.');
+        }, 15_000);
       }
     } catch {
       setPayError('Le paiement n’a pas pu démarrer (connexion). Vérifie ton internet et réessaie.');
@@ -1579,9 +1615,10 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
   );
   const canPay = currentCourier.verified && !currentCourier.suspended;
   const paymentStatus = (store as unknown as Record<string, unknown>).paymentReturnStatus as string | undefined;
-  const returnVerifying = saspayReturn && !(active && sub?.paymentMethod === 'saspay') &&
+  const returnConfirmed = saspayReturn && paymentStatus === 'confirmed';
+  const returnVerifying = saspayReturn && !returnConfirmed &&
     (paymentStatus === 'verifying' || (paymentStatus !== 'unconfirmed' && returnElapsed < 90));
-  const returnUnconfirmed = saspayReturn && !(active && sub?.paymentMethod === 'saspay') &&
+  const returnUnconfirmed = saspayReturn && !returnConfirmed &&
     (paymentStatus === 'unconfirmed' || returnElapsed >= 90);
 
   return (
@@ -1592,18 +1629,35 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         <ul className="text-left text-sm text-neutral-300 mt-4 space-y-1.5">
           <li>✅ Accès illimité aux demandes des clients</li>
           <li>✅ 0 % de commission — 100 % du prix pour toi</li>
-          <li>✅ Badge « livreur vérifié » après contrôle de tes documents par l’administration (l’abonnement seul ne donne pas le badge)</li>
+          <li>✅ Badge « identité vérifiée » après vérification automatique photo/pièce par IA (administration en cas de doute) — plaque déclarée non vérifiée, abonnement seul ne donne pas le badge</li>
         </ul>
       </div>
 
       {active && (
         <div className="bg-green-50 border border-green-200 rounded-2xl p-4 mt-4 text-center">
           <BadgeCheck className="w-8 h-8 mx-auto text-green-600" />
-          <p className="font-black text-green-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.endsAt ?? null)}</p>
+          <p className="font-black text-green-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}</p>
+          {(sub?.daysRemaining !== undefined || Boolean(sub?.deferredDays)) && (
+            <p className="text-xs text-green-700 mt-1">
+              {sub?.daysRemaining !== undefined ? `${sub.daysRemaining} jour(s) restant(s). ` : ''}
+              {sub?.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé sont inclus dans cette date.` : ''}
+            </p>
+          )}
           <p className="text-xs text-green-700 mt-1">
             {canPay
               ? 'Tu peux renouveler à tout moment : le renouvellement ajoutera 30 jours après confirmation du paiement.'
               : 'Tes jours déjà payés sont conservés : le décompte est gelé jusqu’à la validation de ton dossier.'}
+          </p>
+        </div>
+      )}
+
+      {!active && sub?.frozen && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-4 text-center">
+          <p className="font-black text-amber-900">Abonnement gelé — jours conservés</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            {sub.effectiveEndsAt ? `Fin effective : ${formatDate(sub.effectiveEndsAt)}. ` : ''}
+            {sub.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé. ` : ''}
+            Le décompte reprendra après {sub.freezeReason === 'suspension' ? 'la levée de la suspension' : 'la validation de ton dossier'}.
           </p>
         </div>
       )}
@@ -1643,7 +1697,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
           />
         </div>
       )}
-      {saspayReturn && active && sub?.paymentMethod === 'saspay' && (
+      {returnConfirmed && (
         <div className="bg-green-50 border border-green-300 rounded-2xl p-4 mt-4 text-center">
           <p className="font-black text-green-800">✅ Paiement confirmé — abonnement activé !</p>
           <p className="text-xs text-green-700 mt-1">
@@ -1667,7 +1721,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
             {currentCourier.suspended
               ? 'Contacte l’administration SOUTRAMOTOR. Aucun paiement n’est accepté pendant la suspension.'
               : currentCourier.verificationRefusedAt
-                ? 'Corrige ta photo ou ta pièce d’identité dans ton profil, puis contacte le support. Aucun argent ne t’a été pris.'
+                ? 'Seul l’admin peut lever ce refus : contacte le support. Corriger tes documents ne suffit pas. Aucun argent ne t’a été pris.'
                 : docsComplete
                   ? 'Tu pourras payer ton abonnement dès validation. Aucun argent ne t’est demandé avant : si ton dossier est refusé, tu n’auras rien payé.'
                   : 'Ajoute ta photo et ta pièce d’identité : ton dossier sera vérifié avant tout paiement.'}
@@ -1675,7 +1729,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </div>
       )}
       {canPay && (<>
-          {/* ── Paiement en ligne (SasPay) : activation immédiate ──────── */}
+          {/* ── Paiement en ligne (SasPay) : activation après confirmation de l’opérateur ──────── */}
           <div className="bg-white border-2 border-green-500/50 rounded-2xl p-4 mt-4">
             <p className="font-black text-neutral-900 flex items-center gap-1.5">
               <Zap className="w-4 h-4 text-green-600" />
@@ -1699,7 +1753,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
           {/* Paiement 100 % automatique (v9) : le transfert direct et la
               déclaration manuelle « J'ai payé » ont été supprimés — seul le
               paiement en ligne SasPay ci-dessus active l'abonnement,
-              immédiatement et sans validation. */}
+              automatiquement après confirmation de l’opérateur, sans validation manuelle. */}
           {!active && (
             <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-3 text-center">
               <p className="text-sm font-bold text-amber-800 leading-relaxed">
@@ -1721,9 +1775,9 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </p>
         <div className="flex gap-2 mt-3">
           <input
-            value={promoInput}
+            value={promoInput} maxLength={40}
             onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-            placeholder="Ex. BIENVENUE7"
+            placeholder="Ex. BIENVENUE7 (8 à 40 caractères)"
             className="flex-1 min-w-0 border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-bold text-neutral-900 placeholder:font-normal focus:border-brand text-sm uppercase"
           />
           <button
@@ -1788,6 +1842,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
 function CourierProfilePanel() {
   const store = useStore();
   const { currentCourier, currentProfile } = store;
+  const [name, setName] = useState(currentCourier?.name ?? '');
   const [plate, setPlate] = useState(currentCourier?.plate ?? '');
   const [city, setCity] = useState(currentCourier?.city ?? 'Abidjan');
   const [zone, setZone] = useState(currentCourier?.zone ?? 'Cocody');
@@ -1861,7 +1916,8 @@ function CourierProfilePanel() {
   if (!currentCourier) return null;
   const zones = city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie'];
   const identityChanged =
-    plate.trim().toUpperCase() !== currentCourier.plate.toUpperCase() || docsDirty;
+    name.trim() !== currentCourier.name
+    || plate.trim().toUpperCase() !== currentCourier.plate.toUpperCase() || docsDirty;
   const docsComplete = Boolean(
     (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
     (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
@@ -1870,7 +1926,8 @@ function CourierProfilePanel() {
 
   const save = async () => {
     if (saving) return;
-    if (!plate.trim() || plate.trim().length < 4) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
+    if (name.trim().length < 2 || name.trim().length > 80) return setError('Ton nom complet est obligatoire (80 caractères maximum, comme sur ta pièce).');
+    if (!plate.trim() || plate.trim().length < 4 || plate.trim().length > 20) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
     if (!photoUrl) return setError('Ta photo est obligatoire : aucun livreur anonyme sur SOUTRAMOTOR.');
     if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire.');
     if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce.');
@@ -1879,21 +1936,25 @@ function CourierProfilePanel() {
       // Enregistrement du dossier complet (photo + recto + verso) :
       // si l'identité a changé, le serveur retire le badge et la
       // vérification automatique repart ; sinon le badge est conservé.
-      const warning = await withTimeout(
+      const result = await withTimeout(
         store.registerCourier({
-          name: currentCourier.name, phone: currentCourier.phone,
+          name: name.trim(), phone: currentCourier.phone,
           plate: plate.trim().toUpperCase(), city, zone,
           photoUrl, idCardUrl, idCardBackUrl,
         }),
         30_000,
       );
+      if (result.status === 'error') {
+        setError(result.message ?? 'Ton profil n’a pas pu être enregistré. Réessaie.');
+        return;
+      }
       setDocsDirty(false);
       setSaved(
         identityChanged
-          ? 'Profil enregistré. Comme tu as changé ta plaque ou tes documents, ton dossier est re-contrôlé automatiquement : badge validé tout de suite si tout concorde, sinon l’administration tranche.'
+          ? 'Profil enregistré. Comme tu as changé ton nom, ta plaque ou tes documents, la vérification automatique repart toute seule : badge validé si tout concorde, sinon administration en cas de doute.'
           : 'Profil enregistré.',
       );
-      if (typeof warning === 'string' && warning) setSaved((v) => `${v} ${warning}`);
+      if (result.message) setSaved((v) => `${v} ${result.message}`);
     } catch {
       setError('Ton profil n’a pas pu être enregistré (connexion ou refus du serveur). Vérifie ton internet et réessaie ; si ça persiste, contacte le support ci-dessous.');
     } finally {
@@ -1903,7 +1964,8 @@ function CourierProfilePanel() {
 
   const sendHelp = async () => {
     if (helpBusy) return;
-    if (!helpMessage.trim()) { setHelpMsg('Décris ton problème en quelques mots.'); return; }
+    if (helpMessage.trim().length < 5) { setHelpMsg('Décris ton problème en quelques mots (5 caractères minimum).'); return; }
+    if (helpMessage.trim().length > 1000) { setHelpMsg('Message trop long (1 000 caractères maximum).'); return; }
     setHelpBusy(true); setHelpMsg('');
     try {
       const ok = await store.submitSupportReport({ deliveryId: null, category: helpCategory, message: helpMessage.trim() });
@@ -1933,13 +1995,16 @@ function CourierProfilePanel() {
           <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
         </div>
         <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
-          {currentCourier.name} — {currentCourier.phone}. Tu peux corriger ta plaque, ta ville,
-          ta zone, ta photo et ta pièce d’identité (recto + verso). <b>Attention :</b> changer la
-          plaque ou les documents relance une validation automatique avant de retrouver le badge
-          « livreur vérifié ». Ouvrir ce profil sans rien changer ne retire pas ton badge.
+          Téléphone du compte : {currentCourier.phone} (identifiant de connexion, non modifiable ici).
+          Tu peux corriger ton nom, ta plaque, ta ville, ta zone, ta photo et ta pièce d’identité
+          (recto + verso). <b>Attention :</b> changer le nom, la plaque ou les documents relance
+          automatiquement la vérification IA (administration en cas de doute).
+          Ouvrir ce profil sans rien changer ne retire pas ton badge.
         </p>
         <div className="space-y-3 mt-3">
-          <input value={plate} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)}
+            placeholder="Nom complet (comme sur ta pièce, 80 caractères max)" className={inputCls} />
+          <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
             placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
           <div className="grid grid-cols-2 gap-3">
             <select value={city} onChange={(e) => {
@@ -1974,6 +2039,7 @@ function CourierProfilePanel() {
             Documents flous ou illisibles ? Remplace la photo, le recto ou le verso ici :
             dès l’enregistrement, la vérification automatique repart toute seule.
           </p>
+          <GeminiDisclosure />
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
             onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError)} />
           <input ref={idRef} type="file" accept="image/*" className="hidden"
@@ -1983,8 +2049,8 @@ function CourierProfilePanel() {
         </div>
         {identityChanged && (
           <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
-            Tu as modifié ta plaque ou ta photo : après l’enregistrement, ton dossier repart en
-            validation auprès de l’administration.
+            Tu as modifié ton nom, ta plaque ou tes documents : après l’enregistrement, la vérification
+            automatique IA repart toute seule (administration en cas de doute).
           </p>
         )}
         {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
@@ -2010,8 +2076,9 @@ function CourierProfilePanel() {
           <option value="compte">Mon compte / mon dossier</option>
           <option value="autre">Autre problème</option>
         </select>
-        <textarea value={helpMessage} onChange={(e) => setHelpMessage(e.target.value)} rows={3}
+        <textarea value={helpMessage} maxLength={1000} onChange={(e) => setHelpMessage(e.target.value)} rows={3}
           placeholder="Décris ton problème (que s’est-il passé ?)" className={`${inputCls} mt-2`} />
+        <p className="text-[11px] text-neutral-400 mt-1">Message : 1 000 caractères maximum ({helpMessage.length}/1000).</p>
         {helpMsg && <p className="text-xs font-semibold text-neutral-700 mt-2">{helpMsg}</p>}
         <button onClick={() => void sendHelp()} disabled={helpBusy}
           className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
@@ -2020,7 +2087,7 @@ function CourierProfilePanel() {
         <SupportWhatsAppButton className="mt-2" message="Bonjour SOUTRAMOTOR, je suis livreur et j’ai besoin d’aide." />
         {myReports.length > 0 && (
           <div className="mt-4 space-y-2">
-            <h4 className="font-black text-sm text-neutral-900">Mes signalements</h4>
+            <h4 className="font-black text-sm text-neutral-900">Mes signalements ({myReports.length} affichés, plafond 10 plus récents)</h4>
             {myReports.map((r) => (
               <div key={r.id} className="flex items-start justify-between gap-2 bg-neutral-50 border border-neutral-100 rounded-xl px-3 py-2.5">
                 <div className="min-w-0">

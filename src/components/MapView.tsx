@@ -36,6 +36,13 @@ interface Props {
   fitRoute?: boolean;
 }
 
+function validPoint(pos: LatLng | null | undefined): pos is LatLng {
+  return Boolean(pos)
+    && Number.isFinite(pos!.lat) && Number.isFinite(pos!.lng)
+    && Math.abs(pos!.lat) <= 90 && Math.abs(pos!.lng) <= 180
+    && !(pos!.lat === 0 && pos!.lng === 0);
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
@@ -61,6 +68,8 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
+  const markerRefs = useRef<Map<string, L.Marker>>(new Map());
+  const routeRef = useRef<L.Polyline | null>(null);
   const clickRef = useRef(onClick);
   clickRef.current = onClick;
   const dragRef = useRef(onMarkerDragEnd);
@@ -69,11 +78,13 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
   const lastFocusNonce = useRef(0);
   const [tilesFailed, setTilesFailed] = useState(false);
   const [tilesLoaded, setTilesLoaded] = useState(false);
+  const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
 
   // Initialisation unique de la carte
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: false }).setView([center.lat, center.lng], zoom);
+    const initialCenter = validPoint(center) ? center : { lat: 5.3599, lng: -4.0083 };
+    const map = L.map(containerRef.current, { zoomControl: false }).setView([initialCenter.lat, initialCenter.lng], zoom);
     const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '© OpenStreetMap',
       maxZoom: 19,
@@ -84,6 +95,7 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
       // Quelques erreurs isolées sont normales ; un échec massif = carte KO.
       if (errors >= 4) setTilesFailed(true);
     });
+    tiles.on('tileload', () => { setTilesLoaded(true); });
     tiles.on('load', () => { setTilesLoaded(true); setTilesFailed(false); });
     tiles.addTo(map);
     // Si aucune tuile n’est arrivée après 12 s, on le dit honnêtement.
@@ -100,9 +112,25 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
     });
     mapRef.current = map;
     const t = setTimeout(() => map.invalidateSize(), 60);
+    // M17 : conteneur redimensionné (onglet, rotation, clavier mobile…) →
+    // Leaflet doit recalculer, sinon tuiles grises / marqueurs décalés.
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      resizeObserver = new ResizeObserver(() => map.invalidateSize());
+      resizeObserver.observe(containerRef.current);
+    }
+    const onOnline = () => { setOffline(false); map.invalidateSize(); };
+    const onOffline = () => setOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
     return () => {
       clearTimeout(t);
       window.clearTimeout(tileTimeout);
+      resizeObserver?.disconnect();
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      markerRefs.current.clear();
+      routeRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -114,7 +142,7 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
   // recentrer toute seule pendant que l'utilisateur la regarde.
   const lastCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   useEffect(() => {
-    if (!mapRef.current || fitRoute) return;
+    if (!mapRef.current || fitRoute || !validPoint(center)) return;
     const prev = lastCenterRef.current;
     lastCenterRef.current = { lat: center.lat, lng: center.lng };
     if (!prev) return;
@@ -124,44 +152,73 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
     }
   }, [center.lat, center.lng, zoom, fitRoute]);
 
-  // Marqueurs + ligne retrait → destination
+  // Marqueurs stables (diff par id) + ligne retrait → destination :
+  // on met à jour position/icône/popup sans tout effacer à chaque rendu,
+  // pour ne pas perdre un glisser en cours ni faire clignoter la carte.
   useEffect(() => {
     const group = layerRef.current;
     const map = mapRef.current;
     if (!group || !map) return;
-    group.clearLayers();
+    const seen = new Set<string>();
     markers.forEach((m) => {
-      if (!Number.isFinite(m.pos.lat) || !Number.isFinite(m.pos.lng)) return;
-      const marker = L.marker([m.pos.lat, m.pos.lng], {
-        icon: iconFor(m.kind, m.stale),
-        draggable: !!m.draggable,
-      });
+      if (!validPoint(m.pos)) return;
+      seen.add(m.id);
       const popup = [m.label, m.ageLabel ? `Position ${m.ageLabel}` : '', m.stale ? 'Position ancienne, pas en direct.' : '']
         .filter(Boolean)
         .join(' — ');
-      if (popup) marker.bindPopup(escapeHtml(popup));
-      if (m.draggable) {
+      let marker = markerRefs.current.get(m.id);
+      if (!marker) {
+        marker = L.marker([m.pos.lat, m.pos.lng], {
+          icon: iconFor(m.kind, m.stale),
+          draggable: !!m.draggable,
+        });
         marker.on('dragend', () => {
-          const ll = marker.getLatLng();
-          dragRef.current?.(m.id, { lat: ll.lat, lng: ll.lng });
+          const ll = marker!.getLatLng();
+          if (validPoint({ lat: ll.lat, lng: ll.lng })) {
+            dragRef.current?.(m.id, { lat: ll.lat, lng: ll.lng });
+          }
+        });
+        marker.addTo(group);
+        markerRefs.current.set(m.id, marker);
+      } else {
+        marker.setLatLng([m.pos.lat, m.pos.lng]);
+        marker.setIcon(iconFor(m.kind, m.stale));
+        if (m.draggable) marker.dragging?.enable();
+        else marker.dragging?.disable();
+      }
+      if (popup) {
+        if (marker.getPopup()) marker.setPopupContent(escapeHtml(popup));
+        else marker.bindPopup(escapeHtml(popup));
+      } else if (marker.getPopup()) {
+        marker.unbindPopup();
+      }
+    });
+    for (const [id, marker] of [...markerRefs.current.entries()]) {
+      if (!seen.has(id)) {
+        group.removeLayer(marker);
+        markerRefs.current.delete(id);
+      }
+    }
+    const validRoute = route && validPoint(route[0]) && validPoint(route[1]) ? route : null;
+    if (validRoute) {
+      const latLngs: L.LatLngExpression[] = [
+        [validRoute[0].lat, validRoute[0].lng],
+        [validRoute[1].lat, validRoute[1].lng],
+      ];
+      if (routeRef.current) routeRef.current.setLatLngs(latLngs);
+      else {
+        routeRef.current = L.polyline(latLngs, {
+          color: '#FF6B00', weight: 4, dashArray: '8 8', opacity: 0.9,
+        }).addTo(group);
+      }
+      if (fitRoute && firstRender.current) {
+        map.fitBounds(L.latLngBounds(latLngs[0] as L.LatLngExpression, latLngs[1] as L.LatLngExpression), {
+          padding: [40, 40],
         });
       }
-      marker.addTo(group);
-    });
-    if (route) {
-      L.polyline(
-        [
-          [route[0].lat, route[0].lng],
-          [route[1].lat, route[1].lng],
-        ],
-        { color: '#FF6B00', weight: 4, dashArray: '8 8', opacity: 0.9 },
-      ).addTo(group);
-      if (fitRoute && firstRender.current) {
-        map.fitBounds(
-          L.latLngBounds([route[0].lat, route[0].lng], [route[1].lat, route[1].lng]),
-          { padding: [40, 40] },
-        );
-      }
+    } else if (routeRef.current) {
+      group.removeLayer(routeRef.current);
+      routeRef.current = null;
     }
     firstRender.current = false;
   }, [markers, route, fitRoute]);
@@ -169,7 +226,7 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
   // Recentrage demandé par le parent (point géocodé ou position GPS)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !focus) return;
+    if (!map || !focus || !validPoint(focus.pos)) return;
     if (focus.nonce === lastFocusNonce.current) return;
     lastFocusNonce.current = focus.nonce;
     map.flyTo([focus.pos.lat, focus.pos.lng], Math.max(map.getZoom(), 14), { duration: 0.7 });
@@ -182,10 +239,11 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
         style={{ height: '100%', width: '100%' }}
         className="rounded-2xl overflow-hidden border border-neutral-200 z-0 bg-neutral-100"
       />
-      {tilesFailed && !tilesLoaded && (
+      {(offline || (tilesFailed && !tilesLoaded)) && (
         <div className="absolute inset-x-3 bottom-3 z-[500] bg-white/95 border border-amber-300 rounded-xl px-3 py-2 text-[11px] font-semibold text-amber-800 shadow">
-          La carte n’a pas pu charger (connexion faible ou service de cartes indisponible).
-          Les adresses et les boutons de cette page restent utilisables ; réessaie quand ta connexion revient.
+          {offline
+            ? 'Hors ligne : le fond de carte peut ne pas charger. Les marqueurs déjà placés, les adresses et les boutons restent utilisables.'
+            : 'La carte n’a pas pu charger (connexion faible ou service de cartes indisponible). Les marqueurs, les adresses et les boutons de cette page restent utilisables ; réessaie quand ta connexion revient.'}
         </div>
       )}
     </div>
@@ -218,8 +276,18 @@ export function useGeolocation(onPosition: (lat: number, lng: number) => void) {
     setErrorMessage('');
     watchId.current = navigator.geolocation.watchPosition(
       (pos) => {
+        if (!Number.isFinite(pos.timestamp) || pos.timestamp - Date.now() > 5_000) {
+          setStatus('error');
+          setErrorMessage('Heure GPS incohérente (horloge du téléphone décalée) : position non utilisée.');
+          return;
+        }
+        if (pos.coords.latitude === 0 && pos.coords.longitude === 0) {
+          setStatus('error');
+          setErrorMessage('Position GPS invalide reçue : elle n’est pas utilisée.');
+          return;
+        }
         setStatus('active');
-        setLastPositionAt(Date.now());
+        setLastPositionAt(pos.timestamp);
         setErrorMessage('');
         cbRef.current(pos.coords.latitude, pos.coords.longitude);
       },

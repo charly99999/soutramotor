@@ -58,12 +58,8 @@
 //     référence. Fini activate_subscription_atomic + update manuel
 //     séparés. Sans session retrouvée (metadata livreur seule), AUCUNE
 //     activation : 500 pour retry SasPay, événement réclamable.
-//   • Montant cohérent « >= 2 000 F » (comme le SQL : jours =
-//     plancher(montant / 2 000) × 30, plafond 366) : un paiement de
-//     4 000 F donne 60 jours. Montant inférieur à 2 000 F, devise
-//     autre que XOF ou référence absente ⇒ refus honnête, journalisé
-//     « invalid », HTTP 200 sans retry (le rejeu du même payload ne
-//     changerait rien) et AUCUNE activation.
+//   • Montant exact 2 000 F exigé (voir audit final ci-dessous : la
+//     règle « >= 2 000 F » des corrections finales est remplacée).
 //   • Remboursement SANS référence : rapproché par transaction_id si
 //     présent (claim idempotent « refund:{id} ») ; sans référence NI
 //     identifiant, aucune désactivation possible ni idempotente ⇒
@@ -75,12 +71,28 @@
 //     > 365 jours (l'idempotence remboursement repose sur ce claim),
 //     autres issues > 180 jours. Au plus une purge par heure et par
 //     isolate, 500 lignes par catégorie : jamais bloquante.
-// Prérequis : migration_corrections_2026-12-14.sql ET
-// migration_corrections_finales_2026-12-14.sql appliquées.
+// Corrections audit final du 14 déc. 2026 (migration rang 14) :
+//   • Montant événement EXACTEMENT 2 000 F = montant session, devise
+//     XOF des deux côtés ; la preuve stockée n'est jamais écrasée
+//     (SQL + journal en insertion seule, sans upsert).
+//   • Réconciliation étendue aux sessions 'expired'/'cancelled' : un
+//     paiement signé prouvé (signature + statut SasPay PAID concordant)
+//     active même si la session avait été marquée terminale. Session
+//     'refunded'/'chargeback' : jamais d'activation.
+//   • Sessions mortes marquées via saspay_mark_session_terminal
+//     (trace durable), jamais supprimées par le nettoyage.
+//   • Remboursement : crédit différé retiré d'abord, ordre d'écriture
+//     session -> abonnement -> livreur (ordre canonique des verrous).
+// Prérequis : chaîne complète jusqu'à migration_audit_final_2026-12-14.sql.
 import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2';
+import {
+  applyRefundToSubscription,
+  DETERMINISTIC_MARK_REASONS,
+  refundDaysToRemove,
+  validateSuccessEvent,
+} from './logic.ts';
 
 const SUBSCRIPTION_PRICE_FCFA = 2000;
-const SUBSCRIPTION_DAYS = 30;
 const EXPECTED_CURRENCY = 'XOF';
 const TIMESTAMP_TOLERANCE_S = 300; // 5 minutes (doc SasPay)
 const DEFAULT_API_BASE = 'https://api.saspay.me/api/v1';
@@ -311,6 +323,7 @@ async function reconcilePendingSession(
   secret: string,
   transactionId: string,
   transactionReference: string,
+  statuses: string[] = ['pending'],
 ): Promise<ReconcileResult> {
   const startedAt = Date.now();
   let transient = false;
@@ -320,7 +333,7 @@ async function reconcilePendingSession(
   const { data: rows, error } = await admin
     .from('saspay_sessions')
     .select(SESSION_COLUMNS)
-    .eq('status', 'pending')
+    .in('status', statuses)
     .order('created_at', { ascending: false })
     .limit(RECONCILE_MAX_SESSIONS);
   if (error) throw error;
@@ -344,12 +357,13 @@ async function reconcilePendingSession(
         continue;
       }
       if (st.kind === 'not_found') {
-        await admin
-          .from('saspay_sessions')
-          .update({ status: 'expired', updated_at: new Date().toISOString() })
-          .eq('session_id', batch[j].session_id)
-          .eq('status', 'pending')
-          .then(undefined, () => undefined);
+        if (batch[j].status === 'pending') {
+          await admin.rpc('saspay_mark_session_terminal', {
+            p_session_id: batch[j].session_id,
+            p_saspay_status: 'NOT_FOUND',
+            p_source: 'webhook_reconcile',
+          }).then(undefined, () => undefined);
+        }
         continue;
       }
       if (st.status === 'PAID') {
@@ -360,18 +374,16 @@ async function reconcilePendingSession(
           st.transaction_reference === transactionReference;
         if (idMatches || refMatches) return { session: batch[j], transient: false };
       } else if (
-        st.status === 'FAILED' || st.status === 'EXPIRED' ||
-        st.status === 'CANCELLED'
+        (st.status === 'FAILED' || st.status === 'EXPIRED' ||
+          st.status === 'CANCELLED') &&
+        batch[j].status === 'pending'
       ) {
-        await admin
-          .from('saspay_sessions')
-          .update({
-            status: st.status.toLowerCase(),
-            updated_at: new Date().toISOString(),
-          })
-          .eq('session_id', batch[j].session_id)
-          .eq('status', 'pending')
-          .then(undefined, () => undefined);
+        // Trace durable du statut terminal vérifié chez SasPay.
+        await admin.rpc('saspay_mark_session_terminal', {
+          p_session_id: batch[j].session_id,
+          p_saspay_status: st.status,
+          p_source: 'webhook_reconcile',
+        }).then(undefined, () => undefined);
       }
     }
   }
@@ -483,9 +495,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
       },
       updated_at: new Date().toISOString(),
     };
+    // Insertion seule : un événement ultérieur (remboursement, rejeu)
+    // n'écrase jamais la preuve du premier événement journalisé.
     const { error } = transactionReference
       ? await admin.from('saspay_events')
-        .upsert(row, { onConflict: 'transaction_reference' })
+        .upsert(row, {
+          onConflict: 'transaction_reference',
+          ignoreDuplicates: true,
+        })
       : await admin.from('saspay_events').insert(row);
     if (error) console.error('saspay-webhook: journal non écrit', outcome, error);
   };
@@ -649,56 +666,51 @@ Deno.serve(async (req: Request): Promise<Response> => {
         return json({ error: 'Remboursement non rapproché, nouvel essai attendu.' }, 500);
       }
       // Retrait proportionnel des jours remboursés (30 j pour 2 000 F,
-      // 60 j pour 4 000 F : cohérent avec l'activation « >= 2 000 F »,
-      // plafond SQL de 366 jours). Montant absent/illisible : on suppose
-      // le remboursement intégral d'un abonnement standard (2 000 F).
-      const refundAmount = Number.isFinite(amountNumber) && amountNumber > 0
-        ? amountNumber
-        : SUBSCRIPTION_PRICE_FCFA;
-      const daysToRemove = Math.min(
-        366,
-        Math.max(1, Math.ceil((refundAmount / SUBSCRIPTION_PRICE_FCFA) * SUBSCRIPTION_DAYS)),
-      );
+      // plafond 366). Montant absent/illisible : remboursement intégral
+      // d'un abonnement standard supposé. Crédit différé retiré
+      // d'abord (logic.ts). Ordre d'écriture : session, abonnement,
+      // livreur (ordre canonique des verrous, migration rang 14).
+      const daysToRemove = refundDaysToRemove(amountNumber);
       const now = new Date();
+      if (session) {
+        const { error: sessErr } = await admin.from('saspay_sessions')
+          .update({ status: 'refunded', updated_at: now.toISOString() })
+          .eq('session_id', session.session_id);
+        if (sessErr) throw sessErr;
+      }
       const { data: subs, error: subsErr } = await admin
         .from('subscriptions')
-        .select('id, status, ends_at, frozen_since')
+        .select(
+          'id, status, ends_at, frozen_since, suspension_frozen_since, deferred_days',
+        )
         .eq('courier_id', courierId)
         .in('status', ['actif', 'suspendu'])
-        .gt('ends_at', now.toISOString())
         .order('ends_at', { ascending: false });
       if (subsErr) throw subsErr;
       let deactivated = false;
       for (const sub of subs ?? []) {
-        const endsAt = new Date(sub.ends_at);
-        const newEnds = new Date(
-          Math.max(now.getTime(), endsAt.getTime() - daysToRemove * 24 * 3600_000),
-        );
-        const stillActive = newEnds.getTime() > now.getTime() + 60_000;
+        const effectiveEnd = new Date(sub.ends_at).getTime() +
+          Math.max(0, sub.deferred_days ?? 0) * 24 * 3600_000;
+        if (effectiveEnd <= now.getTime()) continue;
+        const applied = applyRefundToSubscription(sub, daysToRemove, now);
         const { error: updErr } = await admin
           .from('subscriptions')
           .update({
-            ends_at: newEnds.toISOString(),
-            status: stillActive ? sub.status : 'inactif',
-            // Pas de gel résiduel qui ressusciterait les jours remboursés
-            // lors d'une revalidation.
-            frozen_since: stillActive ? sub.frozen_since : null,
+            ends_at: applied.ends_at,
+            deferred_days: applied.deferred_days,
+            status: applied.status,
+            frozen_since: applied.frozen_since,
+            suspension_frozen_since: applied.suspension_frozen_since,
           })
           .eq('id', sub.id);
         if (updErr) throw updErr;
-        if (!stillActive) deactivated = true;
+        deactivated = applied.deactivated;
         break; // une seule ligne courante porte les jours
       }
       if (deactivated) {
         await admin.from('couriers')
           .update({ online: false })
           .eq('id', courierId)
-          .then(undefined, () => undefined);
-      }
-      if (session) {
-        await admin.from('saspay_sessions')
-          .update({ status: 'refunded', updated_at: now.toISOString() })
-          .eq('session_id', session.session_id)
           .then(undefined, () => undefined);
       }
       await journal('refunded', {
@@ -722,24 +734,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ received: true, ignored: event || null });
   }
 
-  // ── 4. Validation métier : bon objet, montant >= 2 000 F, devise XOF ─────
-  // Cohérent avec le SQL (saspay_mark_session_paid refuse < 2 000 F et
-  // accorde plancher(montant / 2 000) × 30 jours) : 2 000 F = 30 jours,
-  // 4 000 F = 60 jours. Un montant inférieur est refusé honnêtement :
-  // aucune activation, journal « invalid », HTTP 200 SANS retry (le
-  // rejeu du même payload ne changerait ni le montant ni la devise).
-  const invalidReason =
-    transactionReference.length === 0
-      ? 'missing_reference'
-      : currencyUpper !== EXPECTED_CURRENCY
-        ? 'invalid_currency'
-        : !Number.isFinite(amountNumber) || amountNumber < SUBSCRIPTION_PRICE_FCFA
-          ? 'amount_below_subscription_price'
-          : typeUpper !== '' && typeUpper !== 'PAIEMENT'
-            ? 'invalid_type'
-            : statusUpper !== '' && statusUpper !== 'SUCCESS'
-              ? 'invalid_status'
-              : '';
+  // ── 4. Validation métier : montant EXACT 2 000 F, devise XOF ────────────
+  // Le montant événement doit égaler le montant session (2 000 F, le
+  // seul produit vendu) : ni inférieur, ni supérieur. Refus honnête :
+  // aucune activation, journal « invalid », HTTP 200 SANS retry.
+  const invalidReason = validateSuccessEvent({
+    transactionReference,
+    amount: amountNumber,
+    currency: currencyUpper,
+    type: typeUpper,
+    status: statusUpper,
+  });
   if (invalidReason) {
     await journal('invalid');
     console.error(
@@ -810,11 +815,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     if (!session) {
-      const reconciled = await reconcilePendingSession(
+      // Pending d'abord, puis expired/cancelled : un paiement signé
+      // prouvé active même si la session avait été marquée terminale
+      // localement (paiement encaissé après expiration locale).
+      let reconciled = await reconcilePendingSession(
         admin, apiBase, saspaySecret, transactionId, transactionReference,
+        ['pending'],
       );
       session = reconciled.session;
       transient = reconciled.transient;
+      if (!session) {
+        reconciled = await reconcilePendingSession(
+          admin, apiBase, saspaySecret, transactionId,
+          transactionReference, ['expired', 'cancelled'],
+        );
+        session = reconciled.session;
+        transient = transient || reconciled.transient;
+      }
       if (session && courierId && session.courier_id !== courierId) {
         // La session payée n'appartient pas au livreur des metadata :
         // incohérence déterministe, aucune activation, pas de retry.
@@ -856,27 +873,67 @@ Deno.serve(async (req: Request): Promise<Response> => {
       );
     }
 
-    // Cohérence session résolue : la devise de la session, si elle est
-    // renseignée, doit être XOF. Le montant, lui, est gouverné par
-    // l'événement (>= 2 000 F déjà vérifié) : la RPC écrase le montant
-    // de la session par le montant réellement payé et accorde les jours
-    // en proportion.
+    // Cohérence session résolue : montant session = montant événement
+    // = 2 000 F, devise session = XOF. La preuve stockée n'est jamais
+    // écrasée (le SQL revérifie et refuse tout écart).
     if (
-      session.currency !== null &&
-      session.currency.trim().toUpperCase() !== EXPECTED_CURRENCY
+      Number(session.amount) !== SUBSCRIPTION_PRICE_FCFA ||
+      (session.currency ?? '').trim().toUpperCase() !== EXPECTED_CURRENCY
     ) {
       await journal('invalid', { sessionId: session.session_id, courierId });
       await completeEvent(eventId, 'processed');
-      console.error('saspay-webhook: devise de session incohérente', session.session_id);
+      console.error(
+        'saspay-webhook: montant/devise de session incohérents',
+        session.session_id, session.amount, session.currency,
+      );
       return json({ received: true, ignored: 'session_mismatch', retry: false });
+    }
+    if (['refunded', 'chargeback', 'reversed'].includes(session.status)) {
+      await journal('invalid', { sessionId: session.session_id, courierId });
+      await completeEvent(eventId, 'processed');
+      console.error(
+        'saspay-webhook: session remboursée, aucune activation',
+        session.session_id,
+      );
+      return json({
+        received: true,
+        ignored: 'session_refunded_no_activation',
+        retry: false,
+      });
+    }
+    if (session.status === 'expired' || session.status === 'cancelled') {
+      // Session marquée terminale localement : exiger en plus le statut
+      // PAID relu chez SasPay, concordant avec l'événement signé.
+      const proof = await fetchSessionStatus(
+        apiBase, saspaySecret, session.session_id,
+      );
+      const proofMatches = proof.kind === 'ok' && proof.status === 'PAID' &&
+        ((transactionId !== '' && proof.transaction_id === transactionId) ||
+          (transactionReference !== '' &&
+            proof.transaction_reference === transactionReference));
+      if (!proofMatches) {
+        await journal('unmatched', {
+          sessionId: session.session_id, courierId,
+        });
+        await completeEvent(eventId, 'unmatched');
+        console.error(
+          'saspay-webhook: session terminale sans preuve PAID concordante, retry attendu',
+          session.session_id,
+          proof.kind === 'ok' ? proof.status : proof.kind,
+        );
+        return json(
+          { error: 'Preuve de paiement non confirmée, nouvel essai attendu.' },
+          500,
+        );
+      }
     }
 
     // ── 7. Marquer payée + activer, atomiquement (une seule RPC SQL) ───────
     // saspay_mark_session_paid : verrou de ligne, session « paid »,
-    // activation idempotente par référence, jours =
-    // plancher(montant / 2 000) × 30 (plafond 366), gels validation et
-    // suspension respectés, plafond now + 400 jours. Paiement 100 %
-    // automatique : aucune validation manuelle n'intervient ici.
+    // activation idempotente par référence, 30 jours pour 2 000 F
+    // exacts, gels validation et suspension respectés, plafond
+    // d'affichage now + 400 jours avec crédit différé (aucun jour
+    // payé perdu). Paiement 100 % automatique.
     const { data: mark, error: markError } = await admin.rpc(
       'saspay_mark_session_paid',
       {
@@ -902,12 +959,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       // même refus ⇒ journal « invalid », claim clos, 200 sans retry,
       // aucune activation. (invalid_amount_or_currency ne devrait pas
       // arriver : montant/devise déjà validés à la section 4.)
-      const deterministic = new Set([
-        'invalid_amount_or_currency',
-        'already_paid_other_reference',
-        'payment_ref_conflict',
-        'courier_not_found',
-      ]);
+      const deterministic = DETERMINISTIC_MARK_REASONS;
       if (deterministic.has(reason)) {
         await journal('invalid', { sessionId: session.session_id, courierId });
         await completeEvent(eventId, 'processed');
