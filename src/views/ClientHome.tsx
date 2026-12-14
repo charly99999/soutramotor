@@ -136,19 +136,19 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
       <div className="grid grid-cols-3 gap-1 p-1 bg-neutral-100 rounded-2xl mb-4">
         <button
           onClick={() => setTab('nouvelle')}
-          className={`py-2.5 rounded-xl font-bold text-[13px] ${tab === 'nouvelle' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'nouvelle' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
         >
           Nouvelle
         </button>
         <button
           onClick={() => setTab('mes-livraisons')}
-          className={`py-2.5 rounded-xl font-bold text-[13px] ${tab === 'mes-livraisons' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'mes-livraisons' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
         >
           Mes livraisons{activeCount > 0 ? ` (${activeCount})` : ''}
         </button>
         <button
           onClick={() => setTab('profil')}
-          className={`py-2.5 rounded-xl font-bold text-[13px] ${tab === 'profil' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'profil' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
         >
           Profil
         </button>

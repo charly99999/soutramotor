@@ -20,6 +20,7 @@ import {
 } from '../components/ui';
 import { isPositionStale, positionAgeLabel } from '../store';
 import { requireSupabase } from '../lib/supabase';
+import { streetLabelForPoint } from '../lib/places';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -579,6 +580,16 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const [acceptError, setAcceptError] = useState('');
   const [onlineError, setOnlineError] = useState('');
   const [onlineBusy, setOnlineBusy] = useState(false);
+  // Panneau détail GPS (clic « GPS partagé ✓ ») + recentrage carte.
+  const [gpsPanelOpen, setGpsPanelOpen] = useState(false);
+  const [gpsStreet, setGpsStreet] = useState<string | null>(null);
+  const [gpsStreetBusy, setGpsStreetBusy] = useState(false);
+  const [mapFocus, setMapFocus] = useState<{ pos: LatLng; nonce: number } | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // Onglet actif toujours visible dans la barre défilante.
+  useEffect(() => {
+    tabsRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [tab]);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiMsg, setAiMsg] = useState('');
   const aiAutoTriedRef = useRef<string | null>(null);
@@ -915,7 +926,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   // Réessayer le GPS même déjà marqué en ligne (position refusée/arrêtée) :
   // setOnline(true) redemande une position réelle avant de confirmer.
   const retryGps = async () => {
-    if (onlineBusy || gpsReal) return;
+    if (onlineBusy) return;
     if (!currentCourier.online) { goOnline(); return; }
     setOnlineBusy(true);
     setOnlineError('');
@@ -929,6 +940,23 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     }
   };
 
+
+  // Clic « GPS partagé ✓ » : ouvre/ferme le détail vrai (rue, coordonnées,
+  // précision, âge), recentre la carte sur la position réelle. Sans GPS
+  // réel, le clic relance la demande de position comme avant.
+  const onGpsButton = () => {
+    if (!gpsReal || !currentCourier.position) { void retryGps(); return; }
+    const opening = !gpsPanelOpen;
+    setGpsPanelOpen(opening);
+    if (!opening) return;
+    setMapFocus({ pos: currentCourier.position, nonce: Date.now() });
+    setGpsStreet(null);
+    setGpsStreetBusy(true);
+    streetLabelForPoint(currentCourier.position)
+      .then((label) => setGpsStreet(label))
+      .catch(() => setGpsStreet(null))
+      .finally(() => setGpsStreetBusy(false));
+  };
 
   return (
     <div>
@@ -955,6 +983,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               : []),
           ]}
           height={210}
+          focus={mapFocus}
         />
         <div className="absolute top-3 left-3 bg-white/95 backdrop-blur rounded-2xl px-3 py-2 shadow flex items-center gap-2 z-[500]">
           <span className={`w-2.5 h-2.5 rounded-full ${currentCourier.online && gpsReal ? 'bg-green-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
@@ -1104,8 +1133,9 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           {onlineBusy ? 'Patiente…' : onlineLabel}
         </button>
         <button
-          onClick={() => void retryGps()}
-          disabled={onlineBusy || gpsReal}
+          onClick={onGpsButton}
+          disabled={onlineBusy}
+          aria-expanded={gpsReal ? gpsPanelOpen : undefined}
           className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border-2 border-red-200' : 'bg-neutral-100 text-neutral-600'}`}
         >
           <Navigation className="w-4 h-4" />
@@ -1141,6 +1171,34 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       ) : (
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
       )}
+      {gpsPanelOpen && currentCourier.position && (
+        <div className="mt-2 rounded-2xl border-2 border-blue-200 bg-blue-50 px-3.5 py-3 text-sm">
+          <div className="font-black text-blue-900">📍 Ta position GPS {gpsReal ? '— en direct ✓' : '— plus en direct'}</div>
+          <p className="mt-1 text-blue-900 font-semibold">
+            {gpsStreetBusy ? 'Recherche du nom de ta rue…' : gpsStreet ?? 'Rue inconnue de la carte à cet endroit.'}
+          </p>
+          <p className="mt-1 text-xs text-blue-800">
+            Coordonnées : {currentCourier.position.lat.toFixed(6)}, {currentCourier.position.lng.toFixed(6)}
+            {currentCourier.positionAccuracyM !== null ? ` · précision ±${currentCourier.positionAccuracyM} m` : ' · précision inconnue'}
+            {' '}· {positionAgeLabel(currentCourier.positionUpdatedAt)}
+          </p>
+          <div className="grid grid-cols-2 gap-2 mt-2.5">
+            <button
+              onClick={() => currentCourier.position && setMapFocus({ pos: currentCourier.position, nonce: Date.now() })}
+              className="py-2.5 rounded-xl bg-blue-600 text-white font-black text-xs"
+            >
+              🎯 Recentrer la carte
+            </button>
+            <button
+              onClick={() => void retryGps()}
+              disabled={onlineBusy}
+              className="py-2.5 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-60"
+            >
+              {onlineBusy ? 'Patiente…' : '🔄 Relancer le GPS'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Offre(s) de dispatch prioritaire(s) : proposées aux livreurs en
           ligne les plus proches, 30 s pour répondre, refus gratuit. */}
@@ -1168,7 +1226,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       )}
 
       {/* Onglets */}
-      <div className="grid grid-cols-6 gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4">
+      <div ref={tabsRef} className="flex gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4 overflow-x-auto soutra-no-scrollbar" role="tablist" aria-label="Sections livreur">
         {(
           [
             { key: 'demandes', label: offers.length ? `⚡ Offre (${offers.length})` : `Demandes${available.length ? ` (${available.length})` : ''}` },
@@ -1181,8 +1239,9 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         ).map((t) => (
           <button
             key={t.key}
+            data-active={tab === t.key}
             onClick={() => setTab(t.key)}
-            className={`py-2 rounded-xl font-bold text-[11px] ${tab === t.key ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+            className={`shrink-0 whitespace-nowrap px-3.5 py-2.5 rounded-xl font-bold text-xs ${tab === t.key ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
           >
             {t.label}
           </button>

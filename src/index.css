@@ -27,3 +27,7 @@ body {
 .leaflet-bottom {
   z-index: 20;
 }
+
+/* Barre d'onglets défilante sans barre de défilement visible */
+.soutra-no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.soutra-no-scrollbar::-webkit-scrollbar { display: none; }
