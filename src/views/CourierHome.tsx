@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import {
   useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive,
-  isThisMonth, isToday, isThisWeek, subscriptionOf,
+  isStalePending, isThisMonth, isToday, isThisWeek, subscriptionOf,
 } from '../store';
 import type { Delivery } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
@@ -257,7 +257,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const available = useMemo(
     () =>
       state.deliveries
-        .filter((d) => d.status === 'en_attente' && d.city === currentCourier?.city)
+        .filter((d) => d.status === 'en_attente' && d.city === currentCourier?.city && !isStalePending(d))
         .map((d) => ({
           delivery: d,
           zoneMatch: currentCourier

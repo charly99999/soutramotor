@@ -1,6 +1,12 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { requireSupabase, syntheticEmail, normalizeCiPhone } from './lib/supabase';
+import {
+  EXPIRY_REASON, isStalePending, pendingCutoffIso,
+} from './lib/expiry';
+export {
+  PENDING_EXPIRY_MINUTES, isExpiredDelivery, isStalePending, pendingMinutesLeft,
+} from './lib/expiry';
 import type {
   AddressLabel, AppState, BusinessRequest, Courier, Delivery, DeliveryStatus, LatLng,
   Profile, PromoCode, Rating, Referral, ReportStatus, Role, SavedAddress, Subscription,
@@ -367,6 +373,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const refreshTimerRef = useRef<number | null>(null);
   const loadingRef = useRef<Promise<void> | null>(null);
   const lastPosSentRef = useRef(0);
+  const lastExpireCallRef = useRef(0);
 
   const myProfile = () => profileRef.current;
   const myCourierFromState = () =>
@@ -377,6 +384,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (loadingRef.current) return loadingRef.current;
     const run = (async () => {
       setLoadError(null);
+      // Expiration 15 min (décision Marc 14 déc.) : avant de charger,
+      // on fait expirer côté serveur les demandes sans livreur trop
+      // vieilles. Erreur ignorée si la migration n'est pas encore
+      // appliquée : les filtres ci-dessous restent le filet.
+      if (Date.now() - lastExpireCallRef.current > 25_000) {
+        lastExpireCallRef.current = Date.now();
+        await sb.rpc('expire_stale_deliveries').then(
+          () => undefined,
+          () => undefined,
+        );
+      }
       const { data: myRow, error } = await sb
         .from('profiles')
         .select('id, phone, name, role, is_admin, created_at')
@@ -502,8 +520,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           const [mineRes, pendingRes, cityCouriersRes] = await Promise.all([
             sb.from('deliveries').select(DELIVERY_COLS_COURIER).eq('courier_id', userId)
               .order('created_at', { ascending: false }).limit(300),
+            // Les livreurs ne voient JAMAIS une demande de plus de
+            // 15 minutes (expiration), même si la RPC serveur n'a
+            // pas encore tourné.
             sb.from('deliveries').select(DELIVERY_COLS_COURIER).eq('status', 'en_attente')
-              .eq('city', courierRow.city).order('created_at', { ascending: false }).limit(300),
+              .eq('city', courierRow.city)
+              .gte('created_at', pendingCutoffIso())
+              .order('created_at', { ascending: false }).limit(300),
             sb.from('couriers').select('*').eq('city', courierRow.city).limit(200),
           ]);
           if (mineRes.error || pendingRes.error) mainLoadFailed = true;
@@ -541,6 +564,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           .limit(300);
         if (myDeliveriesError) mainLoadFailed = true;
         const deliveryRows = (myDeliveries as DeliveryRow[] | null) ?? [];
+        // Filet client : si la RPC serveur n'a pas (encore) expiré
+        // une de MES demandes en attente depuis plus de 15 minutes,
+        // je l'annule moi-même (RLS : le client peut annuler sa
+        // demande en attente) et je pose le motif d'expiration en
+        // local pour afficher le vrai message + « Relancer ».
+        for (const r of deliveryRows) {
+          if (isStalePending({ status: r.status, createdAt: r.created_at })) {
+            const { data: cancelled } = await sb
+              .from('deliveries')
+              .update({ status: 'annulee' })
+              .eq('id', r.id)
+              .eq('status', 'en_attente')
+              .select('id');
+            if (cancelled?.length) {
+              r.status = 'annulee';
+              r.admin_close_reason = EXPIRY_REASON;
+            }
+          }
+        }
         const courierIds = deliveryRows.map((d) => d.courier_id).filter((x): x is string => Boolean(x));
         await fetchProfiles(courierIds);
         if (courierIds.length) {
@@ -654,6 +696,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       mounted = false;
       listener.subscription.unsubscribe();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // ── Expiration 15 min : pendant qu'une demande est en attente, on
+  // recharge toutes les 30 s pour qu'elle expire à l'heure (RPC
+  // serveur + filtres) même si aucun événement temps réel n'arrive.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const uid = userIdRef.current;
+      if (!uid) return;
+      if (stateRef.current.deliveries.some((d) => d.status === 'en_attente')) {
+        void loadForUser(uid);
+      }
+    }, 30_000);
+    return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -974,6 +1031,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async acceptDelivery(id) {
       const c = myCourierFromState();
       if (!c) return false;
+      // Une demande expirée (plus de 15 min sans livreur) ne peut
+      // plus être acceptée, même si l'écran l'affichait encore.
+      const target = stateRef.current.deliveries.find((d) => d.id === id);
+      if (target && isStalePending(target)) {
+        await refresh();
+        return false;
+      }
       const sub = stateRef.current.subscriptions.find((x) => x.courierId === c.id);
       if (!isSubscriptionActive(sub)) return false; // seuls les abonnés actifs acceptent
       const { data, error } = await sb
@@ -981,6 +1045,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         .update({ courier_id: c.id, status: 'acceptee', accepted_at: new Date().toISOString() })
         .eq('id', id)
         .eq('status', 'en_attente') // garde anti-course : un seul gagnant
+        .gte('created_at', pendingCutoffIso()) // garde expiration 15 min
         .select('id');
       if (error || !data?.length) {
         await refresh();

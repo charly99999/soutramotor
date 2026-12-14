@@ -151,7 +151,7 @@ function Shell() {
         {/* Contenu */}
         <main className="flex-1 px-4 py-4">
           {selectedDelivery ? (
-            <DeliveryDetail deliveryId={selectedDelivery.id} back={() => setSelectedDelivery(null)} />
+            <DeliveryDetail deliveryId={selectedDelivery.id} back={() => setSelectedDelivery(null)} openDelivery={openDelivery} />
           ) : currentProfile.role === 'admin' ? (
             <AdminHome />
           ) : currentProfile.role === 'courier' ? (

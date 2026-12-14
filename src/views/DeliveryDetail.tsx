@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bike, Camera, CheckCircle2, Flag, KeyRound, LifeBuoy, Navigation, Phone, RefreshCw, Share2, User, XCircle } from 'lucide-react';
-import { useStore, courierDisplayPosition, formatPrice, formatDateTime, isPositionStale, isSubscriptionActive, positionAgeLabel, publicTrackingUrl, subscriptionOf, MAX_CODE_ATTEMPTS } from '../store';
+import { useStore, courierDisplayPosition, formatPrice, formatDateTime, isExpiredDelivery, isPositionStale, isSubscriptionActive, pendingMinutesLeft, positionAgeLabel, publicTrackingUrl, subscriptionOf, MAX_CODE_ATTEMPTS, PENDING_EXPIRY_MINUTES } from '../store';
 import type { Delivery } from '../types';
 import { CITIES } from '../data';
 import MapView from '../components/MapView';
@@ -16,7 +16,7 @@ const REPORT_CATEGORIES = [
   { value: 'autre', label: 'Autre problème' },
 ];
 
-export default function DeliveryDetail({ deliveryId, back }: { deliveryId: string; back: () => void }) {
+export default function DeliveryDetail({ deliveryId, back, openDelivery }: { deliveryId: string; back: () => void; openDelivery?: (d: Delivery) => void }) {
   const store = useStore();
   const { state, currentProfile } = store;
   const delivery: Delivery | undefined = state.deliveries.find((d) => d.id === deliveryId);
@@ -44,6 +44,15 @@ export default function DeliveryDetail({ deliveryId, back }: { deliveryId: strin
   // l'annulation avait échoué côté serveur).
   const [cancellingDemand, setCancellingDemand] = useState(false);
   const [cancelDemandError, setCancelDemandError] = useState('');
+  // Expiration 15 min : horloge locale pour le compte à rebours vrai
+  // (calculé depuis created_at) + relance après expiration.
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [relaunching, setRelaunching] = useState(false);
+  const [relaunchError, setRelaunchError] = useState('');
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowTick(Date.now()), 20_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const courier = useMemo(
     () => state.couriers.find((c) => c.id === delivery?.courierId) ?? null,
@@ -253,11 +262,61 @@ export default function DeliveryDetail({ deliveryId, back }: { deliveryId: strin
       {/* Demande express (v10) — côté client en attente : la demande est en
           ce moment proposée aux livreurs en ligne abonnés du secteur. */}
       {isClient && delivery.status === 'en_attente' && (
-        <p className="text-xs font-semibold text-neutral-600 bg-white border border-neutral-200 rounded-xl px-3 py-2.5 mt-3">
-          🔎 Votre demande est proposée en ce moment aux livreurs <b>en ligne</b> et <b>abonnés</b> de votre
-          secteur. Le premier qui accepte viendra vers vous et vous appellera
-          au {delivery.clientPhone}.
-        </p>
+        <div className="text-xs font-semibold text-neutral-600 bg-white border border-neutral-200 rounded-xl px-3 py-2.5 mt-3">
+          <p>
+            🔎 Recherche d'un livreur… Votre demande est proposée en ce moment aux livreurs <b>en ligne</b> et{' '}
+            <b>abonnés</b> de votre secteur. Le premier qui accepte viendra vers vous et vous appellera
+            au {delivery.clientPhone}.
+          </p>
+          <p className="mt-1.5 text-brand-dark">
+            ⏱️ Sans livreur, cette demande expire dans {pendingMinutesLeft(delivery, nowTick) ?? PENDING_EXPIRY_MINUTES} min.
+            Vous pouvez l'annuler à tout moment ci-dessous.
+          </p>
+        </div>
+      )}
+
+      {/* Demande expirée faute de livreur (15 min) : message honnête +
+          relance d'une demande identique. */}
+      {isClient && isExpiredDelivery(delivery) && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
+          <p className="text-sm font-bold text-amber-900">
+            Aucun livreur n'a accepté dans les {PENDING_EXPIRY_MINUTES} minutes. Ta demande a expiré.
+          </p>
+          <p className="text-xs text-amber-800 mt-1">
+            Elle n'est plus proposée aux livreurs. Tu peux relancer la même demande : elle repartira
+            pour {PENDING_EXPIRY_MINUTES} minutes, au même prix.
+          </p>
+          <button
+            disabled={relaunching}
+            onClick={async () => {
+              setRelaunchError('');
+              setRelaunching(true);
+              try {
+                const created = await store.createDelivery({
+                  city: delivery.city,
+                  pickupLabel: delivery.pickupLabel,
+                  pickup: delivery.pickup,
+                  dropoffLabel: delivery.dropoffLabel,
+                  dropoff: delivery.dropoff,
+                  parcelDescription: delivery.parcelDescription,
+                  price: delivery.price,
+                  recipientName: delivery.recipientName,
+                  recipientPhone: delivery.recipientPhone,
+                });
+                if (openDelivery) openDelivery(created);
+                else back();
+              } catch {
+                setRelaunchError('La relance n’a pas abouti. Vérifiez votre connexion et réessayez.');
+              } finally {
+                setRelaunching(false);
+              }
+            }}
+            className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:opacity-50 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2 transition"
+          >
+            <RefreshCw className="w-4 h-4" /> {relaunching ? 'Relance…' : 'Relancer la demande'}
+          </button>
+          {relaunchError && <p className="text-red-600 text-xs font-medium mt-2">{relaunchError}</p>}
+        </div>
       )}
 
       {/* Partage du suivi public — côté client (lot V4) */}
