@@ -37,6 +37,12 @@
 //      fichiers dans le même ordre. Nouvelle migration = l'ajouter EN FIN
 //      de chaîne, dans ce fichier ET dans le manifeste, dans le même
 //      changement — sinon ce test échoue, volontairement.
+//   7. Rang 15 (C1/C2 audit final) : soutra_is_trusted finale =
+//      security invoker + current_user, sans lecture du GUC
+//      soutra.trusted ; soutra_helper_allowed finale sans GUC ni
+//      current_user ; helpers purs strip_accents/normalize_name
+//      accordés à authenticated après leur révocation du rang 14 ;
+//      variantes *_internal révoquées à authenticated.
 //
 // Limites assumées : analyse statique par expressions régulières, pas un
 // parseur TypeScript/SQL complet. Un appel RPC dont les arguments ne sont
@@ -66,6 +72,7 @@ const CANONICAL_SQL = [
   'migration_sans_validation_manuelle_abonnement.sql',
   'migration_corrections_finales_2026-12-14.sql',
   'migration_audit_final_2026-12-14.sql',
+  'migration_rang15_2026-12-14.sql',
 ];
 // Fichiers supabase/*.sql volontairement HORS chaîne (jamais rejoués dans un
 // déploiement) : correctif de données ponctuel déjà exécuté le 12 déc. 2026.
@@ -731,6 +738,92 @@ info(`Colonnes : ${columnCheckCount} sélections explicites vérifiées ` +
       `(GEMINI_MODEL ?? '…' ou constante utilisée) : le modèle par défaut doit être ` +
       `dans le code, pas seulement en secret de production.`);
   }
+}
+
+// ─── 7. Rang 15 : confiance non posable (C1) + helpers purs (C2) ────────────
+
+{
+  // Dernière définition d'une fonction dans la chaîne (commentaires déjà
+  // retirés) : texte entre son CREATE et le $$ fermant du corps.
+  const lastDefinition = (name) => {
+    let found = null;
+    for (const { name: fileName, text } of sqlFiles) {
+      const re = new RegExp(
+        `create\\s+(?:or\\s+replace\\s+)?function\\s+(?:public\\.)?${name}\\s*\\(`, 'gi');
+      for (const match of text.matchAll(re)) {
+        const bodyStart = text.indexOf('$$', match.index);
+        const bodyEnd = bodyStart === -1 ? -1 : text.indexOf('$$', bodyStart + 2);
+        found = {
+          file: fileName,
+          text: text.slice(match.index, bodyEnd === -1 ? undefined : bodyEnd + 2),
+        };
+      }
+    }
+    return found;
+  };
+
+  const isTrusted = lastDefinition('soutra_is_trusted');
+  if (!isTrusted) {
+    fail('rang15', 'soutra_is_trusted introuvable dans la chaîne SQL.');
+  } else {
+    if (!/security\s+invoker/i.test(isTrusted.text)) {
+      fail('rang15',
+        `soutra_is_trusted finale [supabase/${isTrusted.file}] n'est pas SECURITY INVOKER : ` +
+        `en security definer, current_user vaut toujours le propriétaire et la confiance ` +
+        `d'écriture devient toujours vraie (faille C1 rouverte).`);
+    }
+    if (!/current_user/i.test(isTrusted.text)) {
+      fail('rang15',
+        `soutra_is_trusted finale [supabase/${isTrusted.file}] ne repose pas sur current_user : ` +
+        `la confiance doit distinguer écriture directe API (anon/authenticated) et ` +
+        `fonction security definer (propriétaire).`);
+    }
+    if (/soutra\.trusted/i.test(isTrusted.text)) {
+      fail('rang15',
+        `soutra_is_trusted finale [supabase/${isTrusted.file}] lit encore le GUC soutra.trusted : ` +
+        `posé par les RPC et jamais remis à false, il neutralise les triggers dans la même ` +
+        `transaction (GraphQL fonction + mutation, faille C1).`);
+    }
+  }
+
+  const helperAllowed = lastDefinition('soutra_helper_allowed');
+  if (!helperAllowed) {
+    fail('rang15', 'soutra_helper_allowed introuvable dans la chaîne SQL.');
+  } else if (/soutra\.trusted|soutra_is_trusted|current_user/i.test(helperAllowed.text)) {
+    fail('rang15',
+      `soutra_helper_allowed finale [supabase/${helperAllowed.file}] dépend du GUC, de ` +
+      `soutra_is_trusted ou de current_user : appelée depuis des helpers security definer, ` +
+      `elle rendrait l'éligibilité d'autrui à tout authenticated (faille C1, volet lecture). ` +
+      `Garde attendue : soi-même / admin / service_role / sans JWT.`);
+  }
+
+  // C2 : le grant aux helpers purs doit venir APRÈS la révocation du
+  // rang 14, donc dans le dernier fichier de la chaîne.
+  const lastFile = sqlFiles[sqlFiles.length - 1];
+  for (const helper of ['soutra_strip_accents', 'soutra_normalize_name']) {
+    const grantRe = new RegExp(
+      `grant\\s+execute\\s+on\\s+function\\s+(?:public\\.)?${helper}\\s*\\(text\\)[^;]*\\bauthenticated\\b`, 'i');
+    if (!grantRe.test(lastFile.text)) {
+      fail('rang15',
+        `${helper}(text) n'est pas accordée à authenticated dans supabase/${lastFile.name} : ` +
+        `les triggers security invoker en écriture directe (ville canonique) échouent en ` +
+        `permission denied et le client ne peut pas créer de course (faille C2).`);
+    }
+  }
+  for (const internal of [
+    'soutra_courier_can_accept_internal',
+    'soutra_courier_can_take_delivery_internal',
+  ]) {
+    const revokeRe = new RegExp(
+      `revoke\\s+all\\s+on\\s+function\\s+(?:public\\.)?${internal}\\s*\\([^)]*\\)[^;]*\\bauthenticated\\b`, 'i');
+    if (!revokeRe.test(lastFile.text)) {
+      fail('rang15',
+        `${internal} n'est pas révoquée à authenticated dans supabase/${lastFile.name} : ` +
+        `la variante interne sans garde d'appelant doit rester inatteignable aux rôles API.`);
+    }
+  }
+  info('Rang 15 : is_trusted invoker/current_user sans GUC, helper_allowed ' +
+    'explicite, helpers purs accordés, variantes internes révoquées.');
 }
 
 // ─── Rapport ─────────────────────────────────────────────────────────────────

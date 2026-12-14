@@ -14,6 +14,7 @@ import CourierHome from './views/CourierHome';
 import AdminHome from './views/AdminHome';
 import DeliveryDetail from './views/DeliveryDetail';
 import PublicTracking from './views/PublicTracking';
+import { sharedLocationFromUrl, stashSharedLocation } from './lib/shareLocation';
 
 // Écran affiché quand les variables d'environnement Supabase ne sont pas
 // renseignées : l'application de production ne démarre jamais sur des
@@ -267,6 +268,12 @@ function Shell() {
 }
 
 export default function App() {
+  // Lien de localisation partagée : conservé le temps de la connexion,
+  // puis appliqué au formulaire client (point prérempli, prix calculé).
+  useEffect(() => {
+    const loc = sharedLocationFromUrl();
+    if (loc) stashSharedLocation(loc);
+  }, []);
   if (!isSupabaseConfigured) return <ConfigMissingScreen />;
   // Page publique de suivi partageable (lot V4) : /suivi/<token>, sans compte.
   // Elle n'utilise pas le Store : ses données viennent de la RPC

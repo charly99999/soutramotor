@@ -289,22 +289,25 @@ export async function geocodeAddress(
  * sinon le préfixe seul (ex. « Ma position actuelle »).
  */
 export async function labelForPoint(pos: LatLng, prefix: string, opts: GeoFetchOptions = {}): Promise<string> {
-  const area = nearestArea(pos);
-  if (area) return `${prefix} (${area.name})`;
+  // Nom de rue exact d'abord (zoom 18 : numéro + rue), comme Yango.
   try {
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${pos.lat}&lon=${pos.lng}&zoom=14`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&addressdetails=1&lat=${pos.lat}&lon=${pos.lng}`;
     const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, opts);
     if (res.ok) {
       const data = (await res.json()) as {
         address?: Record<string, string | undefined>;
       };
       const a = data.address ?? {};
+      const street = [a.house_number, a.road || a.pedestrian || a.footway].filter(Boolean).join(' ');
       const name = a.neighbourhood || a.suburb || a.city_district || a.quarter || a.village || a.town;
+      if (street) return name ? `${street}, ${name}` : street;
       if (name) return `${prefix} (${name})`;
     }
   } catch {
-    // pas grave : le préfixe suffit
+    // pas grave : repli dictionnaire / préfixe
   }
+  const area = nearestArea(pos);
+  if (area) return `${prefix} (${area.name})`;
   return prefix;
 }
 

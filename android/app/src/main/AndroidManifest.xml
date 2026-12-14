@@ -21,6 +21,22 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Localisation partagée (WhatsApp/Maps) : SOUTRAMOTOR apparaît
+                 dans le choix d'application pour les liens geo: -->
+            <intent-filter android:label="Commander avec SOUTRAMOTOR">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="geo" />
+            </intent-filter>
+            <!-- Liens SOUTRAMOTOR : ouverture dans l'app installée -->
+            <intent-filter android:autoVerify="true" android:label="SOUTRAMOTOR">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="www.soutramotor.com" />
+                <data android:scheme="https" android:host="soutramotor.com" />
+            </intent-filter>
 
         </activity>
 

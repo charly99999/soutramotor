@@ -1,8 +1,12 @@
-// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 14) sur
+// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 15) sur
 // PostgreSQL embarqué (PGlite), avec scénarios comportementaux de
 // l'audit final : preuve SasPay exacte, sessions terminales, crédit
 // différé, refus admin non contournable, nom modifié, dispatch par
-// vagues, GPS, promo, rate-limit durable.
+// vagues, GPS, promo, rate-limit durable, et sondes rang 15 en rôle
+// authenticated réel (SET ROLE, pas propriétaire) : insert delivery
+// direct OK (C2), heartbeat + update is_admin / prix / code dans la
+// même transaction REFUSÉS (C1), helpers d'éligibilité d'autrui fermés,
+// dispatch interne fonctionnel, pg_graphql fermé aux rôles API.
 //
 // Prérequis (hors dépendances de l'app, à installer ponctuellement) :
 //   npm install --no-save @electric-sql/pglite
@@ -34,10 +38,12 @@ const CHAIN = [
   'migration_sans_validation_manuelle_abonnement.sql',
   'migration_corrections_finales_2026-12-14.sql',
   'migration_audit_final_2026-12-14.sql',
+  'migration_rang15_2026-12-14.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
-  create role anon; create role authenticated; create role service_role;
+  create role anon; create role authenticated;
+  create role service_role bypassrls; -- comme sur Supabase
   create role supabase_admin;
   create schema auth;
   create table auth.users (id uuid primary key, email text);
@@ -46,14 +52,30 @@ await db.exec(`
   create function auth.role() returns text language sql stable as
     $$ select nullif(current_setting('test.role', true), '') $$;
   grant usage on schema public to anon, authenticated, service_role;
+  -- Comme sur Supabase : auth.uid()/auth.role() exécutables par les
+  -- rôles API (soutra_is_trusted security invoker les appelle).
+  grant usage on schema auth to anon, authenticated, service_role;
+  grant execute on function auth.uid(), auth.role()
+    to anon, authenticated, service_role;
   create publication supabase_realtime;
+  -- pg_graphql simulé (présent sur Supabase, absent de PGlite) : le
+  -- rang 15 §5 doit fermer ses points d'entrée aux rôles API.
+  create schema graphql; create schema graphql_public;
+  create function graphql.resolve() returns text language sql
+    as $$ select 'x' $$;
+  create function graphql_public.graphql() returns text language sql
+    as $$ select 'x' $$;
+  grant usage on schema graphql, graphql_public to anon, authenticated;
+  grant execute on function graphql.resolve(), graphql_public.graphql()
+    to anon, authenticated;
 `);
 for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
-// réapplication rang 14 (idempotence)
-await db.exec(readFileSync(ROOT + CHAIN[13], 'utf8'));
-console.log('OK chaîne 1-14 + réapplication 14');
+// réapplication rang 15 (idempotence)
+await db.exec(readFileSync(ROOT + CHAIN[14], 'utf8'));
+console.log('OK chaîne 1-15 + réapplication 15');
 // Le drapeau trusted posé en session par les migrations ne doit pas
-// fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve).
+// fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
+// depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
 await db.exec(`select set_config('soutra.trusted','',false)`);
 
 let pass = 0, fail = 0;
@@ -321,6 +343,254 @@ check('rate-limit raison phone', r.v.reason === 'phone');
 r = await one(`select to_regprocedure('public.ai_record_verification(uuid,text,integer,text,jsonb)') is null gone,
   to_regprocedure('public.get_my_subscription_state()') is not null state_rpc`);
 check('ai_record 5 args supprimée, état abonnement présent', r.gone && r.state_rpc);
+
+// ── Rang 15 : sondes en rôle authenticated RÉEL (SET ROLE) ──
+// Les scénarios ci-dessus tournent en propriétaire avec JWT simulé ;
+// ici current_user vaut vraiment 'authenticated', comme PostgREST /
+// pg_graphql en production. C'est ce qui prouve C1 et C2.
+const P_CLIENT = '55555555-5555-5555-5555-555555555555';
+const P_COURIER = '66666666-6666-6666-6666-666666666666';
+const P_NEW = '77777777-7777-7777-7777-777777777777';
+await setUid(null, '');
+await db.exec(`
+  insert into auth.users values ('${P_CLIENT}','pc@x.ci'),
+    ('${P_COURIER}','pl@x.ci'),('${P_NEW}','pn@x.ci');
+  insert into public.profiles (id, phone, name, role, is_admin) values
+    ('${P_CLIENT}','+2250700000011','Client Sonde','client',false),
+    ('${P_COURIER}','+2250700000012','Livreur Sonde','courier',false),
+    ('${P_NEW}','+2250700000013','Nouveau Sonde','courier',false);
+  insert into public.couriers
+    (id, plate, city, zone, photo_url, id_card_url, id_card_back_url,
+     verified, verification_status)
+  values ('${P_COURIER}','9999 ZZ 09','Abidjan','',
+     'data:image/jpeg;base64,GGG','data:image/jpeg;base64,HHH',
+     'data:image/jpeg;base64,III',true,'valide_admin');
+  insert into public.subscriptions (courier_id, amount, status, ends_at)
+  values ('${P_COURIER}',2000,'actif',now()+interval '30 days');
+  -- couriers_insert_guard force verified=false à l'insertion, même en
+  -- propriétaire : valider après coup, comme le ferait l'admin/IA.
+  update public.couriers
+     set verified = true, verification_status = 'valide_admin'
+   where id = '${P_COURIER}';
+`);
+const asRole = async (uid, role = 'authenticated') => {
+  await setUid(uid, role);
+  await db.exec(`set role ${role}`);
+};
+const asOwner = async () => { await db.exec(`reset role`); await setUid(null, ''); };
+
+// C2 : insert delivery direct par le client (trigger ville canonique
+// → strip_accents). Avant rang 15 : permission denied.
+await asRole(P_CLIENT);
+let probeDel = null, probeErr = '';
+try {
+  probeDel = await one(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${P_CLIENT}','bouaké','A',5.35,-4.01,'B',5.38,-3.98,'colis',
+            2000,'Dest','0707070707')
+    returning id, city, price, status`);
+} catch (e) { probeErr = e.message; }
+check('C2 insert delivery direct authenticated OK',
+  !!probeDel && probeDel.city === 'Bouaké' && probeDel.price === 2000,
+  probeErr || JSON.stringify(probeDel));
+// C2 bis : insert couriers direct (couriers_insert_guard → canonical).
+await asRole(P_NEW);
+probeErr = '';
+try {
+  await db.exec(`insert into public.couriers (id, plate, city, verified)
+    values ('${P_NEW}','1111 AA 01','san pédro',true)`);
+} catch (e) { probeErr = e.message; }
+await asOwner();
+r = await one(`select city, verified from public.couriers where id='${P_NEW}'`);
+check('C2 insert couriers direct OK, ville canonique, verified forcé false',
+  !probeErr && r.city === 'San-Pédro' && r.verified === false,
+  probeErr || JSON.stringify(r));
+
+// Parcours livreur réel en authenticated : en ligne + heartbeat, puis
+// dispatch déclenché par le client (non-admin) : les variantes
+// internes doivent offrir la course au livreur éligible.
+await asRole(P_COURIER);
+r = await one(`select public.courier_set_online(true) v`);
+check('set_online authenticated ok (wrappers soi-même)', r.v === 'ok', r.v);
+r = await one(`select public.courier_heartbeat() is not null v`);
+check('heartbeat authenticated ok', r.v === true);
+await asRole(P_CLIENT);
+// La course sonde est à Bouaké, le livreur à Abidjan : course Abidjan.
+const delAbj = await one(`insert into public.deliveries
+  (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+   dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+   recipient_phone)
+  values ('${P_CLIENT}','abidjan','A',5.35,-4.01,'B',5.38,-3.98,'colis',
+          2000,'Dest','0707070707')
+  returning id, city`);
+await asOwner();
+await db.exec(`update public.soutra_function_throttle
+  set last_run_at = now() - interval '10 seconds'`);
+await asRole(P_CLIENT);
+await db.exec(`select public.dispatch_pending_deliveries()`);
+await asOwner();
+r = await one(`select count(*)::int n from public.delivery_offers
+  where delivery_id='${delAbj.id}' and courier_id='${P_COURIER}'
+    and status='offered'`);
+check('dispatch par client non-admin offre au livreur éligible (interne)',
+  r.n === 1, JSON.stringify(r));
+const codeBefore = (await one(
+  `select confirmation_code c from public.deliveries where id='${delAbj.id}'`)).c;
+await asRole(P_COURIER);
+r = await one(`select public.accept_delivery('${delAbj.id}') v`);
+check('accept_delivery authenticated ok', r.v === 'ok', r.v);
+
+// C1 : même transaction, heartbeat (pose soutra.trusted=true) PUIS
+// écritures directes interdites. Le GUC est bien posé, mais
+// soutra_is_trusted doit rester false et les triggers s'appliquer.
+await db.exec(`
+  begin;
+  select public.courier_heartbeat();
+  create temp table probe_flags on commit drop as
+    select current_setting('soutra.trusted', true) as guc,
+           public.soutra_is_trusted() as trusted,
+           current_user::text as cu,
+           public.courier_can_accept('${C1}') as can_accept_other,
+           public.courier_dossier_complete('${C1}') as dossier_other,
+           public.soutra_has_unlifted_refusal('${C1}') as refusal_other,
+           public.courier_can_take_delivery('${C1}', '${delAbj.id}')
+             as can_take_other;
+  update public.profiles set is_admin = true, role = 'admin'
+   where id = '${P_COURIER}';
+  update public.deliveries
+     set price = 1, confirmation_code = '123456', status = 'recuperee'
+   where id = '${delAbj.id}';
+  update public.couriers set rating_avg = 5, rating_count = 999
+   where id = '${P_COURIER}';
+  commit;
+`).catch(async (e) => { await db.exec('rollback').catch(() => {}); throw e; });
+// probe_flags était on commit drop : relire les effets en propriétaire.
+await asOwner();
+r = await one(`select is_admin, role::text role from public.profiles
+  where id='${P_COURIER}'`);
+check('C1 heartbeat + update is_admin même tx REFUSÉ',
+  r.is_admin === false && r.role === 'courier', JSON.stringify(r));
+r = await one(`select price, confirmation_code, status::text status
+  from public.deliveries where id='${delAbj.id}'`);
+check('C1 heartbeat + update prix/code même tx REFUSÉS (transition légale ok)',
+  r.price === 2000 && r.confirmation_code === codeBefore &&
+  r.status === 'recuperee', JSON.stringify(r));
+r = await one(`select rating_avg, rating_count from public.couriers
+  where id='${P_COURIER}'`);
+check('C1 heartbeat + update rating même tx REFUSÉ',
+  Number(r.rating_avg) === 0 && r.rating_count === 0, JSON.stringify(r));
+// Refaire la sonde drapeaux en gardant la table temporaire le temps de lire.
+await asRole(P_COURIER);
+await db.exec(`
+  begin;
+  select public.courier_heartbeat();
+  create temp table probe_flags2 as
+    select current_setting('soutra.trusted', true) as guc,
+           public.soutra_is_trusted() as trusted,
+           current_user::text as cu,
+           public.courier_can_accept('${C1}') as can_accept_other,
+           public.courier_dossier_complete('${C1}') as dossier_other,
+           public.soutra_has_unlifted_refusal('${C1}') as refusal_other,
+           public.courier_can_take_delivery('${C1}', '${delAbj.id}')
+             as can_take_other;
+  commit;
+`);
+r = await one(`select * from probe_flags2`);
+check('C1 GUC posé par heartbeat mais is_trusted=false en authenticated',
+  r.guc === 'true' && r.trusted === false && r.cu === 'authenticated',
+  JSON.stringify(r));
+check('helpers d\'autrui fermés même après heartbeat (même tx)',
+  r.can_accept_other === false && r.dossier_other === false &&
+  r.refusal_other === false && r.can_take_other === 'not_eligible',
+  JSON.stringify(r));
+await db.exec(`drop table probe_flags2`);
+// Variantes internes inatteignables en authenticated.
+let internalErr = '';
+try {
+  await db.exec(`select public.soutra_courier_can_accept_internal('${C1}')`);
+} catch (e) { internalErr = e.message; }
+check('variante interne can_accept refusée à authenticated',
+  /permission denied/i.test(internalErr), internalErr);
+internalErr = '';
+try {
+  await db.exec(
+    `select public.soutra_courier_can_take_delivery_internal('${C1}','${delAbj.id}')`);
+} catch (e) { internalErr = e.message; }
+check('variante interne can_take refusée à authenticated',
+  /permission denied/i.test(internalErr), internalErr);
+// GUC posé à la main (client SQL) : ne donne toujours rien.
+await db.exec(`
+  begin;
+  select set_config('soutra.trusted', 'true', true);
+  update public.profiles set is_admin = true where id = '${P_COURIER}';
+  commit;
+`);
+await asOwner();
+r = await one(`select is_admin from public.profiles where id='${P_COURIER}'`);
+check('C1 GUC posé à la main : is_admin toujours refusé', r.is_admin === false);
+// Abonnement : écriture directe refusée (privilèges) même après heartbeat.
+await asRole(P_COURIER);
+let subErr = '';
+try {
+  await db.exec(`
+    begin;
+    select public.courier_heartbeat();
+    update public.subscriptions set ends_at = now() + interval '10 years'
+     where courier_id = '${P_COURIER}';
+    commit;
+  `);
+} catch (e) { subErr = e.message; await db.exec('rollback').catch(() => {}); }
+check('update abonnement direct refusé après heartbeat',
+  /permission denied/i.test(subErr), subErr);
+await asOwner();
+r = await one(`select ends_at < now() + interval '31 days' ok
+  from public.subscriptions where courier_id='${P_COURIER}'`);
+check('ends_at abonnement inchangé', r.ok === true);
+
+// Admin et service_role restent de confiance en écriture directe.
+await asRole(ADMIN);
+r = await one(`select public.soutra_is_trusted() v`);
+check('admin authenticated : is_trusted=true', r.v === true);
+await db.exec(`update public.couriers set rating_avg = 4.5
+  where id = '${P_COURIER}'`);
+await asOwner();
+r = await one(`select rating_avg from public.couriers where id='${P_COURIER}'`);
+check('admin écriture directe appliquée (rating)', Number(r.rating_avg) === 4.5,
+  JSON.stringify(r));
+await db.exec(`update public.couriers set rating_avg = 0 where id='${P_COURIER}'`);
+await asRole(null, 'service_role');
+r = await one(`select public.soutra_is_trusted() v`);
+check('service_role : is_trusted=true', r.v === true);
+await db.exec(`update public.couriers set rating_avg = 3.5
+  where id = '${P_COURIER}'`);
+await asOwner();
+r = await one(`select rating_avg from public.couriers where id='${P_COURIER}'`);
+check('service_role écriture directe appliquée (rating)',
+  Number(r.rating_avg) === 3.5, JSON.stringify(r));
+await db.exec(`update public.couriers set rating_avg = 0 where id='${P_COURIER}'`);
+
+// pg_graphql simulé : fermé aux rôles API par le rang 15 §5.
+r = await one(`select
+  has_function_privilege('authenticated','graphql.resolve()','execute') a,
+  has_function_privilege('anon','graphql_public.graphql()','execute') b,
+  has_schema_privilege('authenticated','graphql','usage') c,
+  has_function_privilege('authenticated',
+    'public.soutra_strip_accents(text)','execute') strip_auth,
+  has_function_privilege('anon',
+    'public.soutra_strip_accents(text)','execute') strip_anon`);
+check('pg_graphql fermé à anon/authenticated, strip_accents auth seul',
+  r.a === false && r.b === false && r.c === false &&
+  r.strip_auth === true && r.strip_anon === false, JSON.stringify(r));
+// Rang 14 réappliqué après rang 15 : garde d'ordre, refus explicite.
+let orderErr = '';
+try { await db.exec(readFileSync(ROOT + CHAIN[13], 'utf8')); }
+catch (e) { orderErr = e.message; }
+check('réapplication rang 14 après rang 15 refusée',
+  /déjà dépassée/.test(orderErr), orderErr.slice(0, 160));
+r = await one(`select max(rank) m from public.schema_migrations`);
+check('registre au rang 15', r.m === 15, JSON.stringify(r));
 
 console.log(`\n${pass} ok, ${fail} échecs`);
 await db.close();

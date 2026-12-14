@@ -8,6 +8,8 @@ import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile from './ClientProfile';
+import AddressAutocomplete from '../components/AddressAutocomplete';
+import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
 
 type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
 
@@ -418,6 +420,40 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const autoLocated = useRef(false);
 
+  const applyShared = (loc: SharedLocation) => {
+    const label = loc.label ?? 'Localisation partagée';
+    programmaticLabel.current[loc.target] = label;
+    if (loc.target === 'pickup') { setPickup(loc.point); setPickupLabel(label); setPicking('dropoff'); }
+    else { setDropoff(loc.point); setDropoffLabel(label); }
+    setGeoError((e) => ({ ...e, [loc.target]: '' }));
+    setGeoNote((n) => ({ ...n, [loc.target]: '📍 Localisation partagée appliquée : point exact placé, prix calculé automatiquement.' }));
+  };
+  // Ouverture via lien partagé (WhatsApp/Maps/lien SOUTRAMOTOR) : point prérempli.
+  useEffect(() => {
+    const loc = sharedLocationFromUrl() ?? takeSharedLocation();
+    if (loc) {
+      applyShared(loc);
+      try { window.history.replaceState({}, '', window.location.pathname); } catch { /* ignore */ }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const selectPlace = (kind: 'pickup' | 'dropoff') => (label: string, point: LatLng) => {
+    programmaticLabel.current[kind] = label;
+    setGeoError((e) => ({ ...e, [kind]: '' }));
+    setGeoNote((n) => ({ ...n, [kind]: '' }));
+    if (kind === 'pickup') { setPickup(point); setPickupLabel(label); setPicking('dropoff'); }
+    else { setDropoff(point); setDropoffLabel(label); }
+  };
+  const shareMyLocation = async () => {
+    if (!pickup) { setError('Touche d’abord « Me localiser » pour partager ta position exacte.'); return; }
+    const link = buildShareLink(pickup, pickupLabel || 'Ma position', 'pickup');
+    const text = `📍 Ma localisation SOUTRAMOTOR : ${link}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
+      else { await navigator.clipboard.writeText(text); setGeoNote((n) => ({ ...n, pickup: '🔗 Lien de ta localisation copié : colle-le dans WhatsApp.' })); }
+    } catch { /* partage annulé */ }
+  };
+
   const price = distanceKm !== null && pickup && dropoff && !distanceLoading
     ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
     : null;
@@ -669,12 +705,19 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
           « Me localiser » demande l’autorisation GPS du téléphone pour placer ton point de départ
           automatiquement. Tu peux aussi taper ton quartier ci-dessous, sans GPS.
         </p>
-        <input
-          value={pickupLabel} maxLength={200}
-          onChange={(e) => onLabelChange('pickup', e.target.value)}
-          placeholder="Ton quartier / adresse de départ (ex. Angré, près de la pharmacie…)"
-          className={`${inputCls} mt-2`}
-        />
+        <div className="mt-2">
+          <AddressAutocomplete value={pickupLabel} city={cityName}
+            onChange={(v) => onLabelChange('pickup', v)} onSelect={selectPlace('pickup')}
+            onSharedLocation={applyShared}
+            placeholder="Tape ta rue / ton quartier (ex. Yopougon…) ou colle un lien de localisation"
+            className={inputCls} />
+        </div>
+        {pickup && (
+          <button type="button" onClick={() => void shareMyLocation()}
+            className="mt-2 w-full bg-white border-2 border-neutral-200 text-neutral-800 font-black py-2.5 rounded-2xl text-sm">
+            🔗 Partager ma localisation (WhatsApp…)
+          </button>
+        )}
         <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({pickupLabel.length}/200).</p>
         {geocoding === 'pickup' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
         {geoNote.pickup && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.pickup}</p>}
@@ -683,12 +726,13 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
       <div>
         <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">2. Où la livraison doit arriver</span>
-        <input
-          value={dropoffLabel} maxLength={200}
-          onChange={(e) => onLabelChange('dropoff', e.target.value)}
-          placeholder="Quartier / adresse de destination (ex. Plateau, rue des Jardins…)"
-          className={`${inputCls} mt-1.5`}
-        />
+        <div className="mt-1.5">
+          <AddressAutocomplete value={dropoffLabel} city={cityName}
+            onChange={(v) => onLabelChange('dropoff', v)} onSelect={selectPlace('dropoff')}
+            onSharedLocation={(loc) => applyShared({ ...loc, target: 'dropoff' })}
+            placeholder="Tape la rue / le quartier de destination, ou colle un lien de localisation"
+            className={inputCls} />
+        </div>
         <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({dropoffLabel.length}/200).</p>
         {geocoding === 'dropoff' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
         {geoNote.dropoff && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.dropoff}</p>}
@@ -1219,22 +1263,22 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
       <div className="space-y-3">
         <div>
-          <input
-            value={pickupLabel} maxLength={200}
-            onChange={(e) => onLabelChange('pickup', e.target.value)}
-            placeholder="Adresse de départ (ex. Angré, Yopougon, Plateau…)"
-            className={inputCls}
-          />
+          <AddressAutocomplete value={pickupLabel} city={cityName}
+            onChange={(v) => onLabelChange('pickup', v)}
+            onSelect={(label, point) => { programmaticLabel.current.pickup = label; setPickup(point); setPickupLabel(label); focusOn(point); setPickupHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); setPicking('dropoff'); }}
+            onSharedLocation={(loc) => { programmaticLabel.current.pickup = loc.label ?? 'Localisation partagée'; setPickup(loc.point); setPickupLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
+            placeholder="Adresse de départ : tape ta rue (ex. Yopougon…) ou colle un lien"
+            className={inputCls} />
           {savedChips('pickup')}
           {pickupHint.text && <p className={`text-xs font-medium mt-1 ${hintCls(pickupHint)}`}>{pickupHint.text}</p>}
         </div>
         <div>
-          <input
-            value={dropoffLabel} maxLength={200}
-            onChange={(e) => onLabelChange('dropoff', e.target.value)}
-            placeholder="Adresse de destination (ex. Plateau, Riviera, Koumassi…)"
-            className={inputCls}
-          />
+          <AddressAutocomplete value={dropoffLabel} city={cityName}
+            onChange={(v) => onLabelChange('dropoff', v)}
+            onSelect={(label, point) => { programmaticLabel.current.dropoff = label; setDropoff(point); setDropoffLabel(label); focusOn(point); setDropoffHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); }}
+            onSharedLocation={(loc) => { programmaticLabel.current.dropoff = loc.label ?? 'Localisation partagée'; setDropoff(loc.point); setDropoffLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
+            placeholder="Adresse de destination : tape la rue ou colle un lien de localisation"
+            className={inputCls} />
           {savedChips('dropoff')}
           {dropoffHint.text && <p className={`text-xs font-medium mt-1 ${hintCls(dropoffHint)}`}>{dropoffHint.text}</p>}
         </div>
