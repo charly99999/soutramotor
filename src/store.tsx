@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { isMissingRpcError, requireSupabase, syntheticEmail, normalizeCiPhone, SITE_URL } from './lib/supabase';
+import { frenchServerError, isMissingRpcError, requireSupabase, syntheticEmail, normalizeCiPhone, SITE_URL } from './lib/supabase';
 import { EXPIRY_REASON, isStalePending, pendingCutoffIso } from './lib/expiry';
-import { haversineKm, isSamePoint } from './lib/geo';
+import { deliveryDistanceError, haversineKm, isSamePoint, serverPriceFloor } from './lib/geo';
 export {
   PENDING_EXPIRY_MINUTES, isExpiredDelivery, isStalePending, pendingMinutesLeft,
 } from './lib/expiry';
@@ -46,8 +46,32 @@ const PAYMENT_POLL_MS = 5_000;
 const HEARTBEAT_MS = 30_000;
 const POSITION_SEND_MS = 9_000;
 
+/**
+ * Code de confirmation à 6 chiffres (audit C2 : le serveur impose
+ * ^[0-9]{6}$ et remplace tout code non conforme — un code local à
+ * 4 chiffres ne pouvait jamais être saisi correctement par le livreur).
+ */
 export function newConfirmationCode(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  if (typeof crypto !== 'undefined' && 'getRandomValues' in crypto) {
+    const buf = new Uint32Array(1);
+    crypto.getRandomValues(buf);
+    return String(100000 + (buf[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/** Délai maximal d'un appel serveur avant message honnête + réessayer. */
+export const SERVER_TIMEOUT_MS = 15_000;
+
+/** Course bornée dans le temps : rejette après `ms` (jamais d'écran pendu). */
+export function withServerTimeout<T>(promise: PromiseLike<T>, ms = SERVER_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('timeout')), ms);
+    Promise.resolve(promise).then(
+      (v) => { window.clearTimeout(timer); resolve(v); },
+      (e) => { window.clearTimeout(timer); reject(e); },
+    );
+  });
 }
 
 function uuidv4(): string {
@@ -163,11 +187,11 @@ const COURIER_COLS_LEGACY =
 const SUBSCRIPTION_COLS =
   'id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at';
 const DELIVERY_COLS =
-  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at';
+  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason';
 const DELIVERY_COLS_LEGACY = DELIVERY_COLS
   .replace('pending_since, ', '')
   .replace('speed, dispatch_wave, dispatch_open, ', '')
-  .replace(', stuck_flagged_at, restitution_requested_at', '');
+  .replace(', stuck_flagged_at, restitution_requested_at, restitution_reason', '');
 const RATING_COLS = 'id, delivery_id, courier_id, client_id, stars, comment, created_at';
 const ADDRESS_COLS = 'id, client_id, label, address_text, lat, lng, created_at';
 const SUPPORT_COLS = 'id, reporter_id, delivery_id, category, message, status, created_at';
@@ -444,7 +468,8 @@ interface Store {
   // Mot de passe / récupération
   setRecoveryEmail: (email: string) => Promise<string | null>;
   requestPasswordReset: (email: string) => Promise<string | null>;
-  changePassword: (newPassword: string) => Promise<string | null>;
+  /** Mot de passe actuel vérifié si fourni (formulaire sécurité unique). */
+  changePassword: (newPassword: string, currentPassword?: string) => Promise<string | null>;
   // Client
   createDelivery: (d: CreateDeliveryInput) => Promise<Delivery>;
   cancelDelivery: (id: string) => Promise<boolean>;
@@ -500,7 +525,8 @@ interface Store {
   suspendCourier: (courierId: string, suspended?: boolean) => Promise<boolean>;
   verifyCourier: (courierId: string) => Promise<boolean>;
   adminRevenueStats: () => Promise<Record<string, unknown> | null>;
-  adminCloseDelivery: (id: string, reason: string) => Promise<void>;
+  /** outcome 'annulee' = restitution clôturée (colis rendu), 'livree' = réception vérifiée. */
+  adminCloseDelivery: (id: string, reason: string, outcome?: 'livree' | 'annulee') => Promise<void>;
   adminSetReportStatus: (id: string, status: ReportStatus) => Promise<boolean>;
   adminSetBusinessStatus: (id: string, status: ReportStatus) => Promise<boolean>;
   adminCreatePromoCode: (p: { code: string; days: number; maxUses: number | null; expiresAt: string | null }) => Promise<string | null>;
@@ -586,7 +612,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       (needsColumnFallback(res.error) ||
         msg.includes('pending_since') || msg.includes('speed') ||
         msg.includes('dispatch_wave') || msg.includes('dispatch_open') ||
-        msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at'))
+        msg.includes('stuck_flagged_at') || msg.includes('restitution_requested_at') || msg.includes('restitution_reason'))
     ) {
       res = await build(DELIVERY_COLS_LEGACY);
     }
@@ -701,7 +727,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // migration n'est pas encore appliquée : les filtres restent le filet.
       if (Date.now() - lastExpireCallRef.current > 25_000) {
         lastExpireCallRef.current = Date.now();
-        await sb.rpc('expire_stale_deliveries').then(() => undefined, () => undefined);
+        await withServerTimeout(sb.rpc('expire_stale_deliveries'), 8_000).then(() => undefined, () => undefined);
       }
 
       // Mon profil : RPC get_my_profile (phone + recovery_email pour soi).
@@ -746,7 +772,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const noteFailure = (label: string, error: unknown) => {
         if (!error) return;
         const e = error as { message?: string; code?: string };
-        loadFailures.push(`${label}${e.code ? ` (${e.code})` : ''}`);
+        loadFailures.push(label);
         // Diagnostic honnête en console, jamais de donnée sensible.
         console.warn('[SOUTRAMOTOR] chargement:', label, e.code ?? '', e.message ?? '');
       };
@@ -1038,6 +1064,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const sendHeartbeat = async (lat: number, lng: number): Promise<boolean> => {
     const me = myProfile();
     if (!me) return false;
+    // C9 : ne jamais renvoyer une position périmée avec updated_at=now.
+    // Sans fix de moins de 60 s, on ne transmet rien : la position vieillit
+    // honnêtement côté serveur au lieu de paraître « en direct ».
+    const fix = lastFixRef.current;
+    if (!fix || Date.now() - fix.at > 60_000) return false;
     const [{ error }, { error: upsertError }] = await Promise.all([
       sb.rpc('courier_heartbeat'),
       sb.from('courier_positions')
@@ -1046,11 +1077,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return !upsertError && (!error || isMissingRpcError(error));
   };
 
-  const handleFix = (lat: number, lng: number) => {
+  const handleFix = (lat: number, lng: number, fixAtMs?: number) => {
     const me = myProfile();
     if (!me) return;
-    const nowIso = new Date().toISOString();
-    lastFixRef.current = { lat, lng, at: Date.now() };
+    // Âge RÉEL du fix GPS (pos.timestamp), pas l'heure de réception :
+    // un fix en cache de 10 min ne doit pas paraître tout frais.
+    const at = fixAtMs && Number.isFinite(fixAtMs) ? Math.min(fixAtMs, Date.now()) : Date.now();
+    const nowIso = new Date(at).toISOString();
+    lastFixRef.current = { lat, lng, at };
     setGpsStatus('ok');
     setGpsError(null);
     positionsRef.current[me.id] = { lat, lng, updatedAt: nowIso };
@@ -1090,8 +1124,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     setGpsStatus((s) => (s === 'ok' ? s : 'requesting'));
     gpsWatchRef.current = navigator.geolocation.watchPosition(
-      (pos) => handleFix(pos.coords.latitude, pos.coords.longitude),
+      (pos) => handleFix(pos.coords.latitude, pos.coords.longitude, pos.timestamp),
       (err) => {
+        // C9 : une erreur GPS efface le dernier fix — le heartbeat ne doit
+        // plus retransmettre une position morte comme si elle était fraîche.
+        lastFixRef.current = null;
         // Erreur GPS honnête : jamais « GPS partagé ✓ » si refusé/indisponible.
         if (err.code === err.PERMISSION_DENIED) {
           setGpsStatus('denied');
@@ -1106,7 +1143,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!heartbeatRef.current) {
       heartbeatRef.current = window.setInterval(() => {
         const fix = lastFixRef.current;
-        if (fix) void sendHeartbeat(fix.lat, fix.lng);
+        // Seulement un fix récent (< 60 s) : sinon silence honnête.
+        if (fix && Date.now() - fix.at <= 60_000) void sendHeartbeat(fix.lat, fix.lng);
+        else if (fix) {
+          // Position périmée : l'écran ne doit plus dire « GPS partagé ✓ ».
+          setGpsStatus((st) => (st === 'ok' ? 'unavailable' : st));
+          setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation du téléphone est activée.');
+        }
       }, HEARTBEAT_MS);
     }
   };
@@ -1134,7 +1177,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setPasswordRecovery(true);
     }
     sb.auth.getSession().then(async ({ data }) => {
-      if (data.session?.user) await loadForUser(data.session.user.id);
+      if (data.session?.user) {
+        // Chargement initial borné : jamais d'écran bloqué sans réessayer.
+        try {
+          await Promise.race([
+            loadForUser(data.session.user.id),
+            new Promise((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 25_000)),
+          ]);
+        } catch {
+          setLoadError('Le chargement a pris trop de temps (connexion lente). Touchez « Réessayer ».');
+        }
+      }
       if (mounted) setAuthReady(true);
     }).catch(() => {
       if (mounted) setAuthReady(true);
@@ -1246,7 +1299,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   ): Promise<string | null> => {
     const national = normalizeCiPhone(phone);
     if (!national) return 'Numéro de téléphone invalide : entrez un numéro ivoirien à 10 chiffres (ex. 0707070707).';
-    if (!password || password.length < 6) return 'Mot de passe trop court : 6 caractères minimum.';
+    if (!password || password.length < 8) return 'Mot de passe trop court : 8 caractères minimum.';
     if (!name.trim()) return 'Votre nom est obligatoire.';
     const { data, error } = await sb.functions.invoke('register-user', {
       body: { phone: national, password, name: name.trim(), role },
@@ -1257,7 +1310,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (ctx && typeof ctx.json === 'function') {
         try {
           const j = (await ctx.json()) as { error?: string };
-          if (j?.error) message = j.error;
+          if (j?.error) message = frenchServerError(j.error, message);
         } catch {
           /* corps illisible : on garde le message générique */
         }
@@ -1265,7 +1318,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return message;
     }
     if (data && typeof data === 'object' && 'error' in data && (data as { error?: unknown }).error) {
-      return String((data as { error: unknown }).error);
+      return frenchServerError(String((data as { error: unknown }).error), 'L’inscription a échoué. Vérifiez votre connexion internet et réessayez.');
     }
     return signIn(phone, password);
   };
@@ -1278,8 +1331,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     // Offline SERVEUR avant signOut (avant : « EN LIGNE » fantôme après
     // déconnexion). Borné à 4 s pour ne jamais bloquer la déconnexion.
     if (courier?.online) {
+      // C1 : hors-ligne SERVEUR via la RPC (l'UPDATE direct est gelé par
+      // le trigger protect_courier_columns et ne coupait rien).
       await Promise.race([
-        sb.from('couriers').update({ online: false }).eq('id', courier.id).then(() => undefined, () => undefined),
+        sb.rpc('courier_set_online', { p_online: false }).then(() => undefined, () => undefined),
         new Promise((resolve) => window.setTimeout(resolve, 4_000)),
       ]);
     }
@@ -1302,18 +1357,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const requestRestitutionImpl = async (id: string, reason?: string): Promise<string | null> => {
     return guard(`restitution:${id}`, 'Opération déjà en cours…', async () => {
-      const { data, error } = await sb.rpc('request_restitution', {
+      const { data, error } = await withServerTimeout(sb.rpc('request_restitution', {
         p_delivery_id: id,
         p_reason: reason?.trim() || null,
-      });
+      }));
       if (error) return 'La demande de restitution n’a pas abouti (problème de connexion). Réessayez.';
       const result = String(data);
       if (result === 'ok' || data === true) {
         await refresh();
         return null;
       }
+      if (result === 'already_requested') {
+        await refresh();
+        return null; // déjà en restitution : ce n'est pas un échec
+      }
       if (result === 'bad_status') return 'Cette course ne peut pas passer en restitution à ce stade.';
       if (result === 'not_assigned') return 'Cette course ne vous est plus assignée.';
+      if (result === 'not_found') return 'Cette course n’existe plus.';
       return 'La demande de restitution n’a pas abouti. Réessayez.';
     });
   };
@@ -1348,16 +1408,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const trimmed = email.trim().toLowerCase();
       if (!me) return 'Session expirée : reconnectez-vous.';
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Adresse e-mail invalide.';
-      // E-mail Auth (lien de réinitialisation) + copie dans le profil.
-      const { error } = await sb.auth.updateUser({ email: trimmed });
-      if (error) return 'L’e-mail de récupération n’a pas pu être enregistré. Réessayez.';
-      const { error: profileError } = await sb.from('profiles')
-        .update({ recovery_email: trimmed }).eq('id', me.id);
-      if (profileError) return 'E-mail Auth mis à jour, mais le profil n’a pas pu être synchronisé. Réessayez.';
+      // C14 : NE JAMAIS changer l'e-mail Auth. La connexion reconstruit
+      // l'e-mail synthétique phone…@soutramotor.app : changer l'e-mail
+      // Auth cassait la connexion par téléphone (« mot de passe
+      // incorrect » avec le bon mot de passe). On stocke donc l'adresse
+      // UNIQUEMENT dans le profil (recovery_email), comme preuve
+      // d'identité auprès du support — avertissement honnête à l'écran.
+      const { data, error } = await withServerTimeout(
+        sb.rpc('set_recovery_email', { p_email: trimmed }),
+      ).catch(() => ({ data: null, error: new Error('timeout') }));
+      if (error || (typeof data === 'string' && data !== 'ok')) {
+        // Repli : écriture directe de la seule colonne recovery_email.
+        const { error: profileError } = await sb.from('profiles')
+          .update({ recovery_email: trimmed }).eq('id', me.id);
+        if (profileError) return frenchServerError(profileError, 'L’e-mail de récupération n’a pas pu être enregistré. Réessayez.');
+      }
       profileRef.current = { ...me, recoveryEmail: trimmed };
-      setState((s) => ({
-        ...s,
-        profiles: s.profiles.map((p) => (p.id === me.id ? { ...p, recoveryEmail: trimmed } : p)),
+      setState((st) => ({
+        ...st,
+        profiles: st.profiles.map((p) => (p.id === me.id ? { ...p, recoveryEmail: trimmed } : p)),
       }));
       return null;
     },
@@ -1365,15 +1434,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async requestPasswordReset(email) {
       const trimmed = email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Adresse e-mail invalide.';
-      const { error } = await sb.auth.resetPasswordForEmail(trimmed, { redirectTo: `${SITE_URL}/` });
-      if (error) return 'L’envoi du lien a échoué. Vérifiez votre connexion et réessayez.';
-      return null;
+      // C14 : le compte est identifié par le téléphone (e-mail Auth
+      // synthétique) ; l'e-mail de récupération n'est qu'une preuve
+      // d'identité stockée dans le profil. Aucun lien automatique ne
+      // peut donc être envoyé à cette adresse : le dire honnêtement
+      // plutôt que promettre un e-mail qui n'arrivera jamais.
+      return 'Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone. Contacte le support WhatsApp depuis ce numéro, avec ton e-mail de récupération comme preuve : l’administration vérifiera ton identité puis réinitialisera ton mot de passe.';
     },
 
-    async changePassword(newPassword) {
-      if (!newPassword || newPassword.length < 6) return 'Mot de passe trop court : 6 caractères minimum.';
-      const { error } = await sb.auth.updateUser({ password: newPassword });
-      if (error) return 'Le mot de passe n’a pas pu être modifié. Réessayez.';
+    async changePassword(newPassword, currentPassword) {
+      if (!newPassword || newPassword.length < 8) return 'Mot de passe trop court : 8 caractères minimum.';
+      // Formulaire sécurité unique : si le mot de passe actuel est fourni,
+      // il est vérifié par reconnexion avant tout changement (sinon
+      // n'importe qui avec le téléphone déverrouillé pourrait le changer).
+      // Sans actuel = session de récupération par lien, déjà authentifiée.
+      if (currentPassword !== undefined) {
+        const me = myProfile();
+        const authEmail = me ? syntheticEmail(me.phone) : null;
+        if (!authEmail) return 'Session expirée : reconnectez-vous.';
+        const { error: signErr } = await withServerTimeout(
+          sb.auth.signInWithPassword({ email: authEmail, password: currentPassword }),
+        ).catch(() => ({ error: new Error('timeout') }));
+        if (signErr) return 'Mot de passe actuel incorrect : le mot de passe n’a pas été modifié.';
+      }
+      const { error } = await withServerTimeout(sb.auth.updateUser({ password: newPassword }))
+        .catch(() => ({ error: new Error('timeout') }));
+      if (error) return frenchServerError(error, 'Le mot de passe n’a pas pu être modifié. Réessayez.');
       setPasswordRecovery(false);
       return null;
     },
@@ -1387,15 +1473,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         throw new Error('Le point de départ et la destination sont identiques : précisez deux lieux différents.');
       }
       if (!input.recipientPhone.trim()) throw new Error('Le téléphone du destinataire est obligatoire.');
+      // C16 : ville choisie respectée + distance maximale raisonnable.
+      const distanceError = deliveryDistanceError(input.city, input.pickup, input.dropoff);
+      if (distanceError) throw new Error(distanceError);
       const speed: DeliverySpeed = input.speed === 'urgent' ? 'urgent' : 'standard';
       if (!Number.isFinite(input.price) || input.price < 800 || (speed === 'urgent' && input.price < 1200)) {
         throw new Error('Le prix n’est pas encore calculé : patientez une seconde puis réessayez.');
       }
+      // C10 : prix envoyé = prix qui sera stocké. Le serveur impose
+      // greatest(prix, plancher haversine ×1,0) : on applique le même
+      // plancher ici, donc l'écran, l'envoi et la base disent le même prix.
+      const effectivePrice = Math.max(
+        input.price,
+        serverPriceFloor(haversineKm(input.pickup, input.dropoff), speed),
+      );
       // Idempotence : même demande réessayée (réponse réseau perdue,
       // double tap) = même idempotency_key, jamais deux demandes.
       const signature = JSON.stringify([
         me.id, input.city, input.pickup, input.dropoff, input.pickupLabel,
-        input.dropoffLabel, input.parcelDescription, input.price, speed,
+        input.dropoffLabel, input.parcelDescription, effectivePrice, speed,
         input.recipientName, input.recipientPhone,
       ]);
       if (createInFlightRef.current?.signature === signature) {
@@ -1423,7 +1519,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           dropoff_lat: input.dropoff.lat,
           dropoff_lng: input.dropoff.lng,
           parcel_description: input.parcelDescription,
-          price: input.price,
+          price: effectivePrice,
           speed,
           recipient_name: input.recipientName,
           recipient_phone: input.recipientPhone,
@@ -1483,23 +1579,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             courierName: null, courierPhone: null, courierPlate: null,
           },
         });
-        // Code + jeton de suivi via la RPC propriétaire (si elle renvoie
-        // le jeton) ; repli sur le code généré ici si la RPC échoue.
+        // Code + jeton via la RPC propriétaire UNIQUEMENT. C2 : si la
+        // récupération échoue, on n'affiche JAMAIS le code local — le
+        // serveur a pu le remplacer, et un code différent bloque le
+        // livreur après 5 essais. L'écran proposera « Réessayer ».
         const fetched = await fetchConfirmationCode(id).catch(() => null);
         if (!fetched?.code) {
-          codesRef.current.set(id, { code, token: fetched?.token ?? null });
+          codesRef.current.set(id, { code: null, token: fetched?.token ?? null });
         }
         const delivery: Delivery = {
           city: input.city,
           pickupLabel: input.pickupLabel, pickup: input.pickup,
           dropoffLabel: input.dropoffLabel, dropoff: input.dropoff,
-          parcelDescription: input.parcelDescription, price: input.price,
+          parcelDescription: input.parcelDescription, price: effectivePrice,
           speed, dispatchWave: 0, dispatchOpen: false,
           recipientName: input.recipientName, recipientPhone: input.recipientPhone,
           id,
           clientId: me.id, clientName: me.name, clientPhone: me.phone,
           courierId: null,
-          confirmationCode: codesRef.current.get(id)?.code ?? code,
+          confirmationCode: codesRef.current.get(id)?.code ?? null,
           status: 'en_attente', progress: 0,
           createdAt, pendingSince: nowIso,
           acceptedAt: null, pickedUpAt: null, deliveredAt: null,
@@ -1549,7 +1647,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async clientUnlockCode(id) {
       return guard(`unlock:${id}`, false, async () => {
-        const { data, error } = await sb.rpc('client_unlock_code', { p_delivery_id: id });
+        const { data, error } = await withServerTimeout(sb.rpc('unlock_confirmation_code', { p_delivery_id: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
         const ok = data === true || data === 'ok';
         if (ok) await refresh();
@@ -1581,6 +1679,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     },
 
     async clientConfirmDelivery(id) {
+      // C13 : jamais avant la récupération du colis (acceptee refusé).
+      const d0 = stateRef.current.deliveries.find((d) => d.id === id);
+      if (d0 && !['recuperee', 'en_route'].includes(d0.status)) return false;
       return guard(`confirm:${id}`, false, async () => {
         const { data, error } = await sb.rpc('client_confirm_delivery', { p_delivery_id: id });
         if (error) return false;
@@ -1716,6 +1817,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     async registerCourier(input) {
       const me = myProfile();
       if (!me) return 'Session expirée : reconnectez-vous.';
+      // Nom/téléphone du formulaire réellement envoyés (audit : modifiables
+      // mais jamais transmis, l'IA comparait avec l'ancien nom). Le nom
+      // part dans le profil ; le téléphone est l'identifiant de connexion,
+      // il ne se change pas ici — s'il diffère, on le dit honnêtement.
+      const nameWarning = await (async (): Promise<string | null> => {
+        const trimmedName = input.name?.trim();
+        if (trimmedName && trimmedName !== me.name) {
+          const { data, error } = await sb.from('profiles')
+            .update({ name: trimmedName }).eq('id', me.id).select('id');
+          if (error || !data?.length) {
+            return 'Ton nouveau nom n’a pas pu être enregistré : le dossier part avec l’ancien nom, corrige-le dans ton profil.';
+          }
+          profileRef.current = { ...me, name: trimmedName };
+        }
+        const national = normalizeCiPhone(input.phone ?? '');
+        if (national && me.phone && national !== normalizeCiPhone(me.phone)) {
+          return 'Le numéro de téléphone est ton identifiant de connexion : il ne peut pas être changé ici, ton dossier reste rattaché au numéro du compte.';
+        }
+        return null;
+      })();
       // Correctif 14 déc. : l'ancien UPSERT échouait en « permission
       // denied » — ON CONFLICT DO UPDATE lit EXCLUDED.photo_url /
       // id_card_url, colonnes illisibles en direct (protection des
@@ -1735,17 +1856,27 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return 'Dossier incomplet : photo, pièce recto ET pièce verso sont obligatoires.';
         }
         if (rpcData === 'invalid_plate') return 'Vérifie l’immatriculation de ta moto : elle semble incomplète.';
-        if (rpcData === 'not_courier') return 'Ce compte n’est pas un compte livreur : contacte le support SOUTRAMOTOR.';
+        if (rpcData === 'not_courier') {
+          return 'Le serveur n’a pas encore activé le rôle livreur sur ce compte : ton dossier n’est pas enregistré. Réessaie dans un instant ; si ça persiste, contacte le support WhatsApp avec ton numéro.';
+        }
       }
       if (!saved) {
         // Repli pré-migration recto/verso : UPDATE simple de ma ligne
         // (créée par register-user), INSERT seulement si elle n'existe pas.
+        // C15 : le repli enregistre AUSSI le verso (avant : dossier
+        // incomplet en base mais cache local « complet » + IA lancée).
         const payload: Record<string, unknown> = {
           plate: input.plate, city: input.city, zone: input.zone,
           photo_url: input.photoUrl, id_card_url: input.idCardUrl,
+          id_card_back_url: input.idCardBackUrl,
         };
-        const { data: updated, error: updateError } = await sb.from('couriers')
+        let { data: updated, error: updateError } = await sb.from('couriers')
           .update(payload).eq('id', me.id).select('id');
+        if (updateError && String(updateError.message ?? '').includes('id_card_back_url')) {
+          // Colonne verso pas encore migrée : on ne prétend pas le dossier
+          // complet — échec honnête plutôt qu'un cache mensonger.
+          return 'Le serveur ne peut pas encore enregistrer le verso de ta pièce : réessaie dans quelques minutes, ton dossier n’est pas complet pour le moment.';
+        }
         if (!updateError && updated?.length) {
           saved = true;
         } else if (!updateError) {
@@ -1771,45 +1902,71 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           warning = 'Profil enregistré, mais le code parrain n’a pas été accepté : vérifiez-le auprès de votre parrain.';
         }
       }
-      const existing = stateRef.current.subscriptions.find((x) => x.courierId === me.id);
-      if (!existing) {
-        await sb.from('subscriptions').insert({
-          courier_id: me.id, amount: SUBSCRIPTION_PRICE, status: 'inactif',
-        }).then(() => undefined, () => undefined);
-      }
       await refresh();
       // Validation automatique par IA dès la soumission du dossier :
       // si tout concorde, badge immédiat ; sinon admin ou renvoi guidé.
       const aiMsg = await this.requestAiVerification().catch(() => null);
-      return [warning, aiMsg].filter(Boolean).join(' ') || null;
+      return [nameWarning, warning, aiMsg].filter(Boolean).join(' ') || null;
     },
 
     async setOnline(online) {
       const c = myCourierFromState();
       if (!c) return 'Profil livreur introuvable. Reconnectez-vous.';
       return guard('set-online', 'Opération déjà en cours…', async () => {
-        if (!online) {
-          const { data, error } = await sb.from('couriers')
-            .update({ online: false }).eq('id', c.id).select('id');
-          if (error || !data?.length) {
-            return 'Le passage hors ligne n’a pas été confirmé par le serveur. Réessayez.';
+        const applyOnline = (value: boolean) => setState((st) => ({
+          ...st,
+          couriers: st.couriers.map((x) => (x.id === c.id ? { ...x, online: value } : x)),
+        }));
+        // Appel serveur unique, borné dans le temps. Le serveur est
+        // l'autorité : dossier, badge et abonnement y sont revérifiés.
+        const callServer = async (): Promise<string> => {
+          try {
+            const { data, error } = await withServerTimeout(
+              sb.rpc('courier_set_online', { p_online: online }),
+            );
+            if (error) return `__error__:${frenchServerError(error, 'Le serveur n’a pas confirmé le changement de statut. Réessaie.')}`;
+            return String(data);
+          } catch {
+            return '__error__:Le serveur n’a pas répondu (connexion lente). Ton statut n’a pas changé : réessaie.';
           }
-          setState((s) => ({
-            ...s,
-            couriers: s.couriers.map((x) => (x.id === c.id ? { ...x, online: false } : x)),
-          }));
+        };
+        const explain = (result: string): string | null => {
+          switch (result) {
+            case 'ok': return null;
+            case 'not_courier': return 'Profil livreur introuvable côté serveur. Reconnectez-vous.';
+            case 'suspended': return 'Ton compte livreur est suspendu : tu ne peux pas passer en ligne. Contacte l’administration.';
+            case 'incomplete_dossier': return 'Dossier incomplet : ajoute ta photo et ta pièce d’identité recto ET verso pour passer en ligne.';
+            case 'not_verified': return 'Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « livreur vérifié » sera accordé. Aucun paiement ne t’est demandé avant.';
+            case 'no_active_subscription': return 'Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) pour passer en ligne et recevoir des demandes.';
+            default:
+              return result.startsWith('__error__:')
+                ? result.slice('__error__:'.length)
+                : 'Le passage en ligne n’a pas été confirmé par le serveur. Tu n’es pas en ligne : réessaie.';
+          }
+        };
+
+        if (!online) {
+          const result = await callServer();
+          const problem = explain(result);
+          if (problem) return problem; // échec affiché, statut inchangé
+          applyOnline(false);
+          stopGps();
           return null;
         }
-        if (c.suspended) return 'Votre compte livreur est suspendu : contactez l’administration.';
-        // Dossier obligatoire : photo + pièce (documents chargés via RPC).
+
+        // Refus clairs AVANT de demander le GPS (audit majeur : en ligne
+        // sans badge ni abonnement, le livreur croyait travailler).
+        if (c.suspended) return explain('suspended');
         let docs = docsRef.current.get(c.id) ?? null;
         if (!docs) docs = await fetchCourierDocuments(c.id);
         const photo = docs?.photoUrl ?? c.photoUrl;
         const idCard = docs?.idCardUrl ?? c.idCardUrl;
         const idCardBack = docs?.idCardBackUrl ?? c.idCardBackUrl;
-        if (!photo || !idCard || !idCardBack) {
-          return 'Dossier incomplet : ajoutez votre photo et votre pièce d’identité recto ET verso pour passer en ligne.';
-        }
+        if (!photo || !idCard || !idCardBack) return explain('incomplete_dossier');
+        if (!c.verified) return explain('not_verified');
+        const sub = stateRef.current.subscriptions.find((x) => x.courierId === c.id);
+        if (!isSubscriptionActive(sub)) return explain('no_active_subscription');
+
         // En ligne confirmé seulement après une position GPS réelle.
         if (!('geolocation' in navigator)) {
           setGpsStatus('unavailable');
@@ -1817,14 +1974,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return 'GPS indisponible sur cet appareil : impossible de passer en ligne sans position.';
         }
         setGpsStatus('requesting');
-        const fix = await new Promise<{ lat: number; lng: number } | { error: GeolocationPositionError }>((resolve) => {
+        const fix = await new Promise<
+          { lat: number; lng: number; at: number } | { error: GeolocationPositionError }
+        >((resolve) => {
           navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, at: pos.timestamp }),
             (err) => resolve({ error: err }),
             { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
           );
         });
         if ('error' in fix) {
+          lastFixRef.current = null;
           const denied = fix.error.code === fix.error.PERMISSION_DENIED;
           setGpsStatus(denied ? 'denied' : 'unavailable');
           setGpsError(denied
@@ -1834,17 +1994,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             ? 'Autorisation GPS refusée : vous n’êtes pas en ligne. Activez la localisation puis réessayez.'
             : 'Position GPS introuvable : vous n’êtes pas en ligne. Vérifiez le GPS puis réessayez.';
         }
-        handleFix(fix.lat, fix.lng);
-        await sendHeartbeat(fix.lat, fix.lng);
-        const { data, error } = await sb.from('couriers')
-          .update({ online: true }).eq('id', c.id).select('id');
-        if (error || !data?.length) {
-          return 'Le passage en ligne n’a pas été confirmé par le serveur. Réessayez.';
+        handleFix(fix.lat, fix.lng, fix.at);
+        const result = await callServer();
+        const problem = explain(result);
+        if (problem) {
+          // Échec serveur affiché honnêtement : on ne marque pas en ligne.
+          applyOnline(false);
+          return problem;
         }
-        setState((s) => ({
-          ...s,
-          couriers: s.couriers.map((x) => (x.id === c.id ? { ...x, online: true } : x)),
-        }));
+        applyOnline(true);
+        await sendHeartbeat(fix.lat, fix.lng);
         startGps();
         return null;
       });
@@ -1881,27 +2040,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           // la RPC vérifie l'offre, l'éligibilité, le regroupement
           // (max 2 standard même direction, urgent toujours seul) et
           // renvoie la raison exacte en cas de refus.
-          const { data, error } = await sb.rpc('accept_delivery', { p_delivery: id });
-          if (error && isMissingRpcError(error)) {
-            // Repli pré-migration dispatch : ancienne acceptation directe
-            // conditionnée au statut en_attente + fenêtre 15 min.
-            const patch = { courier_id: c.id, status: 'acceptee' as const, accepted_at: new Date().toISOString() };
-            let res = await sb.from('deliveries').update(patch)
-              .eq('id', id).eq('status', 'en_attente')
-              .gte('pending_since', pendingCutoffIso()).select('id');
-            if (res.error && String(res.error.message ?? '').includes('pending_since')) {
-              res = await sb.from('deliveries').update(patch)
-                .eq('id', id).eq('status', 'en_attente')
-                .gte('created_at', pendingCutoffIso()).select('id');
-            }
-            if (res.error || !res.data?.length) {
-              await refresh();
-              return fail('already_taken', 'Cette course n’a pas pu être acceptée : elle a peut-être déjà été prise par un autre livreur. La liste a été actualisée.');
-            }
-            await fetchDeliveryContact(id, true);
-            await refresh();
-            return { ok: true, message: 'Course acceptée ! Appelle le client et rends-toi au point de retrait.' };
-          }
+          const { data, error } = await withServerTimeout(sb.rpc('accept_delivery', { p_delivery: id }))
+            .catch(() => ({ data: null, error: new Error('timeout') }));
           if (error) {
             return fail('network', 'Acceptation impossible (connexion). Vérifie ton internet puis réessaie : si l’offre a expiré entre-temps, elle te sera reproposée ou passera au livreur suivant.');
           }
@@ -2125,8 +2265,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           body: { return_url: `${window.location.origin}/?saspay=retour` },
         });
         const payload = (data ?? {}) as {
-          checkout_url?: string; status?: string; message?: string;
+          checkout_url?: string; status?: string; message?: string; code?: string;
         };
+        // Contrat Edge actuel : HTTP 409 { error, code } quand un paiement
+        // récent/en cours existe. Le dire clairement — surtout ne pas
+        // pousser au double paiement avec un « réessayez » générique.
+        const errCtx = (error as { context?: Response } | null)?.context;
+        if (error && errCtx && typeof errCtx.json === 'function') {
+          try {
+            const j = (await errCtx.clone().json()) as { error?: string; code?: string; status?: string };
+            const code = String(j.code ?? j.status ?? '');
+            if (/recent|pending|already|double/i.test(code) || /déjà|recent|en cours/i.test(String(j.error ?? ''))) {
+              beginPaymentReturnCheck();
+              return 'Un paiement récent ou en cours a été détecté pour ton compte : nous vérifions son activation. Ne paie pas une deuxième fois.';
+            }
+          } catch { /* corps illisible : message générique ci-dessous */ }
+        }
+        if (payload.code && /recent|pending|already/i.test(payload.code)) {
+          beginPaymentReturnCheck();
+          return 'Un paiement récent ou en cours a été détecté pour ton compte : nous vérifions son activation. Ne paie pas une deuxième fois.';
+        }
         // Réutilisation de session côté Edge : ne pas créer un 2e paiement.
         if (payload.status === 'already_pending') {
           beginPaymentReturnCheck();
@@ -2177,27 +2335,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
     async suspendCourier(courierId, suspended = true) {
       return guard(`suspend:${courierId}`, false, async () => {
-        const { data, error } = await sb.rpc('admin_set_suspension', {
-          p_courier_id: courierId,
-          p_suspended: suspended,
-        });
-        if (!error) {
+        try {
+          const { data, error } = await withServerTimeout(sb.rpc('suspend_courier', {
+            p_courier_id: courierId,
+            p_suspend: suspended,
+          }));
+          if (error) return false;
           const ok = data === true || data === 'ok' || data === null;
           if (ok) await refresh();
           return ok;
+        } catch {
+          return false;
         }
-        if (!isMissingRpcError(error)) return false;
-        // Repli pré-migration (suspension seulement).
-        if (!suspended) return false;
-        const existing = stateRef.current.subscriptions.find((x) => x.courierId === courierId);
-        if (existing) {
-          await sb.from('subscriptions').update({ status: 'suspendu' }).eq('id', existing.id);
-        }
-        const { error: courierError } = await sb.from('couriers')
-          .update({ online: false }).eq('id', courierId);
-        if (courierError) return false;
-        await refresh();
-        return true;
       });
     },
 
@@ -2233,12 +2382,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (ok) await refresh();
           return ok;
         }
-        if (!isMissingRpcError(error)) return false;
-        const { data: rows, error: updateError } = await sb.from('couriers')
-          .update({ verified: true }).eq('id', courierId).select('id');
-        if (updateError || !rows?.length) return false;
-        await refresh();
-        return true;
+        // Aucun repli en UPDATE direct : la colonne verified est gelée
+        // par le serveur, un « succès » local serait mensonger.
+        return false;
       });
     },
 
@@ -2292,21 +2438,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return true;
     },
 
-    async adminCloseDelivery(id, reason) {
+    async adminCloseDelivery(id, reason, outcome = 'livree') {
       const trimmed = reason.trim();
       if (!trimmed) throw new Error('Le motif de clôture est obligatoire.');
       await guard(`admin-close:${id}`, undefined, async () => {
-        const { data, error } = await sb.from('deliveries')
+        const { data, error } = await withServerTimeout(sb.from('deliveries')
           .update({
-            status: 'livree',
-            delivered_at: new Date().toISOString(),
+            status: outcome,
+            delivered_at: outcome === 'livree' ? new Date().toISOString() : null,
             closed_by_admin: true,
             admin_close_reason: trimmed,
           })
           .eq('id', id)
-          .in('status', ['en_attente', 'acceptee', 'recuperee', 'en_route'])
-          .select('id');
-        if (error) throw new Error('La clôture manuelle a échoué. Réessayez.');
+          // C3 : la restitution (a_restituer) a une fin de parcours admin.
+          .in('status', ['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer'])
+          .select('id'));
+        if (error) throw new Error(frenchServerError(error, 'La clôture manuelle a échoué. Réessayez.'));
         if (!data?.length) throw new Error('Cette livraison est déjà terminée ou annulée : clôture impossible.');
         await refresh();
       });
@@ -2370,8 +2517,13 @@ export function isCourierOnlineFresh(courier: Courier | null | undefined): boole
 /** Ancienneté lisible d'une position (« il y a 5 min »). */
 export function positionAgeLabel(updatedAt: string | null | undefined): string {
   if (!updatedAt) return 'position inconnue';
-  const mins = Math.max(1, Math.round((Date.now() - new Date(updatedAt).getTime()) / 60_000));
-  return `il y a ${mins} min`;
+  const secs = Math.max(0, Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000));
+  if (secs < 10) return 'à l’instant';
+  if (secs < 60) return `il y a ${secs} s`;
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return `il y a ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  return hours < 24 ? `il y a ${hours} h ${String(mins % 60).padStart(2, '0')}` : `il y a ${Math.floor(hours / 24)} j`;
 }
 
 export function formatPrice(n: number): string {

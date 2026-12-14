@@ -1,0 +1,36 @@
+# SOUTRAMOTOR — Configuration Supabase (Edge Functions)
+#
+# verify_jwt ÉPINGLÉ par fonction (audit n°2 du 14 déc. 2026) : sans ce
+# fichier, un redéploiement avec les réglages par défaut pouvait remettre
+# la vérification JWT sur le webhook SasPay (SasPay n'envoie pas de JWT
+# Supabase → 401 silencieux → plus aucune activation d'abonnement).
+# Déployer depuis la racine du projet : `supabase functions deploy <nom>`
+# lit ce fichier ; ne pas ajouter --no-verify-jwt à la main, tout est ici.
+
+project_id = "soutramotor"
+
+# Inscription publique : pas encore de compte, donc pas de JWT utilisateur.
+# Vérification interne : validation stricte, rate-limit IP + numéro,
+# mot de passe ≥ 8, réponses anti-énumération, CORS soutramotor.com.
+[functions.register-user]
+verify_jwt = false
+
+# Webhook SasPay : appel serveur-à-serveur sans JWT Supabase.
+# Vérification interne : signature HMAC-SHA256 (X-Webhook-Signature,
+# timestamp ≤ 5 min, comparaison temps constant), corps borné 64 Kio,
+# claim atomique anti-rejeu, aucun CORS.
+[functions.saspay-webhook]
+verify_jwt = false
+
+# Création de checkout : livreur connecté uniquement.
+# Vérification interne en plus du JWT plateforme : getUser(token),
+# livreur déduit du JWT, vérifié + non suspendu, anti-double-session.
+[functions.saspay-create-checkout]
+verify_jwt = true
+
+# Validation IA du dossier : livreur connecté uniquement.
+# Vérification interne en plus du JWT plateforme : getUser(token),
+# dossier lu pour ce seul utilisateur, refus admin non contournable,
+# compteur anti-abus par réservation.
+[functions.verify-courier-documents]
+verify_jwt = true

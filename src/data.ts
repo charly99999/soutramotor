@@ -1,6 +1,6 @@
 import type { City } from './types';
 
-// ─── Villes couvertes : Abidjan + toute la Côte d'Ivoire ─────────────────────
+// ─── Villes couvertes : 6 villes pour commencer ─────────────────────────────
 export const CITIES: City[] = [
   { name: 'Abidjan', center: { lat: 5.3599, lng: -4.0083 }, zoom: 12 },
   { name: 'Bouaké', center: { lat: 7.6906, lng: -5.0300 }, zoom: 13 },

@@ -185,8 +185,13 @@ export default function PublicTracking({ token }: { token: string }) {
       </div>,
     );
   }
-  const pickup: LatLng = { lat: data.pickup_lat ?? 0, lng: data.pickup_lng ?? 0 };
-  const dropoff: LatLng = { lat: data.dropoff_lat ?? 0, lng: data.dropoff_lng ?? 0 };
+  const validPoint = (lat?: number | null, lng?: number | null): LatLng | null =>
+    typeof lat === 'number' && typeof lng === 'number' &&
+    Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0)
+      ? { lat, lng }
+      : null;
+  const pickup = validPoint(data.pickup_lat, data.pickup_lng);
+  const dropoff = validPoint(data.dropoff_lat, data.dropoff_lng);
   const courierPos: LatLng | null =
     data.courier_lat !== null && data.courier_lat !== undefined && data.courier_lng !== null && data.courier_lng !== undefined
       ? { lat: data.courier_lat, lng: data.courier_lng }
@@ -214,6 +219,16 @@ export default function PublicTracking({ token }: { token: string }) {
           La dernière actualisation a échoué (connexion) : les informations ci-dessous datent de la
           précédente mise à jour.
         </p>
+      )}
+      {status === 'a_restituer' && (
+        <div className="bg-red-50 border border-red-300 rounded-2xl p-4 mt-3">
+          <p className="text-sm font-black text-red-800">Restitution du colis en cours</p>
+          <p className="text-xs text-red-700 mt-1 leading-relaxed">
+            Un problème a été signalé après la récupération du colis. Le livreur le garde en
+            sécurité et l’administration coordonne sa restitution. Ce n’est pas une nouvelle
+            recherche de livreur.
+          </p>
+        </div>
       )}
       {data.priority && status === 'en_attente' && (
         <p className="text-xs font-bold text-brand-dark bg-brand-light border border-brand/30 rounded-xl px-3 py-2 mt-3">
@@ -270,7 +285,7 @@ export default function PublicTracking({ token }: { token: string }) {
       )}
 
       {/* Carte */}
-      {status !== 'annulee' && (
+      {status !== 'annulee' && pickup && dropoff && (
         <div className="mt-4">
           <MapView
             center={courierPos ?? pickup}

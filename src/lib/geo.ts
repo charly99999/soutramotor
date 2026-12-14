@@ -1,4 +1,5 @@
-import type { LatLng } from '../types';
+import type { DeliverySpeed, LatLng } from '../types';
+import { CITIES } from '../data';
 
 // ─── Géographie SOUTRAMOTOR ───────────────────────────────────────────────────
 // 1) Dictionnaire intégré des communes / quartiers d'Abidjan et environs :
@@ -176,9 +177,52 @@ export function isPickupInCourierZone(
  * Géocodage d'une adresse saisie : dictionnaire d'abord (instantané),
  * sinon Nominatim limité à la Côte d'Ivoire.
  */
+/**
+ * Distance maximale d'une course (km à vol d'oiseau retrait → livraison).
+ * Au-delà, ce n'est plus une livraison moto dans la ville choisie : la
+ * demande expirerait sans livreur. Même borne appliquée dans le store.
+ */
+export const MAX_DELIVERY_KM = 60;
+/** Rayon maximal d'un point autour du centre de la ville choisie. */
+export const MAX_CITY_RADIUS_KM = 55;
+
+export function cityCenter(city: string): LatLng | null {
+  const found = CITIES.find((c) => normalizeText(c.name) === normalizeText(city));
+  return found ? found.center : null;
+}
+
+/** Vrai si le point est raisonnablement dans la ville choisie. */
+export function isPointInCity(point: LatLng, city: string): boolean {
+  const center = cityCenter(city);
+  if (!center) return true; // ville inconnue : on ne bloque pas à tort
+  return haversineKm(point, center) <= MAX_CITY_RADIUS_KM;
+}
+
+/**
+ * Message honnête si la course est trop longue / hors de la ville choisie,
+ * sinon null. Utilisé par les formulaires ET le store (double garde).
+ */
+export function deliveryDistanceError(
+  city: string, pickup: LatLng, dropoff: LatLng,
+): string | null {
+  if (!isPointInCity(pickup, city) || !isPointInCity(dropoff, city)) {
+    return `Un des points est trop loin de ${city} : vérifie la ville choisie et replace les points dans ${city}. Les courses entre deux villes ne sont pas proposées.`;
+  }
+  const km = haversineKm(pickup, dropoff);
+  if (km > MAX_DELIVERY_KM) {
+    return `Distance trop grande (${Math.round(km)} km) : SOUTRAMOTOR livre dans une même ville, ${MAX_DELIVERY_KM} km maximum entre le retrait et la destination. Vérifie les deux adresses.`;
+  }
+  return null;
+}
+
 export async function geocodeAddress(query: string, city: string, opts: GeoFetchOptions = {}): Promise<LatLng | null> {
-  const area = findArea(query);
-  if (area) return { lat: area.lat, lng: area.lng };
+  // C16 : le dictionnaire ne connaît que des quartiers d'Abidjan. Il ne
+  // doit JAMAIS répondre pour une autre ville (« Bouaké + Angré » donnait
+  // les coordonnées d'Abidjan, dispatchées aux livreurs de Bouaké).
+  if (normalizeText(city) === 'abidjan') {
+    const area = findArea(query);
+    if (area) return { lat: area.lat, lng: area.lng };
+  }
   try {
     const url =
       'https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=ci&q=' +
@@ -189,7 +233,12 @@ export async function geocodeAddress(query: string, city: string, opts: GeoFetch
     if (Array.isArray(data) && data.length > 0) {
       const lat = parseFloat(String((data[0] as { lat?: string }).lat));
       const lng = parseFloat(String((data[0] as { lon?: string }).lon));
-      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        const point = { lat, lng };
+        // Résultat hors de la ville choisie = lieu homonyme ailleurs :
+        // on le refuse plutôt que d'envoyer les livreurs dans une autre ville.
+        return isPointInCity(point, city) ? point : null;
+      }
     }
   } catch {
     // réseau indisponible : on laisse l'utilisateur placer le point à la main
@@ -342,6 +391,41 @@ export function priceForDistance(distanceKm: number): number {
   return Math.max(800, rounded);
 }
 
+/**
+ * PLANCHER SERVEUR (soutra_price_floor, migration dispatch) : le serveur
+ * stocke greatest(prix_app, plancher) où le plancher est calculé sur la
+ * distance à vol d'oiseau × 1,0 (migration finales C10). Le prix AFFICHÉ doit donc être ce
+ * maximum, sinon le client voit un prix puis paie plus (audit C10 :
+ * route « droite » 11 km pour 10 km à vol d'oiseau → 1 600 F affichés,
+ * 1 750 F stockés).
+ *   standard = max(800, plafond50(600 + 90 × haversine))
+ *   urgent   = max(1200, plafond50(standard × 1,5))
+ */
+export function serverPriceFloor(haversineDistanceKm: number, speed: DeliverySpeed): number {
+  const km = Math.max(0, Number.isFinite(haversineDistanceKm) ? haversineDistanceKm : 0);
+  const standard = Math.max(800, Math.ceil((600 + 90 * km) / 50) * 50);
+  if (speed !== 'urgent') return standard;
+  return Math.max(1200, Math.ceil((standard * 1.5) / 50) * 50);
+}
+
+/**
+ * Prix FINAL d'une course : celui qui sera réellement stocké par le
+ * serveur. = max(prix sur distance routière, plancher serveur).
+ */
+export function finalPriceForRoute(
+  pickup: LatLng,
+  dropoff: LatLng,
+  roadDistanceKmValue: number,
+  speed: DeliverySpeed,
+): number {
+  const roadKm = Math.max(0, Number.isFinite(roadDistanceKmValue) ? roadDistanceKmValue : 0);
+  const standardRoad = priceForDistance(roadKm);
+  const roadPrice = speed === 'urgent'
+    ? Math.max(1200, Math.ceil((standardRoad * 1.5) / 50) * 50)
+    : standardRoad;
+  return Math.max(roadPrice, serverPriceFloor(haversineKm(pickup, dropoff), speed));
+}
+
 // ─── Devis prix : invalidation dès que l'adresse / le point change ───────────
 // Le prix affiché n'est valable que pour le couple (départ, destination,
 // libellés, ville) exact qui l'a produit. Tout changement invalide le
@@ -349,7 +433,7 @@ export function priceForDistance(distanceKm: number): number {
 // de laisser partir l'ancien prix avec la nouvelle adresse.
 
 /** En dessous de cette distance, départ et destination sont le même point. */
-export const SAME_POINT_KM = 0.05; // 50 m
+export const SAME_POINT_KM = 0.2; // 200 m, aligné sur le garde serveur (audit : 50 m app vs 200 m serveur = envoi refusé après prix affiché)
 
 export function isSamePoint(a: LatLng | null, b: LatLng | null): boolean {
   if (!a || !b) return false;
@@ -409,7 +493,8 @@ export async function makePriceQuote(
     ...input,
     key: priceQuoteKey(input),
     distanceKm: route.distanceKm,
-    price: priceForDistance(route.distanceKm),
+    // Prix final = prix stocké par le serveur (plancher inclus, C10).
+    price: finalPriceForRoute(input.pickup, input.dropoff, route.distanceKm, 'standard'),
     source: route.source,
     computedAt: Date.now(),
   };

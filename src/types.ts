@@ -174,7 +174,8 @@ export interface Delivery {
   recipientPhone: string | null;
   /**
    * Code de confirmation : chargé via get_my_confirmation_code pour le
-   * client propriétaire uniquement. null pour le livreur et l'admin.
+   * client propriétaire (et l'admin, à la demande explicite).
+   * null pour le livreur, et masqué après livraison.
    */
   confirmationCode: string | null;
   status: DeliveryStatus;

@@ -3,18 +3,17 @@ import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, P
 import { useStore, formatPrice, formatDateTime } from '../store';
 import type { Delivery, DeliverySpeed, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
-import { geocodeAddress, haversineKm, labelForPoint, normalizeText, roadDistanceKm } from '../lib/geo';
-import { priceForSpeed } from '../lib/dispatch';
+import { deliveryDistanceError, finalPriceForRoute, geocodeAddress, haversineKm, isSamePoint, labelForPoint, normalizeText, roadDistanceKm } from '../lib/geo';
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
-import { AccountSecurity, AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
+import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile from './ClientProfile';
 
 type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
 
 /** Départ et destination confondus (même point à 50 m près ou même libellé). */
 function samePlace(a: LatLng | null, b: LatLng | null, labelA: string, labelB: string): boolean {
-  if (a && b && haversineKm(a, b) < 0.05) return true;
+  if (isSamePoint(a, b)) return true; // 200 m, aligné sur le serveur
   const la = normalizeText(labelA); const lb = normalizeText(labelB);
   return la.length >= 3 && la === lb;
 }
@@ -81,12 +80,11 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
         </button>
       </div>
 
-      {tab === 'profil' ? (
-        <div className="space-y-4">
-          <AccountSecurity />
-          <ClientProfile openDelivery={openDelivery} />
-        </div>
-      ) : tab === 'nouvelle' ? (
+      {/* Formulaire conservé au changement d'onglet : monté en permanence,
+          simplement masqué — plus de saisie perdue en allant voir ses
+          livraisons ou son profil. Sécurité : un seul formulaire, dans
+          Profil → Sécurité (ClientProfile), avec mot de passe actuel. */}
+      <div className={tab === 'nouvelle' ? '' : 'hidden'}>
         <div>
           <div className="grid grid-cols-2 gap-2 mb-4">
             <button
@@ -102,13 +100,17 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
               <Package className="w-4 h-4" /> Demande détaillée
             </button>
           </div>
-          {mode === 'express' ? (
+          <div className={mode === 'express' ? '' : 'hidden'}>
             <ExpressRequestForm onCreated={(d) => openDelivery(d)} />
-          ) : (
+          </div>
+          <div className={mode === 'detaillee' ? '' : 'hidden'}>
             <CreateDeliveryForm onCreated={(d) => openDelivery(d)} />
-          )}
+          </div>
         </div>
-      ) : (
+      </div>
+      {tab === 'profil' ? (
+        <ClientProfile openDelivery={openDelivery} />
+      ) : tab === 'mes-livraisons' ? (
         <div className="space-y-3">
           <BusinessRequestsFollow />
           {mine.length === 0 ? (
@@ -147,7 +149,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
           ))}
           </>)}
         </div>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -249,11 +251,15 @@ function BusinessRequestsFollow() {
  */
 function SpeedChoice({
   distanceKm,
+  pickup,
+  dropoff,
   speed,
   onChange,
   calculating,
 }: {
   distanceKm: number | null;
+  pickup: LatLng | null;
+  dropoff: LatLng | null;
   speed: DeliverySpeed;
   onChange: (s: DeliverySpeed) => void;
   calculating: boolean;
@@ -278,7 +284,9 @@ function SpeedChoice({
       <div className="grid grid-cols-2 gap-2 mt-1.5">
         {options.map((o) => {
           const selected = speed === o.key;
-          const price = distanceKm !== null && !calculating ? priceForSpeed(distanceKm, o.key) : null;
+          const price = distanceKm !== null && pickup && dropoff && !calculating
+            ? finalPriceForRoute(pickup, dropoff, distanceKm, o.key)
+            : null;
           return (
             <button
               key={o.key}
@@ -307,7 +315,7 @@ function SpeedChoice({
       </div>
       <p className="text-[11px] text-neutral-400 mt-1.5">
         {distanceKm !== null && !calculating
-          ? `Distance estimée : ${distanceKm.toFixed(1).replace('.', ',')} km — prix fixés par l’application, 100 % pour le livreur, aucune commission.`
+          ? `Distance estimée : ${distanceKm.toFixed(1).replace('.', ',')} km — prix final affiché avant confirmation, c’est celui qui sera enregistré. 100 % pour le livreur, aucune commission.`
           : 'Les deux prix s’afficheront dès que le départ et la destination seront placés. Envoi bloqué tant que le prix du choix n’est pas affiché.'}
       </p>
     </div>
@@ -339,7 +347,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const autoLocated = useRef(false);
 
-  const price = distanceKm !== null && !distanceLoading ? priceForSpeed(distanceKm, speed) : null;
+  const price = distanceKm !== null && pickup && dropoff && !distanceLoading
+    ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
+    : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
 
   // Tout changement d’adresse invalide immédiatement le point ET le prix :
@@ -385,12 +395,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     );
   };
 
-  useEffect(() => {
-    if (autoLocated.current) return;
-    autoLocated.current = true;
-    locateMe(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // GPS demandé uniquement sur toucher de « Me localiser », avec
+  // l'explication affichée à côté du bouton (pas de demande surprise
+  // à l'ouverture de l'écran).
+  void autoLocated;
 
   // Géocodage des adresses tapées : échec VISIBLE, point effacé, prix bloqué.
   useEffect(() => {
@@ -456,24 +464,15 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const placeByTap = (pos: LatLng) => {
     setDistanceKm(null);
     setGeoError((e) => ({ ...e, [picking]: '' }));
-    if (picking === 'pickup') {
-      setPickup(pos);
-      if (!pickupLabel.trim()) {
-        void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
-          programmaticLabel.current.pickup = label;
-          setPickupLabel(label);
-        });
-      }
-      setPicking('dropoff');
-    } else {
-      setDropoff(pos);
-      if (!dropoffLabel.trim()) {
-        void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
-          programmaticLabel.current.dropoff = label;
-          setDropoffLabel(label);
-        });
-      }
-    }
+    const kind = picking;
+    if (kind === 'pickup') { setPickup(pos); setPicking('dropoff'); }
+    else setDropoff(pos);
+    // Libellé toujours aligné sur le point touché.
+    void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+      programmaticLabel.current[kind] = label;
+      if (kind === 'pickup') setPickupLabel(label);
+      else setDropoffLabel(label);
+    });
   };
 
   const missing: string[] = [
@@ -487,7 +486,11 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
   const submit = async () => {
     if (sending || submitLock.current) return;
-    if (identical) return setError('Le départ et la destination sont au même endroit : corrige l’une des deux adresses.');
+    if (identical) return setError('Le départ et la destination sont au même endroit (moins de 200 m) : corrige l’une des deux adresses.');
+    if (pickup && dropoff) {
+      const distErr = deliveryDistanceError(cityName, pickup, dropoff);
+      if (distErr) return setError(distErr);
+    }
     if (distanceLoading || geocoding) return setError('Le prix est encore en cours de calcul : patiente une seconde puis réessaie.');
     if (!normalizeCiPhone(recipientPhone)) return setError('Le numéro du destinataire doit être un numéro ivoirien à 10 chiffres (ex. 07 07 07 07 07).');
     if (!pickup) return setError('Il manque ta position : touche « Me localiser » ou tape ton quartier de départ.');
@@ -563,6 +566,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
           {locating ? <Loader2 className="w-5 h-5 animate-spin" /> : <LocateFixed className="w-5 h-5" />}
           {locating ? 'Localisation en cours…' : '📍 Me localiser'}
         </button>
+        <p className="text-[11px] text-neutral-400 mt-1">
+          « Me localiser » demande l’autorisation GPS du téléphone pour placer ton point de départ
+          automatiquement. Tu peux aussi taper ton quartier ci-dessous, sans GPS.
+        </p>
         <input
           value={pickupLabel}
           onChange={(e) => onLabelChange('pickup', e.target.value)}
@@ -608,8 +615,16 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
           onClick={placeByTap}
           onMarkerDragEnd={(id, pos) => {
             setDistanceKm(null);
-            if (id === 'p') setPickup(pos);
+            const kind = id === 'p' ? 'pickup' : 'dropoff';
+            if (kind === 'pickup') setPickup(pos);
             else setDropoff(pos);
+            // Libellé aligné sur le marqueur déplacé (pas de divergence
+            // silencieuse entre l'adresse écrite et le point envoyé).
+            void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+              programmaticLabel.current[kind] = label;
+              if (kind === 'pickup') setPickupLabel(label);
+              else setDropoffLabel(label);
+            });
           }}
           height={200}
         />
@@ -632,6 +647,8 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
       <SpeedChoice
         distanceKm={distanceKm}
+        pickup={pickup}
+        dropoff={dropoff}
         speed={speed}
         onChange={setSpeed}
         calculating={distanceLoading || Boolean(geocoding)}
@@ -657,7 +674,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         <Rocket className="w-5 h-5" /> {sending ? 'Envoi…' : price !== null ? `Envoyer ma demande — ${formatPrice(price)}` : 'Envoyer ma demande'}
       </button>
       <p className="text-[11px] text-neutral-400 text-center">
-        Un code de confirmation à 4 chiffres sécurisera la remise du colis au destinataire.
+        Un code de confirmation à 6 chiffres sécurisera la remise du colis au destinataire.
       </p>
     </div>
   );
@@ -702,7 +719,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const autoLocated = useRef(false);
   const focusNonce = useRef(0);
 
-  const price = distanceKm !== null && !distanceLoading ? priceForSpeed(distanceKm, speed) : null;
+  const price = distanceKm !== null && pickup && dropoff && !distanceLoading
+    ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
+    : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
   const searching = pickupHint.kind === 'searching' || dropoffHint.kind === 'searching';
 
@@ -763,12 +782,10 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   };
 
   // Tentative automatique à l'ouverture de l'écran (sans bloquer si refusée).
-  useEffect(() => {
-    if (autoLocated.current) return;
-    autoLocated.current = true;
-    locateMe(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // GPS demandé uniquement sur toucher de « Me localiser », avec
+  // l'explication affichée à côté du bouton (pas de demande surprise
+  // à l'ouverture de l'écran).
+  void autoLocated;
 
   // ── Géocodage des adresses tapées (debounce 600 ms) ───────────────────────
   const geocodeField = (
@@ -915,7 +932,11 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
   const submit = async () => {
     if (sending || submitLock.current) return;
-    if (identical) return setError('Le départ et la destination sont au même endroit : corrige l’une des deux adresses.');
+    if (identical) return setError('Le départ et la destination sont au même endroit (moins de 200 m) : corrige l’une des deux adresses.');
+    if (pickup && dropoff) {
+      const distErr = deliveryDistanceError(cityName, pickup, dropoff);
+      if (distErr) return setError(distErr);
+    }
     if (distanceLoading || searching) return setError('Le prix est encore en cours de calcul : patiente une seconde puis réessaie.');
     if (!normalizeCiPhone(recipientPhone)) return setError('Le téléphone du destinataire doit être un numéro ivoirien à 10 chiffres (ex. 07 07 07 07 07).');
     if (!pickup) return setError('Il manque le point de retrait : utilisez « Me localiser » ou tapez le quartier de départ.');
@@ -1018,8 +1039,16 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
           }}
           onMarkerDragEnd={(id, pos) => {
             setDistanceKm(null);
-            if (id === 'p') setPickup(pos);
+            const kind = id === 'p' ? 'pickup' : 'dropoff';
+            if (kind === 'pickup') setPickup(pos);
             else setDropoff(pos);
+            // Libellé aligné sur le marqueur déplacé (pas de divergence
+            // silencieuse entre l'adresse écrite et le point envoyé).
+            void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+              programmaticLabel.current[kind] = label;
+              if (kind === 'pickup') setPickupLabel(label);
+              else setDropoffLabel(label);
+            });
           }}
           height={280}
         />
@@ -1071,6 +1100,8 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
       <SpeedChoice
         distanceKm={distanceKm}
+        pickup={pickup}
+        dropoff={dropoff}
         speed={speed}
         onChange={setSpeed}
         calculating={distanceLoading || searching}
@@ -1096,7 +1127,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         <Plus className="w-5 h-5" /> {sending ? 'Publication…' : price !== null ? `Publier ma demande — ${formatPrice(price)}` : 'Publier ma demande'}
       </button>
       <p className="text-[11px] text-neutral-400 text-center flex items-center justify-center gap-1">
-        <MapPin className="w-3 h-3" /> Un code de confirmation à 4 chiffres sera généré pour sécuriser la remise du colis.
+        <MapPin className="w-3 h-3" /> Un code de confirmation à 6 chiffres sera généré pour sécuriser la remise du colis.
       </p>
     </div>
   );

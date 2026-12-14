@@ -47,7 +47,7 @@ export default function LoginView({
     if (!password) return 'Entre ton mot de passe.';
     if (mode === 'signup') {
       if (!name.trim()) return 'Entre ton nom.';
-      if (password.length < 6) return 'Mot de passe trop court : 6 caractères minimum.';
+      if (password.length < 8) return 'Mot de passe trop court : 8 caractères minimum.';
       if (password !== password2) return 'Les deux mots de passe ne sont pas identiques : vérifie la confirmation.';
       if (recoveryEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail.trim())) {
         return 'L’e-mail de récupération n’est pas valide : corrige-le ou laisse le champ vide.';
@@ -142,7 +142,7 @@ export default function LoginView({
     } finally {
       setForgotBusy(false);
       setForgotMsg(
-        'Si un compte SOUTRAMOTOR est lié à cet e-mail de récupération, un lien pour choisir un nouveau mot de passe vient d’y être envoyé. Vérifie aussi tes spams. Sans e-mail enregistré, contacte le support ci-dessous.',
+        'Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone, et l’e-mail de récupération n’est qu’une preuve d’identité. Contacte le support WhatsApp ci-dessous depuis le numéro du compte, en indiquant cet e-mail : l’administration vérifiera ton identité puis réinitialisera ton mot de passe.',
       );
     }
   };
@@ -257,7 +257,7 @@ export default function LoginView({
               type={showPassword ? 'text' : 'password'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'signup' ? '6 caractères minimum' : 'Ton mot de passe'}
+              placeholder={mode === 'signup' ? '8 caractères minimum' : 'Ton mot de passe'}
               autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
               className={inputCls}
@@ -304,7 +304,7 @@ export default function LoginView({
                 />
               </div>
               <span className="text-[11px] text-neutral-400 mt-1 block">
-                Sans e-mail de récupération, un mot de passe oublié ne pourra être réglé que par le support.
+                E-mail de récupération (optionnel) : conservé dans ton profil comme preuve d’identité auprès du support. Aucun lien automatique ne peut y être envoyé, et ta connexion se fait toujours par téléphone.
               </span>
             </label>
           </>

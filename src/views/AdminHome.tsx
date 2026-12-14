@@ -7,14 +7,14 @@ import { useStore, cancellationRate, formatPrice, formatDate, formatDateTime, is
 import type { ReportStatus } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
-import { supabase } from '../lib/supabase';
+import { frenchServerError, supabase } from '../lib/supabase';
 
 // ─── Admin SOUTRAMOTOR (correction audit 2026-12-14) ─────────────────────────
 // Principes appliqués ici :
 //  • Le badge « Vérifié » ne se pose qu'APRÈS visualisation réelle de la
 //    photo + pièce d'identité (RPC get_courier_documents, admin uniquement),
 //    via admin_verify_courier. Valider un abonnement ne vérifie personne.
-//  • Suspension via admin_set_suspension (drapeau serveur) : un paiement ne
+//  • Suspension via suspend_courier (drapeau serveur) : un paiement ne
 //    doit pas la lever. Dé-suspension explicite, même RPC.
 //  • Revenus via admin_revenue_stats() — jamais « validés × 2 000 ».
 //  • Listes chargées par pages de 100 côté serveur + recherche nom/téléphone,
@@ -39,10 +39,11 @@ const REPORT_CATEGORY_LABELS: Record<string, string> = {
 };
 
 function errText(e: unknown): string {
+  // Erreurs serveur traduites en français simple (détail en console).
   if (!e) return 'Erreur inconnue.';
-  if (typeof e === 'string') return e;
+  if (typeof e === 'string') return frenchServerError(e, e);
   const o = e as Row;
-  return String(o.message ?? o.error_description ?? o.details ?? JSON.stringify(e));
+  return frenchServerError(o.message ?? o.error_description ?? o.details ?? e);
 }
 function cleanSearch(q: string): string {
   return q.replace(/[,()%_\\]/g, ' ').trim();
@@ -60,8 +61,8 @@ function ageLabel(iso: string | null | undefined): string {
 function stuckReason(d: Row): string | null {
   const status = String(d.status ?? '');
   if (status === 'livree' || status === 'annulee') return null;
-  if (d.stuck_flagged_at || d.stuck_since) return `Signalée coincée ${ageLabel(d.stuck_flagged_at ?? d.stuck_since)}`;
-  if (status === 'a_restituer' || status === 'restitution' || d.restitution_requested_at || d.restitution_at || d.needs_restitution)
+  if (d.stuck_flagged_at) return `Signalée coincée ${ageLabel(d.stuck_flagged_at)}`;
+  if (status === 'a_restituer' || d.restitution_requested_at)
     return `Colis à restituer (annulation après récupération)${d.restitution_reason ? ` — ${d.restitution_reason}` : ''}`;
   const now = Date.now();
   const since = (iso: unknown) => (iso ? now - new Date(String(iso)).getTime() : 0);
@@ -210,7 +211,7 @@ export default function AdminHome() {
       status: d.status, accepted_at: d.acceptedAt, picked_up_at: d.pickedUpAt,
       created_at: d.createdAt, code_attempts: d.codeAttempts,
       code_help_requested_at: d.codeHelpRequestedAt,
-      stuck_flagged_at: (d as Row).stuckSince ?? (d as Row).stuck_flagged_at,
+      stuck_flagged_at: d.stuckSince ?? null,
       restitution_requested_at: (d as Row).restitutionRequestedAt ?? null,
       restitution_reason: (d as Row).restitutionReason ?? null,
     })).length,
@@ -313,7 +314,7 @@ export default function AdminHome() {
           )}
           {pendingValidation > 0 && (
             <button onClick={() => setTab('livreurs')} className="w-full mt-3 bg-amber-50 border border-amber-300 text-amber-800 font-bold text-sm rounded-2xl py-3">
-              ⏳ {pendingValidation} abonnement(s) en attente de validation manuelle — voir les livreurs
+              ⏳ {pendingValidation} paiement(s) en cours de confirmation par l’opérateur — voir les livreurs
             </button>
           )}
           <p className="text-[11px] text-neutral-400 mt-4 leading-relaxed">
@@ -383,11 +384,12 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         .select('id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, rating_avg, rating_count, created_at, referral_code, cancellations_count, profiles!inner(name)', { count: 'exact' })
         .order('created_at', { ascending: false })
         .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
-      if (search.query) {
-        query = query.or(`name.ilike.%${search.query}%`, { foreignTable: 'profiles' });
-      }
-      let { data, count, error } = await query;
+      let { data, count, error } = search.query
+        ? { data: null, count: null, error: new Error('search') }
+        : await query;
       if (error && search.query) {
+        // Recherche nom OU téléphone réelle via la RPC admin (la recherche
+        // directe ne voyait que le nom, jamais le téléphone).
         // Repli : chercher d'abord les profils, puis leurs fiches livreur.
         const rpcRes = await supabase.rpc('admin_search_profiles', { p_query: search.query });
         const profs = rpcRes.data; const pErr = rpcRes.error;
@@ -445,7 +447,8 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         ...d,
         [c.id]: {
           photo, idCard, idCardBack, viewed: true, error: '', trace: traceText,
-          note: !idCard ? 'Aucune pièce d’identité (recto) dans le dossier : validation impossible, demandez-la au livreur.'
+          note: !photo ? 'Aucune photo du livreur dans le dossier : validation impossible, demandez-la au livreur.'
+            : !idCard ? 'Aucune pièce d’identité (recto) dans le dossier : validation impossible, demandez-la au livreur.'
             : !idCardBack ? 'Verso de la pièce absent : dossier incomplet, validation impossible tant que le livreur n’a pas ajouté le verso.' : '',
         },
       }));
@@ -476,6 +479,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
   const verify = (c: Row, verified: boolean) => run(`verify-${c.id}`, async () => {
     const doc = docs[c.id];
     if (!doc?.viewed) { fail('Ouvrez d’abord les documents du livreur : le badge ne se pose qu’après contrôle visuel.'); return; }
+    if (verified && !doc.photo) { fail('Pas de photo du livreur au dossier : validation du badge impossible.'); return; }
     if (verified && !doc.idCard) { fail('Pas de pièce d’identité (recto) au dossier : validation du badge impossible.'); return; }
     if (verified && !doc.idCardBack) { fail('Verso de la pièce absent : dossier incomplet, validation du badge impossible.'); return; }
     const name = c.profiles?.name ?? 'ce livreur';
@@ -498,22 +502,12 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       ? `Suspendre ${name} ? Il ne pourra plus accepter de course, et un paiement d’abonnement ne lèvera PAS la suspension : seul cet écran le pourra.`
       : `Lever la suspension de ${name} ? Il pourra de nouveau accepter des courses si son abonnement est actif.`)) return;
     try {
-      await rpc('admin_set_suspension', { p_courier: c.id, p_suspended: suspended });
+      await rpc('suspend_courier', { p_courier_id: c.id, p_suspend: suspended });
       setRows((rs) => rs.map((r) => (r.id === c.id ? { ...r, suspended, online: suspended ? false : r.online } : r)));
       ok(suspended ? `${name} est suspendu (non contournable par paiement).` : `Suspension de ${name} levée.`);
       await refreshStore();
     } catch (e) {
-      if (suspended) {
-        // Repli dégradé et dit comme tel : ancienne suspension d'abonnement.
-        try {
-          const applied = await (store as Row).suspendCourier(c.id, true);
-          if (applied === false) throw new Error('suspension refusée par le serveur');
-          fail(`RPC admin_set_suspension indisponible (${errText(e)}). Suspension d’abonnement appliquée en repli — ATTENTION, un paiement peut la contourner tant que la migration n’est pas appliquée.`);
-          setReloadTick((t) => t + 1);
-          return;
-        } catch { /* erreur ci-dessous */ }
-      }
-      fail(`${suspended ? 'Suspension' : 'Dé-suspension'} impossible : ${errText(e)} (migration admin_set_suspension appliquée ?)`);
+      fail(`${suspended ? 'Suspension' : 'Dé-suspension'} impossible : ${errText(e)}`);
     }
   });
 
@@ -584,7 +578,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     : active
                       ? `Abonnement actif jusqu’au ${formatDate(sub?.ends_at ?? null)}`
                       : sub?.status === 'en_attente_validation'
-                        ? `⏳ Paiement déclaré le ${formatDateTime(sub.requested_at)} via ${sub.payment_method === 'wave' ? 'Wave' : sub.payment_method === 'saspay' ? 'SasPay' : 'MTN Money'} — à contrôler avant validation`
+                        ? `⏳ Paiement en cours de confirmation par l’opérateur depuis le ${formatDateTime(sub.requested_at)} via ${sub.payment_method === 'wave' ? 'Wave' : sub.payment_method === 'saspay' ? 'SasPay' : 'MTN Money'} — activation automatique, aucune validation manuelle`
                         : 'Abonnement inactif'}
                 </div>
 
@@ -626,7 +620,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     </p>
                     <div className="grid grid-cols-2 gap-2 mt-2">
                       <button onClick={() => void verify(c, true)}
-                        disabled={!doc.viewed || !doc.idCard || !doc.idCardBack || busy[`verify-${c.id}`] || Boolean(c.verified)}
+                        disabled={!doc.viewed || !doc.photo || !doc.idCard || !doc.idCardBack || busy[`verify-${c.id}`] || Boolean(c.verified)}
                         className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
                         {c.verified ? 'Déjà vérifié ✓' : busy[`verify-${c.id}`] ? '…' : '✅ Valider la vérification'}
                       </button>
@@ -666,7 +660,7 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
 const DELIVERY_COLS =
   'id, client_id, courier_id, city, pickup_label, dropoff_label, parcel_description, price, recipient_name, status, created_at, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at';
-const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_flagged_at, restitution_requested_at`;
+const DELIVERY_COLS_EXTRA = `${DELIVERY_COLS}, stuck_flagged_at, restitution_requested_at, restitution_reason`;
 
 function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx & { mode: 'all' | 'stuck' }) {
   const store = useStore();
@@ -684,16 +678,24 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
   const [closeReason, setCloseReason] = useState('');
   const [closeVerified, setCloseVerified] = useState(false);
   const [closeNoCourierAck, setCloseNoCourierAck] = useState(false);
+  const [closeOutcome, setCloseOutcome] = useState<'livree' | 'annulee'>('livree');
   const [closeError, setCloseError] = useState('');
 
   const load = useCallback(async () => {
     if (!supabase) { setLoadError('Configuration serveur manquante.'); return; }
     setLoading(true);
     try {
+      // Recherche par téléphone réelle : profils (nom/téléphone) via RPC
+      // admin, puis courses de ces clients/livreurs.
+      let searchProfileIds: string[] | null = null;
+      if (search.query) {
+        const { data: profs } = await supabase.rpc('admin_search_profiles', { p_query: search.query });
+        searchProfileIds = ((profs ?? []) as Row[]).map((pr) => pr.id);
+      }
       const buildQuery = (cols: string) => {
         let q: Row = supabase!.from('deliveries').select(cols, { count: 'exact' });
         if (mode === 'stuck') {
-          q = q.in('status', ['acceptee', 'recuperee', 'en_route'])
+          q = q.in('status', ['acceptee', 'recuperee', 'en_route', 'a_restituer'])
             .order('accepted_at', { ascending: true, nullsFirst: false })
             .range(0, PAGE_SIZE - 1);
         } else {
@@ -701,7 +703,11 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
             .range(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE - 1);
         }
         if (search.query) {
-          q = q.or(`pickup_label.ilike.%${search.query}%,dropoff_label.ilike.%${search.query}%,recipient_name.ilike.%${search.query}%`);
+          const ors = [`pickup_label.ilike.%${search.query}%`, `dropoff_label.ilike.%${search.query}%`, `recipient_name.ilike.%${search.query}%`];
+          if (searchProfileIds?.length) {
+            ors.push(`client_id.in.(${searchProfileIds.join(',')})`, `courier_id.in.(${searchProfileIds.join(',')})`);
+          }
+          q = q.or(ors.join(','));
         }
         return q;
       };
@@ -710,7 +716,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       if (res.error && mode === 'stuck') {
         // Statut « restitution » peut ne pas exister encore dans l'enum.
         let q: Row = supabase.from('deliveries').select(DELIVERY_COLS, { count: 'exact' })
-          .in('status', ['acceptee', 'recuperee', 'en_route'])
+          .in('status', ['acceptee', 'recuperee', 'en_route', 'a_restituer'])
           .order('accepted_at', { ascending: true, nullsFirst: false })
           .range(0, PAGE_SIZE - 1);
         res = await q;
@@ -740,23 +746,20 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
 
   useEffect(() => { void load(); }, [load, reloadTick]);
 
-  /** Code masqué par défaut : révélé uniquement sur demande explicite admin. */
+  /** Code masqué par défaut : révélé uniquement via la RPC autorisée
+   *  get_my_confirmation_code(p_delivery) — client propriétaire ou admin.
+   *  Aucun SELECT direct (refusé par le serveur, même à l'admin). */
   const revealCode = (d: Row) => run(`code-${d.id}`, async () => {
     if (revealed[d.id]) { setRevealed((r) => { const n = { ...r }; delete n[d.id]; return n; }); return; }
+    if (d.status === 'livree' || d.status === 'annulee') {
+      fail('Course terminée : le code de confirmation reste masqué.');
+      return;
+    }
     try {
-      let code: string | null = null;
-      if (supabase) {
-        const { data, error } = await supabase.from('deliveries')
-          .select('confirmation_code').eq('id', d.id).maybeSingle();
-        if (!error && data?.confirmation_code) code = String(data.confirmation_code);
-      }
-      if (!code) {
-        const data = await rpcTry('get_delivery_contact', [{ p_delivery: d.id }, { p_delivery_id: d.id }, { p_id: d.id }]);
-        const o = firstRow(data);
-        code = pickStr(o, ['confirmation_code', 'code', 'delivery_code']);
-      }
+      const data = await rpc('get_my_confirmation_code', { p_delivery: d.id });
+      const code = typeof data === 'string' ? data : pickStr(firstRow(data), ['confirmation_code', 'code']);
       if (!code) throw new Error('code non retourné par le serveur');
-      setRevealed((r) => ({ ...r, [d.id]: code! }));
+      setRevealed((r) => ({ ...r, [d.id]: code }));
     } catch (e) {
       fail(`Code inaccessible : ${errText(e)}. Ne le demandez jamais au livreur par message — vérifiez la réception par téléphone et clôturez avec motif si besoin.`);
     }
@@ -764,7 +767,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
 
   const loadContact = (d: Row) => run(`contact-${d.id}`, async () => {
     try {
-      const data = await rpcTry('get_delivery_contact', [{ p_delivery: d.id }, { p_delivery_id: d.id }, { p_id: d.id }]);
+      const data = await rpc('get_delivery_contact', { p_delivery: d.id });
       const o = firstRow(data);
       const parts = [
         pickStr(o, ['client_name']) && `Client : ${o.client_name}${o.client_phone ? ` — ${o.client_phone}` : ''}`,
@@ -776,7 +779,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
       const fallback = [
         d._client && `Client : ${d._client.name} — ${d._client.phone}`,
         d._courier && `Livreur : ${d._courier.name} — ${d._courier.phone}`,
-        d.recipient_name && `Destinataire : ${d.recipient_name} — ${d.recipient_phone}`,
+        d.recipient_name && `Destinataire : ${d.recipient_name} (téléphone via le bouton Contacts)`,
       ].filter(Boolean).join(' · ');
       setContacts((c) => ({
         ...c,
@@ -800,7 +803,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
     }
     setCloseError('');
     try {
-      await store.adminCloseDelivery(d.id, closeReason.trim());
+      await store.adminCloseDelivery(d.id, closeReason.trim(), d.status === 'a_restituer' ? closeOutcome : 'livree');
       ok('Livraison clôturée manuellement, motif enregistré.');
       setClosingId(null); setCloseReason(''); setCloseVerified(false); setCloseNoCourierAck(false);
       setReloadTick((t) => t + 1);
@@ -849,7 +852,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                 <div className="text-xs text-neutral-500 mt-2.5 flex flex-wrap gap-x-3 gap-y-1">
                   <span>📱 Client : {d._client ? `${d._client.name} (${d._client.phone})` : '—'}</span>
                   <span>🏍️ {d._courier ? `${d._courier.name} (${d._courier.phone})` : 'Aucun livreur'}</span>
-                  <span>🎯 Destinataire : {d.recipient_name} ({d.recipient_phone})</span>
+                  <span>🎯 Destinataire : {d.recipient_name} (téléphone : bouton Contacts)</span>
                   <span>🕐 Créée {formatDateTime(d.created_at)} ({ageLabel(d.created_at)})</span>
                   {d.accepted_at && <span>Acceptée {ageLabel(d.accepted_at)}</span>}
                   {d.picked_up_at && <span>Récupérée {ageLabel(d.picked_up_at)}</span>}
@@ -857,7 +860,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                 </div>
 
                 <div className="flex items-center gap-2 mt-2.5 text-xs font-semibold text-neutral-600">
-                  <span>🔑 Code de confirmation : <b className="tracking-widest">{code ?? '••••'}</b></span>
+                  <span>🔑 Code de confirmation : <b className="tracking-widest">{code ?? '••••••'}</b></span>
                   <button onClick={() => void revealCode(d)} disabled={busy[`code-${d.id}`]}
                     className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] flex items-center gap-1 disabled:opacity-40">
                     {code ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
@@ -888,7 +891,23 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                 {!['livree', 'annulee'].includes(d.status) && (
                   closingId === d.id ? (
                     <div className="mt-3 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
-                      <div className="text-xs font-bold text-neutral-700">Clôture manuelle « livrée » — uniquement après vérification téléphonique</div>
+                      <div className="text-xs font-bold text-neutral-700">
+                        {d.status === 'a_restituer'
+                          ? 'Clôture de la restitution — uniquement après vérification téléphonique'
+                          : 'Clôture manuelle « livrée » — uniquement après vérification téléphonique'}
+                      </div>
+                      {d.status === 'a_restituer' && (
+                        <div className="grid grid-cols-2 gap-2 mt-2">
+                          <button onClick={() => setCloseOutcome('annulee')}
+                            className={`py-2 rounded-lg text-xs font-black border-2 ${closeOutcome === 'annulee' ? 'border-red-600 bg-red-50 text-red-700' : 'border-neutral-200 text-neutral-600'}`}>
+                            Colis restitué — clôturer (annulée)
+                          </button>
+                          <button onClick={() => setCloseOutcome('livree')}
+                            className={`py-2 rounded-lg text-xs font-black border-2 ${closeOutcome === 'livree' ? 'border-green-600 bg-green-50 text-green-700' : 'border-neutral-200 text-neutral-600'}`}>
+                            Finalement livré — clôturer (livrée)
+                          </button>
+                        </div>
+                      )}
                       {!d.courier_id && (
                         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 mt-2">
                           ⚠️ Aucun livreur n’est assigné à cette course. La clôturer « livrée » est interdite sauf motif
@@ -918,9 +937,9 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                       </div>
                     </div>
                   ) : (
-                    <button onClick={() => { setClosingId(d.id); setCloseReason(''); setCloseVerified(false); setCloseNoCourierAck(false); setCloseError(''); }}
+                    <button onClick={() => { setClosingId(d.id); setCloseReason(''); setCloseVerified(false); setCloseNoCourierAck(false); setCloseError(''); setCloseOutcome(d.status === 'a_restituer' ? 'annulee' : 'livree'); }}
                       className="mt-3 w-full py-2 rounded-xl bg-neutral-900 text-white text-xs font-black">
-                      Clôturer manuellement
+                      {d.status === 'a_restituer' ? 'Clôturer la restitution' : 'Clôturer manuellement'}
                     </button>
                   )
                 )}

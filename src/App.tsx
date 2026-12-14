@@ -51,7 +51,7 @@ function PasswordRecoveryForm() {
   return (
     <div className="bg-amber-50 border-b border-amber-300 px-4 py-3">
       <p className="text-sm font-black text-amber-900">Réinitialisation du mot de passe</p>
-      <p className="text-xs text-amber-800 mt-0.5">Choisissez un nouveau mot de passe (6 caractères minimum).</p>
+      <p className="text-xs text-amber-800 mt-0.5">Choisissez un nouveau mot de passe (8 caractères minimum).</p>
       <div className="flex gap-2 mt-2">
         <input
           type="password"
@@ -228,7 +228,7 @@ function Shell() {
         <footer className="px-4 pb-5 pt-1">
           <InstallAppSection />
           <p className="text-center text-[11px] text-neutral-400 mt-4">
-            SOUTRAMOTOR — Livraison moto, Abidjan & toute la Côte d'Ivoire.
+            SOUTRAMOTOR — Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
             Abonnement livreur 2 000 F/mois, 0 % de commission.
           </p>
         </footer>

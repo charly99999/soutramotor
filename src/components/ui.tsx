@@ -123,6 +123,7 @@ export function withTimeout<T>(promise: Promise<T>, ms = 12_000): Promise<T> {
 export function AccountSecurity() {
   const store = useStore() as unknown as Record<string, unknown>;
   const [email, setEmail] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
   const [password, setPassword] = useState('');
   const [password2, setPassword2] = useState('');
   const [msg, setMsg] = useState('');
@@ -148,7 +149,7 @@ export function AccountSecurity() {
         );
         if (rpcError) throw rpcError;
       }
-      setMsg('E-mail de récupération enregistré. Tu pourras l’utiliser si tu oublies ton mot de passe.');
+      setMsg('E-mail de récupération enregistré dans ton profil. Attention : aucun lien automatique ne peut y être envoyé (ton compte est identifié par ton téléphone) — il servira de preuve d’identité auprès du support si tu perds ton mot de passe. Ta connexion par téléphone ne change pas.');
       setEmail('');
     } catch {
       setError('L’e-mail de récupération n’a pas pu être enregistré. Vérifie ta connexion et réessaie, ou contacte le support.');
@@ -159,14 +160,16 @@ export function AccountSecurity() {
 
   const savePassword = async () => {
     if (busy) return;
-    if (password.length < 6) { setError('Mot de passe trop court : 6 caractères minimum.'); return; }
+    if (!currentPassword) { setError('Saisis ton mot de passe actuel pour le changer.'); return; }
+    if (password.length < 8) { setError('Mot de passe trop court : 8 caractères minimum.'); return; }
     if (password !== password2) { setError('Les deux mots de passe ne sont pas identiques.'); return; }
     setBusy('password'); setError(''); setMsg('');
     try {
-      const fn = store.changePassword as ((p: string) => Promise<unknown>) | undefined;
+      const fn = store.changePassword as ((p: string, c?: string) => Promise<unknown>) | undefined;
       if (fn) {
-        const res = await withTimeout(Promise.resolve(fn.call(store, password)));
-        if (res === false || (typeof res === 'string' && res)) throw new Error('refusé');
+        const res = await withTimeout(Promise.resolve(fn.call(store, password, currentPassword)));
+        if (typeof res === 'string' && res) { setError(res); return; }
+        if (res === false) throw new Error('refusé');
       } else {
         const { error: authError } = await withTimeout(
           Promise.resolve(requireSupabase().auth.updateUser({ password })),
@@ -174,7 +177,7 @@ export function AccountSecurity() {
         if (authError) throw authError;
       }
       setMsg('Mot de passe modifié. Utilise le nouveau à ta prochaine connexion.');
-      setPassword(''); setPassword2('');
+      setCurrentPassword(''); setPassword(''); setPassword2('');
     } catch {
       setError('Le mot de passe n’a pas pu être modifié. Vérifie ta connexion et réessaie.');
     } finally {
@@ -188,8 +191,10 @@ export function AccountSecurity() {
     <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
       <h3 className="font-black text-neutral-900">Sécurité de ton compte</h3>
       <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
-        Ajoute un e-mail de récupération : si tu oublies ton mot de passe, tu pourras recevoir un lien
-        pour en choisir un nouveau. Sans e-mail, seul le support WhatsApp pourra t’aider.
+        Ajoute un e-mail de récupération : il est conservé dans ton profil comme preuve d’identité.
+        Aucun lien automatique ne peut y être envoyé (ton compte est identifié par ton téléphone) :
+        si tu oublies ton mot de passe, le support vérifiera ton identité avec cet e-mail.
+        Enregistrer cet e-mail ne change pas ta connexion par téléphone.
       </p>
       <div className="flex gap-2 mt-3">
         <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
@@ -199,7 +204,9 @@ export function AccountSecurity() {
           {busy === 'email' ? '…' : 'Enregistrer'}
         </button>
       </div>
-      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 mt-3">
+      <input value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} type="password" autoComplete="current-password"
+        placeholder="Mot de passe actuel" className={`${inputCls} mt-3`} />
+      <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2 mt-2">
         <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" autoComplete="new-password"
           placeholder="Nouveau mot de passe (6 min.)" className={inputCls} />
         <input value={password2} onChange={(e) => setPassword2(e.target.value)} type="password" autoComplete="new-password"

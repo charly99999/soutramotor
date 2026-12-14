@@ -1,3 +1,24 @@
+-- ═══ GARDE D'ORDRE (ajoutée 2026-12-14, corrections finales) ═════════════
+-- Ne jamais réappliquer ce fichier (rang 5) après une migration de rang
+-- supérieur : cela régresserait silencieusement les protections récentes
+-- (activation manuelle rouverte, code/téléphone relisibles, index 1-course
+-- recréé...). Voir supabase/ORDRE_MIGRATIONS.md.
+do $$
+declare
+  v_max_rank integer;
+begin
+  if to_regclass('public.schema_migrations') is not null then
+    execute 'select coalesce(max(rank), 0) from public.schema_migrations'
+      into v_max_rank;
+    if v_max_rank > 5 then
+      raise exception
+        'Migration migration_expiration_15min.sql (rang 5) déjà dépassée (rang % appliqué) : réapplication interdite, voir supabase/ORDRE_MIGRATIONS.md',
+        v_max_rank;
+    end if;
+  end if;
+end;
+$$;
+
 -- ═══════════════════════════════════════════════════════════════════
 -- SOUTRAMOTOR — Expiration automatique des demandes sans livreur
 -- Décision Marc, 14 déc. 2026 : une demande « en_attente » qu'aucun

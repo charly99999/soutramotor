@@ -55,11 +55,11 @@ function parseContact(data: unknown): DeliveryContact | null {
 }
 
 function parseCode(data: unknown): string | null {
-  if (typeof data === 'string' && /^\d{4}$/.test(data.trim())) return data.trim();
+  if (typeof data === 'string' && /^\d{6}$/.test(data.trim())) return data.trim();
   const row = Array.isArray(data) ? data[0] : data;
   if (row && typeof row === 'object') {
     const v = pickString(row as Record<string, unknown>, ['confirmation_code', 'code', 'confirmationCode']);
-    if (v && /^\d{4}$/.test(v.trim())) return v.trim();
+    if (v && /^\d{6}$/.test(v.trim())) return v.trim();
   }
   return null;
 }
@@ -149,9 +149,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const deliveryCourierId = delivery?.courierId;
   const myRole = currentProfile?.role;
 
-  // Contact réciproque via RPC dès qu’un livreur est assigné.
+  // Contact via RPC pour les parties de la course — y compris SANS
+  // livreur assigné (C12 : la relance après expiration doit retrouver le
+  // vrai destinataire, jamais le substituer par le client). La RPC ne
+  // répond qu'au client propriétaire, au livreur assigné ou à l'admin.
   useEffect(() => {
-    if (!deliveryCourierId || !deliveryStatus || deliveryStatus === 'annulee') return;
+    if (!deliveryStatus) return;
     let cancelled = false;
     setContactState('loading');
     void (async () => {
@@ -182,7 +185,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   // Code de confirmation : affiché au client UNIQUEMENT via RPC (jamais lu
   // depuis l’objet livraison, qui ne doit plus le contenir).
   useEffect(() => {
-    if (myRole !== 'client' || !deliveryStatus || deliveryStatus === 'annulee') return;
+    if (myRole !== 'client' || !deliveryStatus || deliveryStatus === 'annulee' || deliveryStatus === 'livree') return;
     let cancelled = false;
     setCodeState('loading');
     void (async () => {
@@ -379,7 +382,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         ok = res !== false;
       } else {
         const { data, error } = await withTimeout(
-          Promise.resolve(requireSupabase().rpc('client_unlock_code', { p_delivery_id: delivery.id })),
+          Promise.resolve(requireSupabase().rpc('unlock_confirmation_code', { p_delivery_id: delivery.id })),
           12_000,
         );
         ok = !error && data !== false;
@@ -526,6 +529,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   // Avancement gardé : un seul toucher, statut attendu, erreur visible.
   const advance = async (expected: string) => {
     if (advanceBusy || actionLock.current) return;
+    // Confirmation avant avancement : un toucher accidentel ne doit pas
+    // faire passer la course à l'étape suivante sans retour arrière.
+    const confirmText = expected === 'acceptee'
+      ? 'Tu as bien récupéré le colis chez l’expéditeur ? Après cette étape, la course ne pourra plus être annulée : en cas de problème, ce sera la restitution.'
+      : 'Tu pars bien vers le destinataire avec le colis ?';
+    if (!window.confirm(confirmText)) return;
     if (delivery.status !== expected) {
       setAdvanceError('Le statut de la course a changé entre-temps : la page a été actualisée.');
       await refreshAll();
@@ -585,8 +594,28 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
     reader.onload = () => {
       void (async () => {
         try {
+          // Compression avant envoi (audit mineur : jusqu'à 8 Mo en 3G).
+          const compressed = await new Promise<string>((resolve) => {
+            const raw = String(reader.result);
+            const img = new Image();
+            img.onload = () => {
+              try {
+                const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+                if (scale >= 1 && raw.length < 700_000) { resolve(raw); return; }
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(img.width * scale);
+                canvas.height = Math.round(img.height * scale);
+                const ctx = canvas.getContext('2d');
+                if (!ctx) { resolve(raw); return; }
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', 0.8));
+              } catch { resolve(raw); }
+            };
+            img.onerror = () => resolve(raw);
+            img.src = raw;
+          });
           const ok = await withTimeout(
-            Promise.resolve(store.setDeliveryProof(delivery.id, String(reader.result))),
+            Promise.resolve(store.setDeliveryProof(delivery.id, compressed)),
             20_000,
           );
           if (ok === false) throw new Error('refusé');
@@ -683,6 +712,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             vente : le livreur garde le colis en sécurité et l’administration coordonne sa restitution.
             {isClient ? ' Tu seras recontacté ; en cas d’urgence, écris au support ci-dessous.' : ' Attends les instructions du client ou de l’administration.'}
           </p>
+          {delivery.restitutionReason && (
+            <p className="text-xs text-red-800 mt-1.5"><b>Motif signalé :</b> {delivery.restitutionReason}</p>
+          )}
+          <p className="text-xs text-red-700 mt-1.5">
+            Fin de parcours : une fois le colis rendu, l’administration clôture cette course
+            (restitution) ou confirme la livraison. Rien d’autre à faire dans l’application.
+          </p>
           <SupportWhatsAppButton className="mt-3" message="Bonjour SOUTRAMOTOR, je vous écris au sujet d’une restitution de colis en cours." />
         </div>
       )}
@@ -763,8 +799,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             Aucun livreur n'a accepté dans les {PENDING_EXPIRY_MINUTES} minutes. Ta demande a expiré.
           </p>
           <p className="text-xs text-amber-800 mt-1">
-            Elle n'est plus proposée aux livreurs. Tu peux relancer la même demande : elle repartira
-            pour {PENDING_EXPIRY_MINUTES} minutes, au même prix.
+            Elle n'est plus proposée aux livreurs. Tu peux relancer la même demande, avec le même destinataire : elle repartira
+            pour {PENDING_EXPIRY_MINUTES} minutes. Le prix final affiché dans le détail de la nouvelle demande fait foi.
           </p>
           <button
             disabled={relaunching}
@@ -772,6 +808,19 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               setRelaunchError('');
               setRelaunching(true);
               try {
+                // C12 : récupérer le VRAI destinataire via la RPC avant de
+                // relancer. Jamais de substitution par le client.
+                let phone = recipientPhone;
+                let name = recipientName;
+                if (!phone) {
+                  const fresh = await store.getDeliveryContact(delivery.id, true).catch(() => null);
+                  phone = fresh?.recipientPhone ?? null;
+                  name = fresh?.recipientName ?? name;
+                }
+                if (!phone) {
+                  setRelaunchError('Le numéro du destinataire n’a pas pu être récupéré (connexion) : la relance est bloquée pour ne pas appeler la mauvaise personne. Réessaie dans un instant.');
+                  return;
+                }
                 const created = await store.createDelivery({
                   city: delivery.city,
                   pickupLabel: delivery.pickupLabel,
@@ -781,8 +830,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   parcelDescription: delivery.parcelDescription,
                   price: delivery.price,
                   speed: delivery.speed,
-                  recipientName: delivery.recipientName,
-                  recipientPhone: recipientPhone || delivery.clientPhone,
+                  recipientName: name || delivery.recipientName,
+                  recipientPhone: phone,
                 });
                 if (openDelivery) openDelivery(created);
                 else back();
@@ -810,8 +859,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </button>
       )}
 
-      {/* Code de confirmation — côté client */}
-      {isClient && delivery.status !== 'annulee' && (
+      {/* Code de confirmation — côté client, masqué après livraison */}
+      {isClient && delivery.status === 'livree' && (
+        <p className="text-center text-xs text-neutral-500 mt-4 bg-neutral-100 rounded-xl px-3 py-2">
+          🔒 Livraison terminée : le code de confirmation est masqué.
+        </p>
+      )}
+      {isClient && delivery.status !== 'annulee' && delivery.status !== 'livree' && (
         <div className="bg-neutral-950 rounded-2xl p-4 mt-4 text-center">
           <div className="flex items-center justify-center gap-1.5 text-neutral-400 text-xs font-bold uppercase tracking-widest">
             <KeyRound className="w-4 h-4" /> Code de confirmation
@@ -830,8 +884,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             </div>
           )}
           <p className="text-neutral-400 text-xs mt-2">
-            Communique ce code uniquement au destinataire : le livreur le saisira à la remise pour
-            valider la livraison. Ce code ne déclenche aucun paiement.
+            Code à 6 chiffres, à communiquer uniquement au destinataire : le livreur le saisira à la
+            remise pour valider la livraison. Ce code ne déclenche aucun paiement.
           </p>
         </div>
       )}
@@ -861,7 +915,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       )}
 
       {/* Confirmation de réception par le client (contournement du code) */}
-      {isClient && ['acceptee', 'recuperee', 'en_route'].includes(delivery.status) && (
+      {isClient && ['recuperee', 'en_route'].includes(delivery.status) && (
         <div className="bg-white border-2 border-green-600 rounded-2xl p-4 mt-4">
           <p className="text-sm text-neutral-600">
             Le colis est arrivé mais le code pose problème ? Tu peux clôturer la livraison toi-même :
@@ -1175,13 +1229,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           {delivery.status === 'en_route' && (
             <div className="bg-white border-2 border-brand rounded-2xl p-4">
               <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
-                Code de confirmation du destinataire
+                Code de confirmation du destinataire (6 chiffres)
               </label>
               <input
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 inputMode="numeric"
-                placeholder="• • • •"
+                placeholder="• • • • • •"
                 className="mt-2 w-full text-center text-3xl font-black tracking-[0.4em] border-2 border-neutral-200 rounded-xl py-3 outline-none focus:border-brand"
               />
               {codeLocked && (
@@ -1201,7 +1255,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               {codeError && <p className="text-red-600 text-sm font-medium mt-2">{codeError}</p>}
               <button
                 onClick={() => void tryComplete()}
-                disabled={code.length !== 4 || completing || codeLocked}
+                disabled={code.length !== 6 || completing || codeLocked}
                 className="w-full mt-3 bg-green-600 disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl"
               >
                 {completing ? 'Vérification du code…' : `Valider la livraison — course de ${formatPrice(delivery.price)}`}

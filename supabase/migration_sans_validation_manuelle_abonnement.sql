@@ -1,3 +1,24 @@
+-- ═══ GARDE D'ORDRE (ajoutée 2026-12-14, corrections finales) ═════════════
+-- Ne jamais réappliquer ce fichier (rang 12) après une migration de rang
+-- supérieur : cela régresserait silencieusement les protections récentes
+-- (activation manuelle rouverte, code/téléphone relisibles, index 1-course
+-- recréé...). Voir supabase/ORDRE_MIGRATIONS.md.
+do $$
+declare
+  v_max_rank integer;
+begin
+  if to_regclass('public.schema_migrations') is not null then
+    execute 'select coalesce(max(rank), 0) from public.schema_migrations'
+      into v_max_rank;
+    if v_max_rank > 12 then
+      raise exception
+        'Migration migration_sans_validation_manuelle_abonnement.sql (rang 12) déjà dépassée (rang % appliqué) : réapplication interdite, voir supabase/ORDRE_MIGRATIONS.md',
+        v_max_rank;
+    end if;
+  end if;
+end;
+$$;
+
 -- SOUTRAMOTOR — Aucune validation manuelle d'abonnement (Marc, 14 déc. 2026)
 -- Règle : paiement SasPay confirmé = abonnement activé automatiquement
 -- (webhook service_role). L'admin ne valide que l'IDENTITÉ (badge) et

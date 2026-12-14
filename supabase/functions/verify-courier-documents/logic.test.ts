@@ -1,6 +1,6 @@
 // Tests logique de décision IA (mocks d'observations Gemini).
 // Lancer : deno test supabase/functions/verify-courier-documents/logic.test.ts
-import { decideVerification, plateFormatPlausible, type AiObservation } from './logic.ts';
+import { compareNames, decideVerification, plateFormatPlausible, type AiObservation } from './logic.ts';
 
 function assert(cond: boolean, msg: string) {
   if (!cond) throw new Error(msg);
@@ -69,4 +69,13 @@ Deno.test('verso illisible ⇒ a_renvoyer', () => {
 Deno.test('verso incohérent ⇒ admin, jamais valide auto', () => {
   const r = decideVerification({ ...parfait, idBackCoherent: false }, '1234 AB 01');
   assert(r.decision === 'a_verifier_admin', r.decision);
+});
+
+Deno.test('nom comparé en code : accents/ordre indifférents, injection sans effet', () => {
+  assert(compareNames('Konan Marc', 'MARC KONAN') === 'exact', 'ordre');
+  assert(compareNames('Aïcha Traoré', 'TRAORE AICHA') === 'exact', 'accents');
+  assert(compareNames('Konan Marc Arnaud', 'KONAN MARC') === 'partiel', 'partiel');
+  assert(compareNames('Konan Marc', 'AUTRE PERSONNE') === 'different', 'different');
+  assert(compareNames('Konan Marc', '') === 'illisible', 'vide');
+  assert(compareNames('', 'KONAN MARC') === 'illisible', 'compte vide');
 });

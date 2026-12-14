@@ -43,14 +43,45 @@ CGU/confidentialité et à la page de présentation.
    dans un message :
    - Dashboard Supabase → Edge Functions → Secrets → `GEMINI_API_KEY` = la clé
    - ou CLI : `supabase secrets set GEMINI_API_KEY=... --project-ref qvnhtxsyyjlzgujxhwap`
-   - optionnel : `GEMINI_MODEL` (défaut `gemini-2.5-flash`)
+   - optionnel : `GEMINI_MODEL` (défaut **`gemini-3.5-flash-lite`** — ne pas
+     remettre `gemini-2.5-flash`, fermé aux nouveaux projets : 404 systématique)
    Sans cette clé, tout fonctionne en repli « vérification par l'admin ».
 3. **Edge Function** : déployer `verify-courier-documents`
    (`supabase functions deploy verify-courier-documents --project-ref qvnhtxsyyjlzgujxhwap`,
    ou via le Dashboard : Edge Functions → Deploy new function, coller
-   `index.ts` + `logic.ts`). JWT requis (pas de `--no-verify-jwt`).
+   `index.ts` + `logic.ts`). JWT requis : épinglé dans
+   `supabase/config.toml` (`verify_jwt = true`, pas de `--no-verify-jwt`).
 4. **App** : republier le ZIP (AI Studio Upload Zip + Publish, puis sync
    GitHub → Vercel comme d'habitude).
 5. **Test réel** : un dossier test avec vraie photo + vraie pièce →
    badge automatique ou passage admin selon le score ; vérifier la trace
    dans l'admin (méthode IA, score, raisons).
+
+## Protections (audit n°2 du 14 déc. 2026, C5/C6/C7)
+
+- **Modèle par défaut `gemini-3.5-flash-lite`** dans le code : un
+  redéploiement sans secret `GEMINI_MODEL` ne retombe plus sur un modèle
+  fermé (404). Le secret peut rester, il doit valoir la même chose.
+- **Refus admin non contournable** : si Marc a refusé le dossier
+  (`verification_status='refuse'` ou `verification_refused_at`), l'IA ne
+  relance aucun contrôle sur le même dossier. Le livreur doit renvoyer un
+  dossier **changé** (nouvelle photo/pièce : le SQL réinitialise alors le
+  statut) ou Marc lève le refus. Le hash du dossier est revérifié après
+  l'appel Gemini : un dossier modifié pendant le contrôle ne reçoit
+  jamais la décision prise sur l'ancien.
+- **Compteur anti-abus par réservation** : la trace de l'essai est
+  insérée avant l'appel Gemini puis comptée (5 / 24 h / livreur) ; les
+  requêtes simultanées ne passent plus toutes, et un compteur illisible
+  bloque prudemment (repli admin, aucun appel). Durcissement SQL futur
+  possible : RPC de réservation atomique + alignement de
+  `ai_verification_attempts_today` sur `details.count_attempt`.
+- **Erreurs Gemini transitoires non comptées** : 429/404/5xx, clé
+  invalide (403), timeout 30 s, réseau, réponse illisible ⇒ repli admin
+  **enregistré** mais essai **non brûlé** (`count_attempt=false`).
+- **« Validé » seulement si prouvé** : le retour de
+  `ai_record_verification` est lu et `verified=true` relu en base avant
+  d'annoncer le badge au livreur.
+- **Anti-injection** : nom/plaque délimités et nettoyés dans le prompt,
+  consigne d'ignorer toute instruction dans les images, et concordance du
+  nom tranchée **en code** (`compareNames`) à partir du nom lu sur la
+  pièce — le modèle ne peut pas fabriquer un « nom exact ».

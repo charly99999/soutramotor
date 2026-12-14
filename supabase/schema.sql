@@ -39,7 +39,8 @@ exception when duplicate_object then null; end $$;
 
 do $$ begin
   create type delivery_status as enum
-    ('en_attente', 'acceptee', 'recuperee', 'en_route', 'livree', 'annulee');
+    ('en_attente', 'acceptee', 'recuperee', 'en_route', 'livree', 'annulee',
+     'a_restituer');
 exception when duplicate_object then null; end $$;
 
 do $$ begin
@@ -116,7 +117,8 @@ create table if not exists public.deliveries (
   price                 integer not null check (price >= 0),  -- FCFA, 100 % livreur
   recipient_name        text not null,
   recipient_phone       text not null,
-  confirmation_code     text not null,          -- code à 4 chiffres (vérifié par RPC)
+  confirmation_code     text not null,          -- code à 6 chiffres, généré serveur (vérifié par RPC)
+  restitution_reason    text,                   -- motif si statut a_restituer
   status                delivery_status not null default 'en_attente',
   created_at            timestamptz not null default now(),
   accepted_at           timestamptz,

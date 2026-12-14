@@ -109,9 +109,17 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Centre / zoom (changement de ville)
+  // Centre / zoom : seulement si le centre bouge VRAIMENT (changement de
+  // ville), pas à chaque nouvelle position GPS — la carte ne doit pas se
+  // recentrer toute seule pendant que l'utilisateur la regarde.
+  const lastCenterRef = useRef<{ lat: number; lng: number } | null>(null);
   useEffect(() => {
-    if (mapRef.current && !fitRoute) {
+    if (!mapRef.current || fitRoute) return;
+    const prev = lastCenterRef.current;
+    lastCenterRef.current = { lat: center.lat, lng: center.lng };
+    if (!prev) return;
+    const movedKm = Math.hypot(center.lat - prev.lat, center.lng - prev.lng) * 111;
+    if (movedKm > 5) {
       mapRef.current.setView([center.lat, center.lng], zoom, { animate: true });
     }
   }, [center.lat, center.lng, zoom, fitRoute]);

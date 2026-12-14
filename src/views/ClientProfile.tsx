@@ -8,7 +8,7 @@ import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
 import type { AddressLabel, Delivery } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { geocodeAddress } from '../lib/geo';
-import { supabase, syntheticEmail } from '../lib/supabase';
+import { frenchServerError, supabase, syntheticEmail } from '../lib/supabase';
 import { CITIES } from '../data';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
 
@@ -16,9 +16,9 @@ import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
 type AnyRow = Record<string, any>;
 function errText(e: unknown): string {
   if (!e) return 'Erreur inconnue.';
-  if (typeof e === 'string') return e;
+  if (typeof e === 'string') return frenchServerError(e, e);
   const o = e as AnyRow;
-  return String(o.message ?? o.error_description ?? o.details ?? JSON.stringify(e));
+  return frenchServerError(o.message ?? o.error_description ?? o.details ?? e);
 }
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
@@ -94,19 +94,19 @@ const REPORT_CATEGORIES = [
 const FAQ: { q: string; a: string }[] = [
   {
     q: 'Comment fonctionne SOUTRAMOTOR ?',
-    a: 'Vous créez une demande de livraison (point de retrait, destination, colis) : le prix est calculé automatiquement selon la distance. Un livreur abonné accepte votre demande, récupère le colis et vous le suivez en temps réel sur la carte jusqu’à la remise.',
+    a: 'Vous créez une demande de livraison (point de retrait, destination, colis) : le prix final est calculé automatiquement et affiché avant confirmation. Un livreur abonné accepte votre demande, récupère le colis et vous suivez sa position sur la carte quand il partage son GPS (si le GPS s’arrête, l’application le dit au lieu d’inventer une position).',
   },
   {
-    q: 'À quoi sert le code de confirmation à 4 chiffres ?',
+    q: 'À quoi sert le code de confirmation à 6 chiffres ?',
     a: 'C’est la preuve de livraison. Quand vous publiez une demande, l’application génère un code : communiquez-le au destinataire. Le livreur doit le saisir à la remise pour clôturer la course. Sans ce code (ou votre confirmation de réception), la livraison n’est pas considérée comme terminée.',
   },
   {
     q: 'Le destinataire a perdu le code, que faire ?',
-    a: 'Le code reste visible en permanence dans le détail de votre livraison. Si le livreur est bloqué, vous pouvez aussi clôturer vous-même la course avec le bouton « Confirmer la réception » dans le détail de la livraison.',
+    a: 'Le code reste visible dans le détail de votre livraison tant qu’elle n’est pas terminée (il est masqué après la livraison). Si la saisie est bloquée après 5 codes incorrects, vous pouvez la déverrouiller depuis le détail. Une fois le colis récupéré par le livreur, vous pouvez aussi confirmer la réception vous-même si le colis est arrivé.',
   },
   {
     q: 'Comment partager le suivi avec le destinataire ?',
-    a: 'Dans le détail d’une livraison en cours, touchez « Partager le suivi » : le destinataire reçoit un lien WhatsApp qui affiche, sans compte, le statut de la livraison et la position du livreur en direct.',
+    a: 'Dans le détail d’une livraison en cours, touchez « Partager le suivi » : le destinataire reçoit un lien WhatsApp qui affiche, sans compte, le statut de la livraison et la position du livreur quand il partage son GPS.',
   },
   {
     q: 'Que se passe-t-il si un livreur annule ma course ?',
@@ -114,11 +114,11 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Combien coûte une livraison ?',
-    a: 'Le prix est fixé par l’application : 600 F de prise en charge + 90 F par kilomètre (distance routière), minimum 800 F. Il est affiché avant la publication et ne change plus ensuite. 100 % du prix revient au livreur : SOUTRAMOTOR ne prend aucune commission.',
+    a: 'Le prix est fixé par l’application selon la distance, minimum 800 F en standard (1 200 F en urgent). Le prix final est affiché avant la publication : c’est celui qui sera enregistré, il ne change plus ensuite. 100 % du prix revient au livreur : SOUTRAMOTOR ne prend aucune commission.',
   },
   {
     q: 'Comment devenir livreur ?',
-    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil, complétez votre dossier (plaque, ville, zone, photo, pièce d’identité), puis activez l’abonnement de 2 000 F/mois. Le badge « Vérifié » n’est accordé qu’après contrôle de vos documents par notre équipe. Vous pourrez alors accepter les demandes des clients, sans aucune commission sur vos courses.',
+    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil et complétez votre dossier (plaque, ville, zone, photo, pièce d’identité recto + verso). La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge « Vérifié » accordé, activez l’abonnement de 2 000 F/mois pour accepter des courses, sans aucune commission.',
   },
   {
     q: 'Un problème avec une livraison ?',
@@ -137,7 +137,8 @@ const FAQ: { q: string; a: string }[] = [
 export default function ClientProfile({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile, logout } = useStore();
   const [section, setSection] = useState<Section>('menu');
-  useDeliveryNotifications();
+  // Notifications montées une seule fois au niveau App (avant : doublées
+  // ici, chaque changement de statut alertait deux fois).
   void state;
 
   if (!currentProfile) return null;
@@ -934,7 +935,7 @@ function SecuritySection() {
       } else {
         throw new Error('configuration serveur manquante');
       }
-      setEmailMsg('✅ E-mail de récupération enregistré. Il servira à prouver que le compte est à vous si vous perdez votre mot de passe.');
+      setEmailMsg('✅ E-mail de récupération enregistré dans votre profil. Attention : aucun lien automatique ne peut y être envoyé (votre compte est identifié par votre téléphone) — il servira de preuve d’identité auprès du support. Votre connexion par téléphone ne change pas.');
     } catch (e) {
       setEmailMsg(`Enregistrement impossible pour le moment : ${errText(e)}. Votre e-mail n’est pas encore sauvegardé — réessayez plus tard ou transmettez-le au support WhatsApp.`);
     } finally {
@@ -1044,7 +1045,7 @@ function SecuritySection() {
           <KeyRound className="w-4 h-4" /> Le code de confirmation
         </div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
-          Chaque livraison génère un <b className="text-white">code à 4 chiffres</b>, visible dans le
+          Chaque livraison génère un <b className="text-white">code à 6 chiffres</b>, visible dans le
           détail de la livraison. Communiquez-le uniquement au destinataire du colis : le livreur
           doit le saisir à la remise, et c’est ce code — vérifié par nos serveurs — qui clôture la course.
         </p>
@@ -1063,7 +1064,7 @@ function SecuritySection() {
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
           Le bouton « Partager le suivi » (détail d’une livraison) envoie au destinataire un lien
           personnel et unique. Il affiche uniquement le statut de la livraison, les adresses et la
-          position du livreur en direct — <b>jamais</b> votre code de confirmation ni vos autres
+          position du livreur quand il partage son GPS — <b>jamais</b> votre code de confirmation ni vos autres
           livraisons. Ne partagez ce lien qu’avec les personnes concernées par la livraison.
         </p>
       </div>
@@ -1134,7 +1135,7 @@ function BecomeCourierSection() {
         if (res === false) throw new Error('dossier refusé par le serveur');
       }
       setDone(true);
-      setMsg('✅ Dossier livreur enregistré sur ce même compte. Déconnectez-vous puis reconnectez-vous avec le même numéro : si l’écran livreur n’apparaît pas encore, notre équipe doit d’abord activer le rôle et contrôler vos documents — contactez le support WhatsApp avec votre numéro. Le badge « Vérifié » n’est accordé qu’après ce contrôle, et l’abonnement de 2 000 F/mois s’active dans l’onglet Abonnement.');
+      setMsg('✅ Dossier livreur enregistré sur ce même compte, avec le même numéro. La vérification automatique est lancée : dès que le badge « Vérifié » est accordé, activez l’abonnement de 2 000 F/mois dans l’espace livreur pour passer en ligne. Aucun paiement n’est demandé avant validation.');
     } catch (e) {
       setMsg(`Enregistrement impossible : ${errText(e)}. Votre compte client reste intact. Réessayez, ou envoyez votre dossier au support WhatsApp (plaque, ville, zone, photo, pièce) en précisant votre numéro de compte : l’équipe rattachera le dossier à ce même compte.`);
     } finally {
@@ -1233,7 +1234,7 @@ function LegalSection() {
     {
       title: '3. Livraisons et code de confirmation',
       body: [
-        'Chaque livraison génère un code de confirmation à 4 chiffres, à communiquer uniquement au destinataire. La saisie du code par le livreur à la remise, ou la confirmation de réception par le client, clôture la course. Ne transportez pas de produits interdits par la loi, dangereux, ou dont la valeur n’a pas été déclarée au livreur ; déclarez honnêtement le contenu du colis.',
+        'Chaque livraison génère un code de confirmation à 6 chiffres, à communiquer uniquement au destinataire. La saisie du code par le livreur à la remise, ou la confirmation de réception par le client, clôture la course. Ne transportez pas de produits interdits par la loi, dangereux, ou dont la valeur n’a pas été déclarée au livreur ; déclarez honnêtement le contenu du colis.',
         'En cas de problème (retard, colis perdu ou abîmé, code bloqué), signalez-le dans l’application ou au support WhatsApp le plus tôt possible, avec la livraison concernée.',
       ],
     },

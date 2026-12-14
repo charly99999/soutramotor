@@ -76,7 +76,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa 🇨🇮
             </p>
             <p className="text-white/85 text-sm leading-relaxed mt-2 max-w-md mx-auto">
-              Envoie ton colis en quelques minutes et suis le livreur sur la carte quand il partage
+              Envoie ton colis et suis le livreur sur la carte quand il partage
               sa position GPS. Pour les livreurs : tu gardes <b className="text-white">100 % du prix de tes courses</b>.
             </p>
           </div>
@@ -177,8 +177,8 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             <Step
               n={1}
               icon={Smartphone}
-              title="Inscris-toi en 2 minutes"
-              text="Numéro de téléphone et mot de passe, puis ton profil livreur : moto, plaque, photo et pièce d’identité. Active ton abonnement de 2 000 F par MTN Money ou Wave."
+              title="Inscris-toi et envoie ton dossier"
+              text="Numéro de téléphone et mot de passe, puis ton dossier livreur : moto, plaque, photo et pièce d’identité recto + verso. La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge accordé, active ton abonnement de 2 000 F par MTN Money ou Wave."
             />
             <Step
               n={2}
@@ -224,7 +224,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
               n={3}
               icon={ClipboardCheck}
               title="Code de confirmation à la remise"
-              text="Tu transmets ton code au destinataire, qui le donne au livreur à la remise : le livreur le saisit pour valider la livraison. Une photo de preuve du colis remis peut aussi être demandée. Ensuite, tu peux noter ton livreur."
+              text="Tu transmets ton code au destinataire, qui le donne au livreur à la remise : le livreur le saisit pour valider la livraison. Le livreur peut aussi ajouter une photo du colis remis comme preuve. Ensuite, tu peux noter ton livreur."
             />
           </div>
           <button

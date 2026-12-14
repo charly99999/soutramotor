@@ -109,3 +109,40 @@ export async function fetchPublicTracking<T = Record<string, unknown>>(
   if (error) return null;
   return (data as T) ?? null;
 }
+
+/**
+ * Traduit une erreur serveur (souvent en anglais technique) en français
+ * simple affichable à l'utilisateur. Le détail technique reste en console
+ * pour le diagnostic, jamais à l'écran (audit : erreurs brutes montrées).
+ */
+export function frenchServerError(error: unknown, fallback = 'Une erreur est survenue. Réessaie dans un instant.'): string {
+  if (!error) return fallback;
+  const raw = typeof error === 'string'
+    ? error
+    : String((error as { message?: string }).message ?? '');
+  const msg = raw.toLowerCase();
+  if (typeof console !== 'undefined' && raw) {
+    console.warn('[SOUTRAMOTOR] erreur serveur:', raw);
+  }
+  if (/fetch|network|failed to|load failed|timeout|timed out|connexion/.test(msg)) {
+    return 'Problème de connexion : vérifie ton internet puis réessaie.';
+  }
+  if (/permission denied|row-level security|rls|not authorized|unauthorized|jwt|42501/.test(msg)) {
+    return 'Cette action n’est pas autorisée pour ton compte. Reconnecte-toi, et si ça persiste contacte le support.';
+  }
+  if (/duplicate key|unique|23505|already exists/.test(msg)) {
+    return 'Cet élément existe déjà : vérifie les informations saisies.';
+  }
+  if (/does not exist|could not find|schema cache|pgrst|42883|42703/.test(msg)) {
+    return 'Le serveur est en cours de mise à jour : réessaie dans quelques minutes.';
+  }
+  if (/invalid login credentials|invalid credentials/.test(msg)) {
+    return 'Numéro ou mot de passe incorrect.';
+  }
+  if (/rate limit|too many/.test(msg)) {
+    return 'Trop de tentatives : patiente une minute puis réessaie.';
+  }
+  // Message déjà en français (levé par notre code) : on le garde tel quel.
+  if (/[àâäéèêëîïôöùûüç]/i.test(raw) && !/error|failed|invalid/i.test(raw)) return raw;
+  return fallback;
+}
