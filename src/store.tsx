@@ -2324,6 +2324,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             case 'incomplete_dossier': return 'Dossier incomplet : ajoute ta photo et ta pièce d’identité recto ET verso pour passer en ligne.';
             case 'not_verified': return 'Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « identité vérifiée » sera accordé. Aucun paiement ne t’est demandé avant.';
             case 'no_active_subscription': return 'Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) pour passer en ligne et recevoir des demandes.';
+            case 'gps_required': return 'Ta position GPS n’a pas été confirmée par le serveur. Active la localisation, attends une position récente et réessaie.';
             default:
               return result.startsWith('__error__:')
                 ? result.slice('__error__:'.length)
@@ -2372,6 +2373,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         const fix = located.fix;
         handleFix(fix.lat, fix.lng, fix.at, fix.accuracyM);
+        // Publier le vrai fix AVANT le passage en ligne : le serveur
+        // refuse désormais une disponibilité sans position récente.
+        const positionSynced = await sendHeartbeat(fix.lat, fix.lng);
+        if (!positionSynced) {
+          setGpsStatus('unavailable');
+          setGpsError('La position GPS n’a pas été confirmée par le serveur. Vérifie ta connexion et réessaie.');
+          return 'Tu n’es pas en ligne : la position GPS n’a pas été confirmée par le serveur. Réessaie.';
+        }
         const result = await callServer();
         const problem = explain(result);
         if (problem) {
