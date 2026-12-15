@@ -86,19 +86,43 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
     if (!containerRef.current || mapRef.current) return;
     const initialCenter = validPoint(center) ? center : { lat: 5.3599, lng: -4.0083 };
     const map = L.map(containerRef.current, { zoomControl: false }).setView([initialCenter.lat, initialCenter.lng], zoom);
-    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '© OpenStreetMap',
-      maxZoom: 19,
-    });
-    let errors = 0;
-    tiles.on('tileerror', () => {
-      errors += 1;
-      // Quelques erreurs isolées sont normales ; un échec massif = carte KO.
-      if (errors >= 4) setTilesFailed(true);
-    });
-    tiles.on('tileload', () => { setTilesLoaded(true); });
-    tiles.on('load', () => { setTilesLoaded(true); setTilesFailed(false); });
-    tiles.addTo(map);
+    // Trois fournisseurs de tuiles en secours : si le premier ne répond
+    // pas (réseau mobile ivoirien, coupure), la carte bascule d'elle-même
+    // au lieu de rester grise. Couverture : toute la Côte d'Ivoire, rues
+    // d'Abidjan incluses, jusqu'au zoom 20 (niveau rue).
+    const PROVIDERS: { url: string; attribution: string }[] = [
+      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap' },
+      { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', attribution: '© OpenStreetMap France' },
+      { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attribution: '© OpenStreetMap, © CARTO' },
+    ];
+    let providerIndex = 0;
+    let tileErrors = 0;
+    let tiles: ReturnType<typeof L.tileLayer> | null = null;
+    const mountTiles = (index: number) => {
+      if (tiles) { map.removeLayer(tiles); tiles = null; }
+      const p = PROVIDERS[index];
+      const layer = L.tileLayer(p.url, {
+        attribution: p.attribution,
+        maxZoom: 20,
+        minZoom: 3,
+      });
+      tileErrors = 0;
+      layer.on('tileerror', () => {
+        tileErrors += 1;
+        // Quelques erreurs isolées sont normales ; un échec massif = on
+        // change de fournisseur, et seulement après le dernier on alerte.
+        if (tileErrors >= 4 && providerIndex < PROVIDERS.length - 1) {
+          providerIndex += 1;
+          mountTiles(providerIndex);
+        } else if (tileErrors >= 4) {
+          setTilesFailed(true);
+        }
+      });
+      layer.on('tileload', () => { setTilesLoaded(true); setTilesFailed(false); });
+      layer.addTo(map);
+      tiles = layer;
+    };
+    mountTiles(0);
     // Si aucune tuile n’est arrivée après 12 s, on le dit honnêtement.
     const tileTimeout = window.setTimeout(() => {
       setTilesLoaded((loaded) => {
