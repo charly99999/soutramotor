@@ -605,14 +605,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
       success?: boolean;
       code?: number;
       message?: string;
-      data?: { id?: string; checkout_url?: string; status?: string };
+      data?: { id?: string | number; checkout_url?: string; status?: string };
     } | null;
     const sessionData = envelope?.data ?? null;
+    // Id parfois numérique côté SasPay : normalisé en chaîne avant
+    // insertion (colonne text) et comparaisons strictes.
+    const sessionId = normalizeRef(sessionData?.id);
+    const checkoutUrl = sessionData?.checkout_url;
     if (
       !createResponse.ok ||
       envelope?.success !== true ||
-      !sessionData?.id ||
-      !isValidCheckoutUrl(sessionData.checkout_url)
+      !sessionId ||
+      !isValidCheckoutUrl(checkoutUrl)
     ) {
       console.error(
         'saspay-create-checkout: échec création session ou URL invalide',
@@ -628,17 +632,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // au livreur : on échoue ici et l'URL n'est jamais remise (session
     // orpheline non payée, elle expirera chez SasPay).
     const { error: sessionError } = await admin.from('saspay_sessions').insert({
-      session_id: sessionData.id,
+      session_id: sessionId,
       courier_id: user.id,
       amount: SUBSCRIPTION_PRICE_FCFA,
       currency: SASPAY_CURRENCY,
       status: 'pending',
-      checkout_url: sessionData.checkout_url,
+      checkout_url: checkoutUrl,
     });
     if (sessionError) {
       console.error(
         'saspay-create-checkout: session non journalisée (URL non remise)',
-        sessionData.id,
+        sessionId,
         sessionError,
       );
       // Index unique « 1 pending par livreur » : une session pending a
@@ -664,16 +668,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return alreadyPending();
     }
     const winner = rivals[0];
-    if (winner.session_id !== sessionData.id) {
+    if (winner.session_id !== sessionId) {
       const { error: dupErr } = await admin.rpc('saspay_mark_session_terminal', {
-        p_session_id: sessionData.id,
+        p_session_id: sessionId,
         p_saspay_status: 'CANCELLED',
         p_source: 'checkout_duplicate_never_delivered',
       });
       if (dupErr) {
         console.error(
           'saspay-create-checkout: session doublon non marquée cancelled',
-          sessionData.id, dupErr,
+          sessionId, dupErr,
         );
       }
       if (isValidCheckoutUrl(winner.checkout_url)) {
@@ -690,8 +694,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     return json(req, {
       status: 'checkout_created',
-      checkout_url: sessionData.checkout_url,
-      session_id: sessionData.id,
+      checkout_url: checkoutUrl,
+      session_id: sessionId,
       reused: false,
       suspended: false,
     });

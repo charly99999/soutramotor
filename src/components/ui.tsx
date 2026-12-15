@@ -55,7 +55,7 @@ export function RefreshButton({ className = '' }: { className?: string }) {
     }
   };
   return (
-    <span className={`inline-flex flex-col items-end gap-1 ${className}`}>
+    <span className={`inline-flex flex-col items-end gap-1 shrink-0 ${className}`}>
       <button
         type="button"
         onClick={() => void onClick()}

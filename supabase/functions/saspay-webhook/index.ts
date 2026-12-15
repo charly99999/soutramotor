@@ -292,12 +292,18 @@ async function fetchSessionStatus(
         transaction_reference?: string | null;
       };
     } | null;
-    if (!envelope?.data?.status) return { kind: 'transient_error' };
+    if (typeof envelope?.data?.status !== 'string' || !envelope.data.status.trim()) {
+      return { kind: 'transient_error' };
+    }
     return {
       kind: 'ok',
       status: envelope.data.status.trim().toUpperCase(),
-      transaction_id: envelope.data.transaction_id ?? null,
-      transaction_reference: envelope.data.transaction_reference ?? null,
+      // Références parfois numériques côté SasPay : normalisées en
+      // chaîne, sinon la comparaison stricte avec l'événement signé
+      // raterait le rapprochement et SasPay réessaierait sans fin.
+      transaction_id: normalizeRef(envelope.data.transaction_id) || null,
+      transaction_reference:
+        normalizeRef(envelope.data.transaction_reference) || null,
     };
   } catch {
     return { kind: 'transient_error' };
@@ -472,9 +478,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   } catch {
     return json({ error: 'Corps JSON illisible.' }, 400);
   }
+  // JSON valide mais pas un objet (null, tableau…) : refus propre,
+  // jamais un crash non rattrapé que SasPay réessaierait sans fin.
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return json({ error: 'Corps JSON illisible.' }, 400);
+  }
   const event = typeof payload.event === 'string' ? payload.event : '';
   const eventLower = event.toLowerCase();
-  const data = payload.data ?? {};
+  const data = payload.data && typeof payload.data === 'object' &&
+      !Array.isArray(payload.data)
+    ? payload.data
+    : {};
   const transactionId = normalizeRef(data.id).slice(0, 200);
   const transactionReference = normalizeRef(data.reference).slice(0, 200);
   const amountNumber =

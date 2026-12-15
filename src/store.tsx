@@ -1257,7 +1257,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => ({
       ...s,
       couriers: s.couriers.map((x) =>
-        x.id === me.id ? { ...x, position: { lat, lng }, positionUpdatedAt: nowIso, positionAccuracyM: accuracy, lastSeenAt: nowIso } : x,
+        x.id === me.id ? { ...x, position: { lat, lng }, positionUpdatedAt: nowIso, positionAccuracyM: accuracy } : x,
       ),
       deliveries: s.deliveries.map((d) =>
         d.courierId === me.id && d.status === 'en_route'
@@ -1270,7 +1270,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           : d,
       ),
     }));
-    if (at - Date.now() <= 5_000 && Date.now() - lastPosSentRef.current >= POSITION_SEND_MS) {
+    // Transmission seulement en ligne ou en course (promesse affichée au
+    // livreur) : le fix de contrôle avant « Passer en ligne » ne part pas
+    // au serveur tant que le passage en ligne n'est pas confirmé — c'est
+    // setOnline qui envoie alors explicitement le heartbeat.
+    const meCourier = stateRef.current.couriers.find((x) => x.id === me.id);
+    const gpsTransmissible = Boolean(meCourier?.online)
+      || stateRef.current.deliveries.some(
+        (d) => d.courierId === me.id && ACTIVE_STATUSES.includes(d.status),
+      );
+    if (gpsTransmissible && at - Date.now() <= 5_000 && Date.now() - lastPosSentRef.current >= POSITION_SEND_MS) {
       lastPosSentRef.current = Date.now();
       void sendHeartbeat(lat, lng);
     }

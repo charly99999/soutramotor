@@ -1312,19 +1312,19 @@ function BecomeCourierSection() {
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
             {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => void pick(e.target.files?.[0], setPhoto, 'Photo')} />
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setPhoto, 'Photo'); }} />
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce RECTO *</span>
             {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => void pick(e.target.files?.[0], setIdCard, 'Pièce recto')} />
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCard, 'Pièce recto'); }} />
           </label>
           <label className="block col-span-2">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce VERSO * (retournez votre pièce)</span>
             {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => void pick(e.target.files?.[0], setIdCardBack, 'Pièce verso')} />
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCardBack, 'Pièce verso'); }} />
           </label>
         </div>
         <p className="text-[11px] text-neutral-400 leading-relaxed">

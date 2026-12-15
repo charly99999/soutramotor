@@ -184,11 +184,11 @@ export function CourierRegister() {
             <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
           </button>
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
           <input ref={idRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
           <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
         </div>
         <GeminiDisclosure />
 
@@ -295,11 +295,11 @@ function CompleteCourierDocs() {
           <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
         </button>
         <input ref={photoRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setPhotoUrl, setError)} />
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
         <input ref={idRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardUrl, setError)} />
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
         <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], setIdCardBackUrl, setError)} />
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
       </div>
       <div className="mt-3"><GeminiDisclosure /></div>
       {notice && <p className="text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm font-semibold mt-3">{notice}</p>}
@@ -966,14 +966,28 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const shareMyPosition = async () => {
     if (!currentCourier.position) return;
     const link = buildShareLink(currentCourier.position, gpsStreet ?? 'Ma position', 'pickup');
-    const text = `📍 Ma localisation SOUTRAMOTOR : ${link}`;
+    // Position ancienne : le lien partagé le dit, il ne prétend pas
+    // être ta position actuelle.
+    const stale = !gpsReal;
+    const text = stale
+      ? `📍 Ma dernière position SOUTRAMOTOR (${positionAgeLabel(currentCourier.positionUpdatedAt)}, pas en direct) : ${link}`
+      : `📍 Ma localisation SOUTRAMOTOR : ${link}`;
+    setGpsShareNote('');
     try {
-      if (navigator.share) await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
-      else {
+      if (navigator.share) {
+        await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
+        if (stale) setGpsShareNote('⚠️ Lien partagé avec ta DERNIÈRE position connue (pas en direct) : le message le précise.');
+      } else {
         await navigator.clipboard.writeText(text);
-        setGpsShareNote('🔗 Lien de ta localisation copié : colle-le dans WhatsApp.');
+        setGpsShareNote(stale
+          ? '🔗 Lien copié — attention, c’est ta DERNIÈRE position connue (pas en direct), le texte copié le précise.'
+          : '🔗 Lien de ta localisation copié : colle-le dans WhatsApp.');
       }
-    } catch { /* partage annulé par l'utilisateur */ }
+    } catch (e) {
+      if ((e as { name?: string })?.name !== 'AbortError') {
+        setGpsShareNote(`Partage impossible sur cet appareil : copie ce lien manuellement — ${link}`);
+      }
+    }
   };
 
   return (
@@ -1530,7 +1544,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                     <div className="text-sm font-bold text-neutral-800 truncate">{d.dropoffLabel}</div>
                     <div className="text-xs text-neutral-500">{formatDateTime(d.deliveredAt)}</div>
                   </div>
-                  <span className="font-black text-green-700">+{formatPrice(d.price)}</span>
+                  <span className="font-black text-green-700 shrink-0 ml-2">+{formatPrice(d.price)}</span>
                 </div>
               ))}
             </div>
@@ -2165,11 +2179,11 @@ function CourierProfilePanel() {
           </p>
           <GeminiDisclosure />
           <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError); }} />
           <input ref={idRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], (v) => { setIdCardUrl(v); setDocsDirty(true); }, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardUrl(v); setDocsDirty(true); }, setError); }} />
           <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => e.target.files?.[0] && fileToDataUrl(e.target.files[0], (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError)} />
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError); }} />
         </div>
         {identityChanged && (
           <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">

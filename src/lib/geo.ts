@@ -1,5 +1,5 @@
 import type { DeliverySpeed, LatLng } from '../types';
-import { CITIES } from '../data';
+import { CITIES } from '../data.ts';
 
 // ─── Géographie SOUTRAMOTOR ───────────────────────────────────────────────────
 // 1) Dictionnaire intégré des communes / quartiers d'Abidjan et environs :

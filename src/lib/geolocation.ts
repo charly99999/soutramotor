@@ -60,7 +60,8 @@ export function geolocationFailure(
       code,
       message:
         'Localisation refusée : le navigateur a bloqué l’accès à ta position (tu as touché « Bloquer », ou c’est le réglage par défaut). ' +
-        'Pour l’autoriser : touche l’icône à gauche de l’adresse du site (cadenas / réglages du site) → « Localisation » → « Autoriser », puis réessaie « Me localiser ». ' +
+        'Pour l’autoriser : touche l’icône à gauche de l’adresse du site (cadenas / réglages du site) → « Localisation » → « Autoriser », puis ' +
+        (audience === 'client' ? 'réessaie « Me localiser ». ' : 'touche « Relancer le GPS » (ou « Passer en ligne »). ') +
         'Sur téléphone, vérifie aussi Réglages → Localisation (activée) et l’autorisation de l’application / du navigateur. ' +
         manualFallback(audience),
     };

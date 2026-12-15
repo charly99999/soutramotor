@@ -1412,8 +1412,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 value={code}
                 onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 inputMode="numeric"
+                autoComplete="one-time-code"
+                disabled={codeLocked}
                 placeholder="• • • • • •"
-                className="mt-2 w-full text-center text-3xl font-black tracking-[0.4em] border-2 border-neutral-200 rounded-xl py-3 outline-none focus:border-brand"
+                className="mt-2 w-full text-center text-3xl font-black tracking-[0.4em] border-2 border-neutral-200 rounded-xl py-3 outline-none focus:border-brand disabled:bg-neutral-100 disabled:text-neutral-400"
               />
               {codeLocked && (
                 <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 text-xs text-red-700 leading-relaxed">
@@ -1472,7 +1474,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => e.target.files?.[0] && onProofFile(e.target.files[0])}
+                  onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onProofFile(f); }}
                 />
                 {proofSent && <p className="text-xs font-semibold text-green-700 mt-2">✅ Photo de preuve bien enregistrée.</p>}
                 {proofError && <p className="text-xs font-semibold text-red-600 mt-2">{proofError}</p>}

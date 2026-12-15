@@ -105,6 +105,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } catch {
       return json(req, { error: 'Requête illisible.' }, 400);
     }
+    // JSON valide mais pas un objet (null, tableau, chaîne…) : 400,
+    // jamais un 500 sur payload.phone.
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return json(req, { error: 'Requête illisible.' }, 400);
+    }
 
     // ── Validation ──────────────────────────────────────────────────────────
     const national = normalizeCiPhone(payload.phone);

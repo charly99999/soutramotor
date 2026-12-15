@@ -105,3 +105,17 @@ Deno.test('checkout hosts extra : exact seulement, pas d’expansion', () => {
   assert(!isValidCheckoutUrl('https://nimporte.com/x', ['com']),
     '« com » n’ouvre pas tout');
 });
+Deno.test('preuve PAID : devise non-chaîne refusée sans crash', () => {
+  const r = validatePaidProof(
+    { amount: 2000, currency: 'XOF' },
+    // deno-lint-ignore no-explicit-any
+    { status: 'PAID', transactionReference: 'REF1', amount: 2000, currency: 123 as any },
+  );
+  assert(!r.ok && r.reason === 'currency_mismatch', 'devise numérique');
+  const r2 = validatePaidProof(
+    // deno-lint-ignore no-explicit-any
+    { amount: 2000, currency: 123 as any },
+    { status: 'PAID', transactionReference: 'REF1' },
+  );
+  assert(!r2.ok && r2.reason === 'session_currency_mismatch', 'session numérique');
+});

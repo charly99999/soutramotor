@@ -62,7 +62,10 @@ export function validatePaidProof(
   if (session.amount !== SUBSCRIPTION_PRICE_FCFA) {
     return { ok: false, reason: 'session_amount_mismatch' };
   }
-  if ((session.currency ?? '').trim().toUpperCase() !== SASPAY_CURRENCY) {
+  if (
+    typeof session.currency !== 'string' ||
+    session.currency.trim().toUpperCase() !== SASPAY_CURRENCY
+  ) {
     return { ok: false, reason: 'session_currency_mismatch' };
   }
   if (
@@ -73,7 +76,8 @@ export function validatePaidProof(
   }
   if (
     proof.currency !== null && proof.currency !== undefined &&
-    proof.currency.trim().toUpperCase() !== SASPAY_CURRENCY
+    (typeof proof.currency !== 'string' ||
+      proof.currency.trim().toUpperCase() !== SASPAY_CURRENCY)
   ) {
     return { ok: false, reason: 'currency_mismatch' };
   }

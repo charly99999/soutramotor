@@ -1,4 +1,4 @@
-// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 17) sur
+// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 18) sur
 // PostgreSQL embarqué (PGlite), avec scénarios comportementaux de
 // l'audit final : preuve SasPay exacte, sessions terminales, crédit
 // différé, refus admin non contournable, nom modifié, dispatch par
@@ -10,6 +10,11 @@
 // Rang 17 : pgcrypto pré-installé dans le schéma `extensions` comme sur
 // Supabase (voir bootstrap) + insert commande EXACT de l'app et toutes
 // les écritures directes de l'app en authenticated.
+// Rang 18 : default privileges Supabase posés AVANT la chaîne (GRANT
+// ALL tables/fonctions/séquences à anon/authenticated/service_role) —
+// sans eux, la simulation masquait le TRUNCATE résiduel d'authenticated
+// (la RLS ne bloque pas TRUNCATE) ; sondes TRUNCATE/colonnes sensibles/
+// futurs objets + parcours authenticated complet bout en bout.
 //
 // Prérequis (hors dépendances de l'app, à installer ponctuellement) :
 //   npm install --no-save @electric-sql/pglite
@@ -44,6 +49,7 @@ const CHAIN = [
   'migration_rang15_2026-12-14.sql',
   'migration_rang16_2026-12-14.sql',
   'migration_rang17_2026-12-15.sql',
+  'migration_rang18_2026-12-15.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -82,6 +88,19 @@ await db.exec(`
   create schema extensions;
   grant usage on schema extensions to anon, authenticated, service_role;
   create extension pgcrypto with schema extensions;
+  -- FIDÉLITÉ PRODUCTION (rang 18) : default privileges d'un projet
+  -- Supabase existant — tout nouvel objet public reçoit ALL pour
+  -- anon/authenticated/service_role. Posés AVANT la chaîne, comme en
+  -- production où ils préexistent aux migrations. Sans ceci, les
+  -- tables créées par la chaîne n'ont que les privilèges explicitement
+  -- accordés et le TRUNCATE/REFERENCES/TRIGGER/MAINTAIN résiduel
+  -- d'authenticated (invisible à la RLS) passe inaperçu.
+  alter default privileges in schema public
+    grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public
+    grant all on functions to anon, authenticated, service_role;
+  alter default privileges in schema public
+    grant all on sequences to anon, authenticated, service_role;
 `);
 // Session d'application des migrations comme le SQL Editor Supabase :
 // search_path inclut extensions (les migrations passent), mais les
@@ -89,10 +108,10 @@ await db.exec(`
 // l'exécution — c'est exactement l'écart qui a cassé la production.
 await db.exec(`set search_path = public, extensions`);
 for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
-// réapplication rang 17 (idempotence à sa place)
-await db.exec(readFileSync(ROOT + CHAIN[16], 'utf8'));
+// réapplication rang 18 (idempotence à sa place)
+await db.exec(readFileSync(ROOT + CHAIN[17], 'utf8'));
 await db.exec(`set search_path = public`);
-console.log('OK chaîne 1-17 + réapplication 17 (pgcrypto dans extensions)');
+console.log('OK chaîne 1-18 + réapplication 18 (pgcrypto dans extensions, default privileges Supabase)');
 // Le drapeau trusted posé en session par les migrations ne doit pas
 // fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
 // depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
@@ -617,7 +636,7 @@ catch (e) { orderErr = e.message; }
 check('réapplication rang 14 après rang 15 refusée',
   /déjà dépassée/.test(orderErr), orderErr.slice(0, 160));
 r = await one(`select max(rank) m from public.schema_migrations`);
-check('registre au rang 17', r.m === 17, JSON.stringify(r));
+check('registre au rang 18', r.m === 18, JSON.stringify(r));
 
 // ─── Sondes rang 16 (audit post-GPS) ───────────────────────────────────────
 // Avancement avec preuve : delAbj est acceptee par P_COURIER, sans GPS.
@@ -912,6 +931,371 @@ await directWrite('direct promo_codes update active admin', ADMIN,
   `update public.promo_codes set active=false where id='${promo17.id}'
     returning id`);
 await asOwner();
+
+
+// ─── Sondes rang 18 : privilèges résiduels (default privileges Supabase) ────
+// Bootstrap fidèle : GRANT ALL à anon/authenticated/service_role sur
+// tout nouvel objet public, posé AVANT la chaîne. Après 1→18, aucun
+// privilège destructeur/structurel ne doit rester aux rôles API, les
+// colonnes sensibles restent illisibles, et les futurs objets
+// n'héritent plus du trou.
+const pgNum = Number((await one(
+  `select current_setting('server_version_num') n`)).n);
+const destructive = pgNum >= 170000
+  ? ['truncate', 'references', 'trigger', 'maintain']
+  : ['truncate', 'references', 'trigger'];
+r = await one(`
+  select count(*)::int tables_n,
+    count(*) filter (where ${destructive.map((priv) =>
+      `has_table_privilege('authenticated', c.oid, '${priv}')`).join(' or ')})
+      ::int auth_bad,
+    count(*) filter (where ${destructive.map((priv) =>
+      `has_table_privilege('anon', c.oid, '${priv}')`).join(' or ')})
+      ::int anon_bad,
+    count(*) filter (where ${destructive.map((priv) =>
+      `has_table_privilege('public', c.oid, '${priv}')`).join(' or ')})
+      ::int public_bad
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind in ('r', 'p')`);
+check(`rang18 aucune table public en ${destructive.join('/')} pour anon/authenticated/public`,
+  r.auth_bad === 0 && r.anon_bad === 0 && r.public_bad === 0 && r.tables_n >= 26,
+  JSON.stringify(r));
+r = await one(`
+  select count(*)::int seq_n,
+    count(*) filter (where
+      has_sequence_privilege('anon', c.oid, 'usage')
+      or has_sequence_privilege('anon', c.oid, 'select')
+      or has_sequence_privilege('anon', c.oid, 'update')
+      or has_sequence_privilege('authenticated', c.oid, 'usage')
+      or has_sequence_privilege('authenticated', c.oid, 'select')
+      or has_sequence_privilege('authenticated', c.oid, 'update')
+      or has_sequence_privilege('public', c.oid, 'usage'))
+      ::int api_bad
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public' and c.relkind = 'S'`);
+check('rang18 séquences public fermées aux rôles API',
+  r.api_bad === 0, JSON.stringify(r));
+r = await one(`
+  select count(*)::int trigger_fn,
+    count(*) filter (where
+      has_function_privilege('anon', p.oid, 'execute')
+      or has_function_privilege('authenticated', p.oid, 'execute')
+      or has_function_privilege('public', p.oid, 'execute'))
+      ::int api_bad,
+    has_function_privilege('anon',
+      'public.refresh_courier_rating()', 'execute') refresh_anon,
+    has_function_privilege('authenticated',
+      'public.refresh_courier_rating()', 'execute') refresh_auth
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public'
+     and p.prorettype = 'pg_catalog.trigger'::regtype`);
+check('rang18 fonctions trigger (refresh incluse) inexécutables par les rôles API',
+  r.api_bad === 0 && r.trigger_fn >= 16 &&
+  r.refresh_anon === false && r.refresh_auth === false, JSON.stringify(r));
+r = await one(`select
+  has_function_privilege('anon',
+    'public.soutra_city_center(text)', 'execute') cc_anon,
+  has_function_privilege('anon',
+    'public.soutra_point_in_city(text,double precision,double precision)',
+    'execute') pic_anon,
+  has_function_privilege('anon',
+    'public.soutra_price_cap(double precision,text)', 'execute') cap_anon,
+  has_function_privilege('public',
+    'public.soutra_price_cap(double precision,text)', 'execute') cap_pub,
+  has_function_privilege('authenticated',
+    'public.soutra_city_center(text)', 'execute') cc_auth,
+  has_function_privilege('authenticated',
+    'public.soutra_point_in_city(text,double precision,double precision)',
+    'execute') pic_auth,
+  has_function_privilege('authenticated',
+    'public.soutra_price_cap(double precision,text)', 'execute') cap_auth,
+  has_function_privilege('anon',
+    'public.get_public_tracking(text)', 'execute') tracking_anon,
+  has_table_privilege('service_role', 'public.deliveries', 'truncate')
+    service_truncate`);
+check('rang18 helpers purs fermés à anon/public, authenticated conservé, tracking anon et service_role intacts',
+  r.cc_anon === false && r.pic_anon === false && r.cap_anon === false &&
+  r.cap_pub === false && r.cc_auth === true && r.pic_auth === true &&
+  r.cap_auth === true && r.tracking_anon === true &&
+  r.service_truncate === true, JSON.stringify(r));
+r = await one(`
+  select count(*)::int anon_defaults
+    from pg_default_acl d
+    cross join lateral aclexplode(d.defaclacl) a
+   where d.defaclnamespace = 'public'::regnamespace
+     and a.grantee = (select oid from pg_roles where rolname = 'anon')`);
+check('rang18 default privileges : plus aucun droit futur pour anon',
+  r.anon_defaults === 0, JSON.stringify(r));
+
+// TRUNCATE réel refusé en rôle API (pas seulement has_privilege) :
+// subscriptions, saspay_sessions, deliveries, couriers, profiles —
+// les tables nommées dans l'audit — en authenticated ET en anon.
+const denied = async (label, uid, role, sql) => {
+  await asRole(uid, role);
+  let err = '';
+  try { await db.exec(sql); } catch (e) { err = e.message; }
+  await asOwner();
+  check(label, /permission denied/i.test(err), err || 'aucune erreur');
+};
+for (const t of ['subscriptions', 'saspay_sessions', 'deliveries',
+                 'couriers', 'profiles']) {
+  await denied(`rang18 TRUNCATE ${t} refusé à authenticated`,
+    P_COURIER, 'authenticated', `truncate public.${t}`);
+}
+await denied('rang18 TRUNCATE deliveries refusé à anon',
+  null, 'anon', 'truncate public.deliveries');
+await denied('rang18 CREATE TRIGGER sur deliveries refusé à authenticated',
+  P_COURIER, 'authenticated',
+  `create trigger probe_rang18_trg before update on public.deliveries
+     for each row execute function public.refresh_courier_rating()`);
+
+// Colonnes sensibles toujours illisibles en direct (authenticated/anon).
+await denied('rang18 confirmation_code illisible en direct (authenticated)',
+  P_CLIENT, 'authenticated',
+  'select confirmation_code from public.deliveries limit 1');
+await denied('rang18 tracking_token illisible en direct (authenticated)',
+  P_CLIENT, 'authenticated',
+  'select tracking_token from public.deliveries limit 1');
+await denied('rang18 recipient_phone illisible en direct (authenticated)',
+  P_CLIENT, 'authenticated',
+  'select recipient_phone from public.deliveries limit 1');
+await denied('rang18 profiles.phone illisible en direct (authenticated)',
+  P_CLIENT, 'authenticated',
+  'select phone from public.profiles limit 1');
+await denied('rang18 pièce/photo livreur illisibles en direct (authenticated)',
+  P_CLIENT, 'authenticated',
+  'select photo_url, id_card_url, id_card_back_url from public.couriers limit 1');
+await denied('rang18 deliveries illisible en direct (anon)',
+  null, 'anon', 'select id from public.deliveries limit 1');
+await denied('rang18 subscriptions illisible en direct (anon)',
+  null, 'anon', 'select courier_id from public.subscriptions limit 1');
+
+// Futurs objets : créés après le rang 18 par le rôle propriétaire, ils
+// ne doivent plus hériter du GRANT ALL Supabase.
+await asOwner();
+await db.exec(`
+  create table public.probe_rang18_future (id integer);
+  create sequence public.probe_rang18_future_seq;
+  create function public.probe_rang18_future_fn() returns integer
+    language sql as $$ select 1 $$;`);
+r = await one(`select
+  has_table_privilege('anon', 'public.probe_rang18_future', 'select') t_anon_sel,
+  has_table_privilege('anon', 'public.probe_rang18_future', 'truncate') t_anon_trunc,
+  has_table_privilege('authenticated', 'public.probe_rang18_future', 'select') t_auth_sel,
+  has_table_privilege('authenticated', 'public.probe_rang18_future', 'insert') t_auth_ins,
+  has_table_privilege('authenticated', 'public.probe_rang18_future', 'update') t_auth_upd,
+  has_table_privilege('authenticated', 'public.probe_rang18_future', 'delete') t_auth_del,
+  ${destructive.map((priv) =>
+    `has_table_privilege('authenticated', 'public.probe_rang18_future', '${priv}') t_auth_${priv}`).join(',\n  ')},
+  has_sequence_privilege('anon', 'public.probe_rang18_future_seq', 'usage') s_anon,
+  has_sequence_privilege('authenticated', 'public.probe_rang18_future_seq', 'usage') s_auth,
+  has_sequence_privilege('service_role', 'public.probe_rang18_future_seq', 'usage') s_service,
+  has_function_privilege('anon', 'public.probe_rang18_future_fn()', 'execute') f_anon,
+  has_function_privilege('public', 'public.probe_rang18_future_fn()', 'execute') f_pub,
+  has_function_privilege('authenticated', 'public.probe_rang18_future_fn()', 'execute') f_auth,
+  has_function_privilege('service_role', 'public.probe_rang18_future_fn()', 'execute') f_service`);
+check('rang18 futurs objets : anon rien, authenticated RLS sans destructeur, séquence fermée, fonction RPC conservée',
+  r.t_anon_sel === false && r.t_anon_trunc === false &&
+  r.t_auth_sel === true && r.t_auth_ins === true &&
+  r.t_auth_upd === true && r.t_auth_del === true &&
+  destructive.every((priv) => r[`t_auth_${priv}`] === false) &&
+  r.s_anon === false && r.s_auth === false && r.s_service === true &&
+  r.f_anon === false && r.f_pub === false &&
+  r.f_auth === true && r.f_service === true, JSON.stringify(r));
+await db.exec(`
+  drop function public.probe_rang18_future_fn();
+  drop sequence public.probe_rang18_future_seq;
+  drop table public.probe_rang18_future;`);
+
+// ─── Parcours authenticated complet bout en bout (rang 18) ────────────────
+// Nouveau livreur + nouveau client, tout en rôle authenticated réel
+// (SET ROLE) sauf les gestes qui sont service_role/propriétaire en
+// production : création des comptes (Edge register-user), session
+// SasPay + webhook payé, et la simulation du temps (throttle/expiration).
+const E_COURIER = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
+const E_CLIENT = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+await asOwner();
+await db.exec(`
+  insert into auth.users values ('${E_COURIER}','parcours-livreur@x.ci'),
+    ('${E_CLIENT}','parcours-client@x.ci');
+  insert into public.profiles (id, phone, name, role, is_admin) values
+    ('${E_COURIER}','+2250700000021','Livreur Parcours','courier',false),
+    ('${E_CLIENT}','+2250700000022','Client Parcours','client',false);`);
+
+// 1. Dossier recto/verso par le livreur lui-même.
+await asRole(E_COURIER);
+r = await one(`select public.submit_courier_dossier(
+  '4321 CD 21', 'abidjan', 'Plateau',
+  'data:image/jpeg;base64,PHOTO',
+  'data:image/jpeg;base64,RECTO',
+  'data:image/jpeg;base64,VERSO') v`);
+check('parcours dossier recto/verso soumis', r.v === 'ok', r.v);
+await asOwner();
+r = await one(`select verified, verification_status, plate, city,
+    id_card_url is not null recto, id_card_back_url is not null verso
+  from public.couriers where id='${E_COURIER}'`);
+check('parcours dossier en attente, recto+verso stockés, ville canonique',
+  r.verified === false && r.verification_status === 'en_attente' &&
+  r.plate === '4321CD21' && r.city === 'Abidjan' && r.recto && r.verso,
+  JSON.stringify(r));
+// En ligne refusé avant validation + abonnement.
+await asRole(E_COURIER);
+r = await one(`select public.courier_set_online(true) v`);
+check('parcours en ligne refusé avant validation', r.v === 'not_verified', r.v);
+
+// 2. Validation (admin authenticated, dossier vu via empreinte).
+await asRole(ADMIN);
+r = await one(`select public.get_courier_documents('${E_COURIER}') v`);
+const eHash = r.v.dossier_hash;
+check('parcours admin voit recto+verso + empreinte',
+  r.v.id_card_url?.includes('RECTO') &&
+  r.v.id_card_back_url?.includes('VERSO') && !!eHash, JSON.stringify(r.v));
+r = await one(
+  `select public.admin_verify_courier('${E_COURIER}', true, '${eHash}') v`);
+check('parcours validation admin du dossier vu', r.v === 'ok', r.v);
+
+// 3. Abonnement : paiement SasPay confirmé (webhook service_role),
+//    activation automatique, état lu par le livreur.
+await asRole(null, 'service_role');
+await db.exec(`insert into public.saspay_sessions
+  (session_id, courier_id, amount, currency, status)
+  values ('sess-parcours-rang18','${E_COURIER}',2000,'XOF','pending')`);
+r = await one(`select public.saspay_mark_session_paid(
+  'sess-parcours-rang18','REF-PARCOURS-18',2000,'XOF') v`);
+check('parcours abonnement activé par paiement SasPay confirmé',
+  r.v.activated === true, JSON.stringify(r.v));
+await asRole(E_COURIER);
+r = await one(`select public.get_my_subscription_state() v`);
+check('parcours état abonnement utilisable côté livreur',
+  r.v.usable === true && r.v.days_remaining >= 29, JSON.stringify(r.v));
+
+// 4. En ligne + heartbeat + position GPS directe.
+r = await one(`select public.courier_set_online(true) v`);
+check('parcours en ligne après validation + abonnement', r.v === 'ok', r.v);
+r = await one(`select public.courier_heartbeat() is not null v`);
+check('parcours heartbeat ok', r.v === true);
+await db.exec(`insert into public.courier_positions
+    (courier_id, lat, lng, updated_at)
+  values ('${E_COURIER}', 5.35, -4.01, now())
+  on conflict (courier_id) do update set lat = excluded.lat,
+    lng = excluded.lng, updated_at = excluded.updated_at`);
+
+// 5. Commande client (insert direct, garde invoker + helpers rang 18).
+const e2eOrder = async (label) => {
+  await asRole(E_CLIENT);
+  const d = await one(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${E_CLIENT}','abidjan','Plateau',5.35,-4.01,'Cocody',
+            5.38,-3.98,'${label}',1200,'Destinataire Parcours','0707070707')
+    returning id, status`);
+  await asOwner();
+  await db.exec(`update public.soutra_function_throttle
+    set last_run_at = now() - interval '10 seconds'`);
+  await asRole(E_CLIENT);
+  await db.exec(`select public.dispatch_pending_deliveries()`);
+  return d;
+};
+const eDel = await e2eOrder('colis parcours');
+check('parcours commande créée en attente', eDel.status === 'en_attente',
+  JSON.stringify(eDel));
+
+// 6. Dispatch/offre puis acceptation par le livreur offert.
+await asRole(E_COURIER);
+await db.exec(`select public.courier_heartbeat()`);
+let offers = await q(`select delivery_id from public.get_my_offers()`);
+check('parcours offre dispatch reçue par le livreur en ligne',
+  offers.some((o) => o.delivery_id === eDel.id), JSON.stringify(offers));
+r = await one(`select public.accept_delivery('${eDel.id}') v`);
+check('parcours acceptation ok', r.v === 'ok', r.v);
+
+// 7. Récupération (preuve GPS au point de retrait) puis en route.
+await db.exec(`insert into public.courier_positions
+    (courier_id, lat, lng, updated_at)
+  values ('${E_COURIER}', 5.35, -4.01, now())
+  on conflict (courier_id) do update set lat = excluded.lat,
+    lng = excluded.lng, updated_at = excluded.updated_at`);
+r = await one(`select public.advance_delivery('${eDel.id}') v`);
+check('parcours récupération avec preuve GPS ok', r.v === 'ok', r.v);
+r = await one(`select public.advance_delivery('${eDel.id}') v`);
+check('parcours en route ok', r.v === 'ok', r.v);
+
+// 8. Livraison par code 6 chiffres (lu par le client, saisi livreur).
+await asRole(E_CLIENT);
+r = await one(`select public.get_my_confirmation_code('${eDel.id}') v`);
+const eCode = r.v;
+check('parcours code client 6 chiffres', /^[0-9]{6}$/.test(eCode), eCode);
+await asRole(E_COURIER);
+const wrongCode = eCode === '000000' ? '111111' : '000000';
+r = await one(
+  `select public.complete_delivery('${eDel.id}', '${wrongCode}') v`);
+check('parcours mauvais code refusé', r.v === 'wrong_code', r.v);
+r = await one(`select public.complete_delivery('${eDel.id}', '${eCode}') v`);
+check('parcours livraison code 6 chiffres ok', r.v === 'ok', r.v);
+await asOwner();
+r = await one(`select status::text status, delivered_at is not null done
+  from public.deliveries where id='${eDel.id}'`);
+check('parcours course livree', r.status === 'livree' && r.done,
+  JSON.stringify(r));
+
+// 9. Restitution complète : demande livreur → confirmation livreur →
+//    confirmation client (clôture).
+const eDel2 = await e2eOrder('colis restitution');
+await asRole(E_COURIER);
+await db.exec(`select public.courier_heartbeat()`);
+offers = await q(`select delivery_id from public.get_my_offers()`);
+check('parcours restitution : offre reçue',
+  offers.some((o) => o.delivery_id === eDel2.id), JSON.stringify(offers));
+r = await one(`select public.accept_delivery('${eDel2.id}') v`);
+check('parcours restitution : acceptation ok', r.v === 'ok', r.v);
+await asRole(E_CLIENT);
+r = await one(`select public.client_confirm_pickup('${eDel2.id}') v`);
+check('parcours restitution : récupération confirmée client',
+  r.v === 'ok', r.v);
+await asRole(E_COURIER);
+r = await one(`select public.advance_delivery('${eDel2.id}') v`);
+check('parcours restitution : recuperee ok', r.v === 'ok', r.v);
+r = await one(`select public.request_restitution(
+  '${eDel2.id}', 'Destinataire injoignable') v`);
+check('parcours restitution demandée', r.v === 'ok', r.v);
+r = await one(`select public.courier_confirm_restitution('${eDel2.id}') v`);
+check('parcours restitution confirmée livreur', r.v === 'ok', r.v);
+await asRole(E_CLIENT);
+r = await one(`select public.client_confirm_restitution('${eDel2.id}') v`);
+check('parcours restitution confirmée client (clôture)', r.v === 'ok', r.v);
+await asOwner();
+r = await one(`select status::text status,
+    restitution_closed_at is not null closed
+  from public.deliveries where id='${eDel2.id}'`);
+check('parcours restitution course annulee clôturée',
+  r.status === 'annulee' && r.closed, JSON.stringify(r));
+
+// 10. Expiration 15 min : demande sans acceptation, échéance dépassée
+//     (temps simulé en propriétaire), expiration par le client.
+await asRole(E_CLIENT);
+const eDel3 = await one(`insert into public.deliveries
+  (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+   dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+   recipient_phone)
+  values ('${E_CLIENT}','abidjan','Plateau',5.35,-4.01,'Cocody',
+          5.38,-3.98,'colis expiration',1200,'Destinataire Parcours',
+          '0707070707') returning id`);
+await asOwner();
+await db.exec(`
+  update public.deliveries
+     set pending_since = now() - interval '16 minutes',
+         pending_deadline_at = now() - interval '1 minute'
+   where id = '${eDel3.id}';
+  update public.soutra_function_throttle
+     set last_run_at = now() - interval '10 seconds';`);
+await asRole(E_CLIENT);
+r = await one(`select public.expire_stale_deliveries() v`);
+check('parcours expiration déclenchée', r.v >= 1, JSON.stringify(r));
+await asOwner();
+r = await one(`select status::text status from public.deliveries
+  where id='${eDel3.id}'`);
+check('parcours demande expirée annulee', r.status === 'annulee', r.status);
 
 console.log(`\n${pass} ok, ${fail} échecs`);
 await db.close();

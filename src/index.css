@@ -11,6 +11,17 @@ html {
 body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
   background: #f5f5f5;
+  /* Aucun défilement horizontal parasite (longs libellés, liens collés)
+     sur mobile 360 px ; clip ne casse pas les en-têtes collants. */
+  overflow-x: clip;
+}
+
+/* iOS zoome automatiquement sur les champs < 16 px au toucher : la page
+   saute et les boutons se décalent. 16 px minimum sur mobile. */
+@media (max-width: 640px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
 }
 
 /* Marqueurs Leaflet personnalisés (divIcon) */

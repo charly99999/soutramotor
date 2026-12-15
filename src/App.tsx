@@ -152,7 +152,7 @@ function GpsStaleBanner() {
 }
 
 function Shell() {
-  const { currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
+  const { state, currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
   useDeliveryNotifications();
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   // Page de présentation publique : affichée aux visiteurs non connectés.
@@ -287,7 +287,8 @@ function Shell() {
             course : cause vraie affichée (gpsError), jamais « Ma position
             GPS ✓ » à tort. Le détail et les actions sont dans le panneau
             « Ma position GPS » de l'espace livreur. */}
-        {currentProfile.role === 'courier' && (gpsStatus === 'denied' || gpsStatus === 'unavailable') && (
+        {currentProfile.role === 'courier' && (gpsStatus === 'denied' || gpsStatus === 'unavailable') &&
+          (currentCourier?.online || state.deliveries.some((d) => d.courierId === currentProfile.id && ['acceptee', 'recuperee', 'en_route', 'a_restituer'].includes(d.status))) && (
           <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
             <MapPinOff className="w-4 h-4 shrink-0" />
             <span className="flex-1 text-xs font-semibold leading-snug">

@@ -1,0 +1,20 @@
+{
+  "source": "migration_rang18_2026-12-15.sql",
+  "source_bytes": 20244,
+  "source_sha256": "b07e7ba4253fc5a460681ac08a7fb91d55a38e8ab53965d8a2c3d3b743ca29e5",
+  "chunks": [
+    {
+      "file": "chunk-01-lignes-1-233.sql",
+      "lines": "1-233",
+      "bytes": 12586,
+      "sha256": "5d50a8c7e226b64bad31c8cc1e4c583b7ad8ca2cd4a551d3267d3d4fd7377931"
+    },
+    {
+      "file": "chunk-02-lignes-234-388.sql",
+      "lines": "234-388",
+      "bytes": 7658,
+      "sha256": "52a371f56447be01e64efb4b7a7d64d98836b5e12861c02d22936f3afc5be3e5"
+    }
+  ],
+  "verification": "cat chunk-*.sql | sha256sum doit égaler source_sha256 ; appliquer les chunks dans l'ordre, un par un, sans en sauter ; interruption = réappliquer la migration entière (idempotente), le rang 18 ne s'enregistre qu'au dernier chunk."
+}

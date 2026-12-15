@@ -462,7 +462,13 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     try {
       if (navigator.share) await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
       else { await navigator.clipboard.writeText(text); setGeoNote((n) => ({ ...n, pickup: '🔗 Lien de ta localisation copié : colle-le dans WhatsApp.' })); }
-    } catch { /* partage annulé */ }
+    } catch (e) {
+      // Annulation par l'utilisateur : rien à dire. Échec réel (copie
+      // refusée, partage indisponible) : le dire, avec le lien à copier.
+      if ((e as { name?: string })?.name !== 'AbortError') {
+        setGeoNote((n) => ({ ...n, pickup: `Partage impossible sur cet appareil : copie ce lien manuellement — ${link}` }));
+      }
+    }
   };
 
   // Hors ville / trop loin : aucun prix affiché avant le refus (avant, le
@@ -489,6 +495,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (name === cityName) return;
     setCityName(name);
     setPickup(null); setDropoff(null); setDistanceKm(null);
+    setPickupLabel(''); setDropoffLabel('');
     labelGen.current = { pickup: labelGen.current.pickup + 1, dropoff: labelGen.current.dropoff + 1 };
     programmaticLabel.current = { pickup: '', dropoff: '' };
     setGeoError({ pickup: '', dropoff: '' });
@@ -532,6 +539,8 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         : `✓ Position placée${acc ? ` (précision ${acc})` : ''}.`,
     }));
     const gen = ++labelGen.current.pickup;
+    programmaticLabel.current.pickup = 'Ma position actuelle';
+    setPickupLabel('Ma position actuelle');
     void labelForPoint(pos, 'Ma position actuelle').then((label) => {
       if (labelGen.current.pickup !== gen) return; // saisie/point changé entre-temps
       programmaticLabel.current.pickup = label;
@@ -624,6 +633,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     else setDropoff(pos);
     // Libellé toujours aligné sur le point touché (anti-course par génération).
     const gen = ++labelGen.current[kind];
+    programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+    if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+    else setDropoffLabel('Point indiqué sur la carte');
     void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
       if (labelGen.current[kind] !== gen) return;
       programmaticLabel.current[kind] = label;
@@ -807,6 +819,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
             // Libellé aligné sur le marqueur déplacé (pas de divergence
             // silencieuse entre l'adresse écrite et le point envoyé).
             const gen = ++labelGen.current[kind];
+            programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+            if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+            else setDropoffLabel('Point indiqué sur la carte');
             void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
               if (labelGen.current[kind] !== gen) return;
               programmaticLabel.current[kind] = label;
@@ -949,6 +964,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if (name === cityName) return;
     setCityName(name);
     setPickup(null); setDropoff(null); setDistanceKm(null);
+    setPickupLabel(''); setDropoffLabel('');
     labelGen.current = { pickup: labelGen.current.pickup + 1, dropoff: labelGen.current.dropoff + 1 };
     programmaticLabel.current = { pickup: '', dropoff: '' };
     setPickupHint(IDLE_HINT); setDropoffHint(IDLE_HINT);
@@ -995,6 +1011,8 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         : `✓ Point de retrait placé sur ta position${acc ? ` (précision ${acc})` : ''}.`,
     });
     const gen = ++labelGen.current.pickup;
+    programmaticLabel.current.pickup = 'Ma position actuelle';
+    setPickupLabel('Ma position actuelle');
     void labelForPoint(pos, 'Ma position actuelle').then((label) => {
       if (labelGen.current.pickup !== gen) return;
       programmaticLabel.current.pickup = label;
@@ -1102,8 +1120,8 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       // la course bascule dans cette ville, l'autre point est effacé.
       setCityName(addr.city);
       setDistanceKm(null);
-      if (kind === 'pickup') { setDropoff(null); programmaticLabel.current.dropoff = ''; }
-      else { setPickup(null); programmaticLabel.current.pickup = ''; }
+      if (kind === 'pickup') { setDropoff(null); setDropoffLabel(''); programmaticLabel.current.dropoff = ''; setDropoffHint(IDLE_HINT); }
+      else { setPickup(null); setPickupLabel(''); programmaticLabel.current.pickup = ''; setPickupHint(IDLE_HINT); }
     }
     if (addr.point) {
       programmaticLabel.current[kind] = addr.addressText;
@@ -1153,6 +1171,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     // libellé non vide restait avec le nouveau point (divergence
     // libellé/point envoyée au livreur).
     const gen = ++labelGen.current[kind];
+    programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+    if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+    else setDropoffLabel('Point indiqué sur la carte');
     void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
       if (labelGen.current[kind] !== gen) return;
       programmaticLabel.current[kind] = label;
@@ -1305,6 +1326,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
             // Libellé aligné sur le marqueur déplacé (pas de divergence
             // silencieuse entre l'adresse écrite et le point envoyé).
             const gen = ++labelGen.current[kind];
+            programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+            if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+            else setDropoffLabel('Point indiqué sur la carte');
             void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
               if (labelGen.current[kind] !== gen) return;
               programmaticLabel.current[kind] = label;

@@ -40,6 +40,11 @@ export default function AddressAutocomplete({
     if (v.length > 12 && (v.includes('http') || v.includes('geo:') || /-?\d+\.\d{3,}\s*,\s*-?\d+\.\d{3,}/.test(v))) {
       const loc = parseSharedLocationText(v);
       if (loc) {
+        // Annuler toute recherche en attente : elle rouvrirait la liste
+        // de suggestions par-dessus le point déjà appliqué.
+        if (timer.current) clearTimeout(timer.current);
+        abort.current?.abort();
+        setLoading(false);
         setOpen(false); setSuggestions([]);
         if (onSharedLocation) onSharedLocation(loc);
         else onSelect(loc.label ?? 'Localisation partagée', loc.point);
@@ -56,7 +61,7 @@ export default function AddressAutocomplete({
     onChange(v.slice(0, maxLength));
     if (timer.current) clearTimeout(timer.current);
     abort.current?.abort();
-    if (v.trim().length < 3 || v.length > maxLength || v === justSelected.current) { setSuggestions([]); setOpen(false); return; }
+    if (v.trim().length < 3 || v.length > maxLength || v === justSelected.current) { setSuggestions([]); setOpen(false); setLoading(false); return; }
     setLoading(true);
     timer.current = window.setTimeout(() => {
       const ctrl = new AbortController();
@@ -66,6 +71,9 @@ export default function AddressAutocomplete({
         setLoading(false);
         setSuggestions(res);
         setOpen(res.length > 0);
+        if (res.length === 0) {
+          setNote('Aucune suggestion trouvée pour ce texte : vérifie l’orthographe, précise le quartier, ou touche la carte pour placer le point toi-même.');
+        }
       });
     }, 300);
   };
@@ -74,6 +82,12 @@ export default function AddressAutocomplete({
     const label = s.detail && !s.label.includes(s.detail.split(',')[0])
       ? `${s.label}, ${s.detail}` : s.label;
     justSelected.current = label.slice(0, maxLength);
+    // Annuler la recherche en attente, sinon ses résultats rouvrent la
+    // liste après le choix (bouton qui « ne fait rien » en apparence).
+    if (timer.current) clearTimeout(timer.current);
+    abort.current?.abort();
+    setLoading(false);
+    setNote('');
     setOpen(false); setSuggestions([]);
     onSelect(justSelected.current, s.point);
   };
@@ -94,7 +108,7 @@ export default function AddressAutocomplete({
       {open && suggestions.length > 0 && (
         <div className="absolute z-30 left-0 right-0 mt-1 bg-white border-2 border-neutral-200 rounded-2xl shadow-xl overflow-hidden">
           {suggestions.map((s, i) => (
-            <button key={i} type="button" onMouseDown={(e) => { e.preventDefault(); pick(s); }}
+            <button key={i} type="button" onMouseDown={(e) => { e.preventDefault(); pick(s); }} onClick={() => pick(s)}
               className="w-full text-left px-3 py-2.5 hover:bg-orange-50 border-b border-neutral-100 last:border-0 flex gap-2">
               <MapPin className="w-4 h-4 text-brand shrink-0 mt-0.5" />
               <span className="min-w-0">
