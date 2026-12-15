@@ -284,12 +284,14 @@ function Shell() {
         )}
 
         {/* GPS refusé/indisponible alors que le livreur est en ligne ou en
-            course : dit honnêtement, jamais « GPS partagé ✓ » à tort. */}
+            course : cause vraie affichée (gpsError), jamais « Ma position
+            GPS ✓ » à tort. Le détail et les actions sont dans le panneau
+            « Ma position GPS » de l'espace livreur. */}
         {currentProfile.role === 'courier' && (gpsStatus === 'denied' || gpsStatus === 'unavailable') && (
           <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
             <MapPinOff className="w-4 h-4 shrink-0" />
             <span className="flex-1 text-xs font-semibold leading-snug">
-              {gpsError ?? 'Position GPS indisponible : le client ne voit pas votre position.'}
+              {gpsError ?? 'Position GPS indisponible : tu ne reçois pas les offres proches et le client ne voit pas ta position.'}
             </span>
           </div>
         )}

@@ -9,7 +9,7 @@ import { isShortMapsLink, parseSharedLocationText, type SharedLocation } from '.
 // Coller un lien Google Maps / coordonnées / lien SOUTRAMOTOR est aussi
 // reconnu et appliqué directement.
 export default function AddressAutocomplete({
-  value, onChange, onSelect, onSharedLocation, city, placeholder, className, maxLength = 200,
+  value, onChange, onSelect, onSharedLocation, city, placeholder, className, maxLength = 200, inputRef,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -19,6 +19,9 @@ export default function AddressAutocomplete({
   placeholder: string;
   className: string;
   maxLength?: number;
+  /** Permet au parent de donner le focus au champ (repli si le GPS échoue :
+   *  l'utilisateur tape son quartier, les suggestions prennent le relais). */
+  inputRef?: React.RefObject<HTMLInputElement>;
 }) {
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [open, setOpen] = useState(false);
@@ -78,6 +81,7 @@ export default function AddressAutocomplete({
   return (
     <div className="relative">
       <input
+        ref={inputRef}
         value={value} maxLength={2000}
         onChange={(e) => handleChange(e.target.value)}
         onFocus={() => { if (suggestions.length) setOpen(true); }}

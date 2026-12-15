@@ -1,4 +1,4 @@
-// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 16) sur
+// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 17) sur
 // PostgreSQL embarqué (PGlite), avec scénarios comportementaux de
 // l'audit final : preuve SasPay exacte, sessions terminales, crédit
 // différé, refus admin non contournable, nom modifié, dispatch par
@@ -7,6 +7,9 @@
 // direct OK (C2), heartbeat + update is_admin / prix / code dans la
 // même transaction REFUSÉS (C1), helpers d'éligibilité d'autrui fermés,
 // dispatch interne fonctionnel, pg_graphql fermé aux rôles API.
+// Rang 17 : pgcrypto pré-installé dans le schéma `extensions` comme sur
+// Supabase (voir bootstrap) + insert commande EXACT de l'app et toutes
+// les écritures directes de l'app en authenticated.
 //
 // Prérequis (hors dépendances de l'app, à installer ponctuellement) :
 //   npm install --no-save @electric-sql/pglite
@@ -40,6 +43,7 @@ const CHAIN = [
   'migration_audit_final_2026-12-14.sql',
   'migration_rang15_2026-12-14.sql',
   'migration_rang16_2026-12-14.sql',
+  'migration_rang17_2026-12-15.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -69,11 +73,26 @@ await db.exec(`
   grant usage on schema graphql, graphql_public to anon, authenticated;
   grant execute on function graphql.resolve(), graphql_public.graphql()
     to anon, authenticated;
+  -- FIDÉLITÉ PRODUCTION (rang 17) : sur Supabase, pgcrypto est
+  -- pré-installé dans le schéma extensions, donc les
+  -- create extension if not exists pgcrypto de la chaîne sont no-op.
+  -- Sans ceci, PGlite installe pgcrypto dans public et masque le bug
+  -- du 15 déc. 2026 (gen_random_bytes hors search_path de la garde
+  -- d'insertion -> 42883 à chaque création de course en prod).
+  create schema extensions;
+  grant usage on schema extensions to anon, authenticated, service_role;
+  create extension pgcrypto with schema extensions;
 `);
+// Session d'application des migrations comme le SQL Editor Supabase :
+// search_path inclut extensions (les migrations passent), mais les
+// fonctions à search_path figé (= public) ne le voient pas à
+// l'exécution — c'est exactement l'écart qui a cassé la production.
+await db.exec(`set search_path = public, extensions`);
 for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
-// réapplication rang 16 (idempotence à sa place)
-await db.exec(readFileSync(ROOT + CHAIN[15], 'utf8'));
-console.log('OK chaîne 1-16 + réapplication 16');
+// réapplication rang 17 (idempotence à sa place)
+await db.exec(readFileSync(ROOT + CHAIN[16], 'utf8'));
+await db.exec(`set search_path = public`);
+console.log('OK chaîne 1-17 + réapplication 17 (pgcrypto dans extensions)');
 // Le drapeau trusted posé en session par les migrations ne doit pas
 // fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
 // depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
@@ -598,7 +617,7 @@ catch (e) { orderErr = e.message; }
 check('réapplication rang 14 après rang 15 refusée',
   /déjà dépassée/.test(orderErr), orderErr.slice(0, 160));
 r = await one(`select max(rank) m from public.schema_migrations`);
-check('registre au rang 16', r.m === 16, JSON.stringify(r));
+check('registre au rang 17', r.m === 17, JSON.stringify(r));
 
 // ─── Sondes rang 16 (audit post-GPS) ───────────────────────────────────────
 // Avancement avec preuve : delAbj est acceptee par P_COURIER, sans GPS.
@@ -747,6 +766,152 @@ r = await one(`select outcome from public.saspay_events
   where transaction_reference='REF-J16'`);
 check('journal: outcome final processed', r.outcome === 'processed', r.outcome);
 
+// ─── Sondes rang 17 : commande exacte app + écritures directes ─────────────
+// Régression du 15 déc. 2026 00h03 : demande 21,1 km / 2 550 F /
+// Standard refusée « serveur en cours de mise à jour »
+// (42883 gen_random_bytes hors search_path, pgcrypto dans extensions).
+// Ici pgcrypto EST dans extensions (bootstrap) : sans le rang 17,
+// l'insert ci-dessous échoue exactement comme en production.
+r = await one(`select extnamespace::regnamespace::text ns from pg_extension
+  where extname = 'pgcrypto'`);
+check('pgcrypto dans extensions (fidélité Supabase)', r.ns === 'extensions', r.ns);
+r = await one(`select count(*)::int n from pg_proc
+  where pronamespace = 'public'::regnamespace
+    and prosrc like '%gen_random_bytes(%'`);
+check('aucune fonction public n\'appelle gen_random_bytes', r.n === 0, JSON.stringify(r));
+
+await asRole(P_CLIENT);
+let exactDel = null, exactErr = '';
+try {
+  exactDel = await one(`insert into public.deliveries
+    (id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng,
+     dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price,
+     speed, recipient_name, recipient_phone, confirmation_code, status,
+     pending_since, idempotency_key)
+    values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','${P_CLIENT}',null,
+     'Abidjan','Plateau, Abidjan',5.3599,-4.0083,'Anyama, Abidjan',
+     5.5499,-4.0083,'Colis test',2550,'standard','Destinataire Test',
+     '0707070707','123456','en_attente',now(),'probe-rang17')
+    returning id, created_at`);
+} catch (e) { exactErr = e.message; }
+check('rang17 insert commande EXACT app (21,1 km, 2550 F, standard)',
+  !!exactDel?.id && !!exactDel?.created_at, exactErr);
+await asOwner();
+r = await one(`select price, speed, status::text status,
+    confirmation_code, tracking_token
+  from public.deliveries where id='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'`);
+check('rang17 prix/vitesse/statut stockés, code 6 chiffres, jeton 32 hex',
+  r.price === 2550 && r.speed === 'standard' && r.status === 'en_attente' &&
+  /^[0-9]{6}$/.test(r.confirmation_code) &&
+  /^[0-9a-f]{32}$/.test(r.tracking_token), JSON.stringify(r));
+
+// Toutes les autres écritures directes de l'app (src/store.tsx), en
+// rôle authenticated réel, avec leurs colonnes exactes.
+const directWrite = async (label, uid, sql) => {
+  await asRole(uid);
+  let err = '', rows = null;
+  try { rows = await q(sql); } catch (e) { err = e.message; }
+  check(label, !err && (rows?.length ?? 0) >= 1, err || JSON.stringify(rows));
+  return rows?.[0];
+};
+await directWrite('direct profiles update recovery_email', P_CLIENT,
+  `update public.profiles set recovery_email='client@x.ci'
+    where id='${P_CLIENT}' returning id`);
+await directWrite('direct profiles update name', P_CLIENT,
+  `update public.profiles set name='Client Sonde' where id='${P_CLIENT}'
+    returning id`);
+const addr17 = await directWrite('direct saved_addresses insert', P_CLIENT,
+  `insert into public.saved_addresses (client_id, label, address_text, lat, lng)
+   values ('${P_CLIENT}','Maison','Cocody [Abidjan]',5.36,-4.01) returning id`);
+await directWrite('direct saved_addresses update', P_CLIENT,
+  `update public.saved_addresses set label='Bureau',
+     address_text='Plateau [Abidjan]', lat=5.32, lng=-4.02
+    where id='${addr17.id}' returning id`);
+await directWrite('direct saved_addresses delete', P_CLIENT,
+  `delete from public.saved_addresses where id='${addr17.id}' returning id`);
+const sup17 = await directWrite('direct support_reports insert', P_CLIENT,
+  `insert into public.support_reports (reporter_id, delivery_id, category, message)
+   values ('${P_CLIENT}',null,'autre','Message de test support') returning id`);
+const biz17 = await directWrite('direct business_requests insert', P_CLIENT,
+  `insert into public.business_requests
+     (profile_id, company_name, phone, estimated_volume, message)
+   values ('${P_CLIENT}','Entreprise Test','0707070707','10 par jour','Demande test')
+   returning id`);
+// Course livrée préparée en propriétaire pour la notation client.
+await asOwner();
+await db.exec(`
+  insert into public.deliveries
+    (id, client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+  values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','${P_CLIENT}','Abidjan','A',
+          5.35,-4.01,'B',5.38,-3.98,'colis',1200,'Dest','0707070707');
+  update public.deliveries set courier_id='${P_COURIER}', status='livree',
+    delivered_at=now() where id='bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';`);
+await directWrite('direct ratings insert', P_CLIENT,
+  `insert into public.ratings (delivery_id, courier_id, client_id, stars, comment)
+   values ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb','${P_COURIER}',
+           '${P_CLIENT}',5,'Très bien') returning id`);
+await directWrite('direct courier_positions upsert (insert)', P_COURIER,
+  `insert into public.courier_positions (courier_id, lat, lng, updated_at)
+   values ('${P_COURIER}',5.36,-4.01,now())
+   on conflict (courier_id) do update set lat=excluded.lat,
+     lng=excluded.lng, updated_at=excluded.updated_at returning courier_id`);
+await directWrite('direct courier_positions upsert (conflit)', P_COURIER,
+  `insert into public.courier_positions (courier_id, lat, lng, updated_at)
+   values ('${P_COURIER}',5.37,-4.02,now())
+   on conflict (courier_id) do update set lat=excluded.lat,
+     lng=excluded.lng, updated_at=excluded.updated_at returning courier_id`);
+await directWrite('direct couriers update dossier', P_COURIER,
+  `update public.couriers set plate='9999 ZZ 09', city='Abidjan', zone='',
+     photo_url='data:image/jpeg;base64,GGG',
+     id_card_url='data:image/jpeg;base64,HHH',
+     id_card_back_url='data:image/jpeg;base64,III'
+    where id='${P_COURIER}' returning id`);
+// Course acceptée par le livreur sonde pour code_help / preuve photo.
+await asOwner();
+await db.exec(`
+  insert into public.deliveries
+    (id, client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+  values ('cccccccc-cccc-cccc-cccc-cccccccccccc','${P_CLIENT}','Abidjan','A',
+          5.35,-4.01,'B',5.38,-3.98,'colis',1200,'Dest','0707070707');
+  update public.deliveries set courier_id='${P_COURIER}', status='acceptee',
+    accepted_at=now() where id='cccccccc-cccc-cccc-cccc-cccccccccccc';`);
+await directWrite('direct deliveries update code_help_requested_at', P_COURIER,
+  `update public.deliveries set code_help_requested_at=now()
+    where id='cccccccc-cccc-cccc-cccc-cccccccccccc' returning id`);
+await directWrite('direct deliveries update delivery_proof_url', P_COURIER,
+  `update public.deliveries
+      set delivery_proof_url='data:image/jpeg;base64,ZZZ'
+    where id='cccccccc-cccc-cccc-cccc-cccccccccccc' returning id`);
+const P_NEW2 = '99999999-9999-9999-9999-999999999999';
+await asOwner();
+await db.exec(`
+  insert into auth.users values ('${P_NEW2}','pn2@x.ci');
+  insert into public.profiles (id, phone, name, role, is_admin)
+  values ('${P_NEW2}','+2250700000019','Nouveau Sonde 2','courier',false);`);
+await directWrite('direct couriers insert fallback dossier', P_NEW2,
+  `insert into public.couriers
+     (id, plate, city, zone, photo_url, id_card_url, id_card_back_url,
+      referral_code)
+   values ('${P_NEW2}','8888 YY 08','Abidjan','Yopougon',
+     'data:image/jpeg;base64,AAA','data:image/jpeg;base64,BBB',
+     'data:image/jpeg;base64,CCC','SOUTRA-TEST1717') returning id`);
+await directWrite('direct support_reports update status admin', ADMIN,
+  `update public.support_reports set status='en_cours'
+    where id='${sup17.id}' returning id`);
+await directWrite('direct business_requests update status admin', ADMIN,
+  `update public.business_requests set status='en_cours'
+    where id='${biz17.id}' returning id`);
+const promo17 = await directWrite('direct promo_codes insert admin', ADMIN,
+  `insert into public.promo_codes (code, days, max_uses, expires_at, created_by)
+   values ('RANG17TEST',7,10,now()+interval '30 days','${ADMIN}') returning id`);
+await directWrite('direct promo_codes update active admin', ADMIN,
+  `update public.promo_codes set active=false where id='${promo17.id}'
+    returning id`);
+await asOwner();
 
 console.log(`\n${pass} ok, ${fail} échecs`);
 await db.close();

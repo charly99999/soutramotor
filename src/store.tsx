@@ -3,6 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { frenchServerError, isMissingRpcError, requireSupabase, syntheticEmail, normalizeCiPhone, SITE_URL } from './lib/supabase';
 import { EXPIRY_REASON, isStalePending, pendingCutoffIso } from './lib/expiry';
 import { deliveryDistanceError, haversineKm, isSamePoint, serverPriceFloor } from './lib/geo';
+import { getCurrentPositionWithFallback, watchPositionWithFallback } from './lib/geolocation';
 export {
   PENDING_EXPIRY_MINUTES, isExpiredDelivery, isStalePending, pendingMinutesLeft,
 } from './lib/expiry';
@@ -659,7 +660,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const historyOffsetRef = useRef(0);
   const createAttemptRef = useRef<{ signature: string; key: string } | null>(null);
   const createInFlightRef = useRef<{ signature: string; promise: Promise<Delivery> } | null>(null);
-  const gpsWatchRef = useRef<number | null>(null);
+  // Fonction d'arrêt du suivi GPS (watchPositionWithFallback), ou null.
+  const gpsWatchRef = useRef<(() => void) | null>(null);
   const heartbeatRef = useRef<number | null>(null);
   const lastFixRef = useRef<{ lat: number; lng: number; at: number; accuracyM: number | null } | null>(null);
   const paymentTimersRef = useRef<number[]>([]);
@@ -1275,9 +1277,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const stopGps = () => {
-    if (gpsWatchRef.current !== null && 'geolocation' in navigator) {
-      navigator.geolocation.clearWatch(gpsWatchRef.current);
-    }
+    gpsWatchRef.current?.();
     gpsWatchRef.current = null;
     if (heartbeatRef.current) window.clearInterval(heartbeatRef.current);
     heartbeatRef.current = null;
@@ -1286,38 +1286,46 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const startGps = () => {
     if (gpsWatchRef.current !== null) return;
-    if (!('geolocation' in navigator)) {
-      setGpsStatus('unavailable');
-      setGpsError('La géolocalisation n’est pas disponible sur cet appareil : votre position ne peut pas être partagée.');
-      return;
-    }
     setGpsStatus((s) => (s === 'ok' ? s : 'requesting'));
-    gpsWatchRef.current = navigator.geolocation.watchPosition(
-      (pos) => handleFix(pos.coords.latitude, pos.coords.longitude, pos.timestamp, pos.coords.accuracy),
-      (err) => {
+    // Suivi GPS précis, avec bascule automatique en position approximative
+    // (Wi-Fi/réseau) si le précis est indisponible ou trop lent — sur
+    // ordinateur sans GPS, l'ancien suivi haute précision seul échouait
+    // définitivement. Messages vrais par cause (refus / introuvable /
+    // trop lent), jamais « Ma position GPS ✓ » à tort.
+    gpsWatchRef.current = watchPositionWithFallback({
+      audience: 'courier',
+      onFix: (fix) => handleFix(fix.lat, fix.lng, fix.at, fix.accuracyM),
+      onFallback: () => {
+        // Bascule en cours : recherche, pas encore une erreur définitive.
+        // Le dernier fix est effacé (C9) : pas de retransmission périmée.
+        lastFixRef.current = null;
+        setGpsStatus('requesting');
+        setGpsError(null);
+      },
+      onFailure: (failure) => {
         // C9 : une erreur GPS efface le dernier fix — le heartbeat ne doit
         // plus retransmettre une position morte comme si elle était fraîche.
         lastFixRef.current = null;
-        // Erreur GPS honnête : jamais « GPS partagé ✓ » si refusé/indisponible.
-        if (err.code === err.PERMISSION_DENIED) {
+        if (failure.kind === 'denied') {
+          // Le suivi est arrêté par le helper : libérer la référence pour
+          // qu'un nouvel essai (après autorisation) puisse le relancer.
+          gpsWatchRef.current = null;
           setGpsStatus('denied');
-          setGpsError('Autorisation GPS refusée : activez la localisation pour que le client suive votre position.');
         } else {
           setGpsStatus('unavailable');
-          setGpsError('Position GPS indisponible pour le moment : vérifiez que le GPS du téléphone est activé.');
         }
+        setGpsError(failure.message);
       },
-      { enableHighAccuracy: true, timeout: 20_000, maximumAge: 10_000 },
-    );
+    });
     if (!heartbeatRef.current) {
       heartbeatRef.current = window.setInterval(() => {
         const fix = lastFixRef.current;
         // Seulement un fix récent (< 60 s) : sinon silence honnête.
         if (fix && Date.now() - fix.at <= 60_000 && Date.now() - fix.at >= -5_000) void sendHeartbeat(fix.lat, fix.lng);
         else if (fix) {
-          // Position périmée : l'écran ne doit plus dire « GPS partagé ✓ ».
+          // Position périmée : l'écran ne doit plus dire « Ma position GPS ✓ ».
           setGpsStatus((st) => (st === 'ok' ? 'unavailable' : st));
-          setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation du téléphone est activée.');
+          setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation de l’appareil est activée et sors à l’air libre. Sans position transmise, tu ne reçois pas les offres proches.');
         }
       }, HEARTBEAT_MS);
     }
@@ -2336,33 +2344,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         const sub = stateRef.current.subscriptions.find((x) => x.courierId === c.id);
         if (!isSubscriptionActive(sub)) return explain('no_active_subscription');
 
-        // En ligne confirmé seulement après une position GPS réelle.
-        if (!('geolocation' in navigator)) {
-          setGpsStatus('unavailable');
-          setGpsError('La géolocalisation n’est pas disponible sur cet appareil.');
-          return 'GPS indisponible sur cet appareil : impossible de passer en ligne sans position.';
-        }
+        // En ligne confirmé seulement après une position réelle : GPS
+        // précis, puis repli approximatif (Wi-Fi/réseau) si indisponible
+        // ou trop lent — sur ordinateur sans GPS, l'ancien essai haute
+        // précision seul bloquait le passage en ligne sans explication.
+        // Cache court (10 s) : la position doit être fraîche.
         setGpsStatus('requesting');
-        const fix = await new Promise<
-          { lat: number; lng: number; at: number; accuracyM: number } | { error: GeolocationPositionError }
-        >((resolve) => {
-          navigator.geolocation.getCurrentPosition(
-            (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, at: pos.timestamp, accuracyM: pos.coords.accuracy }),
-            (err) => resolve({ error: err }),
-            { enableHighAccuracy: true, timeout: 15_000, maximumAge: 10_000 },
-          );
+        const located = await getCurrentPositionWithFallback({
+          audience: 'courier',
+          maximumAgeMs: 10_000,
+          fallbackMaximumAgeMs: 10_000,
         });
-        if ('error' in fix) {
+        if ('failure' in located) {
           lastFixRef.current = null;
-          const denied = fix.error.code === fix.error.PERMISSION_DENIED;
-          setGpsStatus(denied ? 'denied' : 'unavailable');
-          setGpsError(denied
-            ? 'Autorisation GPS refusée : activez la localisation pour passer en ligne.'
-            : 'Position GPS introuvable : activez le GPS du téléphone et réessayez.');
-          return denied
-            ? 'Autorisation GPS refusée : vous n’êtes pas en ligne. Activez la localisation puis réessayez.'
-            : 'Position GPS introuvable : vous n’êtes pas en ligne. Vérifiez le GPS puis réessayez.';
+          setGpsStatus(located.failure.kind === 'denied' ? 'denied' : 'unavailable');
+          setGpsError(located.failure.message);
+          return `Tu n’es pas en ligne. ${located.failure.message}`;
         }
+        const fix = located.fix;
         handleFix(fix.lat, fix.lng, fix.at, fix.accuracyM);
         const result = await callServer();
         const problem = explain(result);

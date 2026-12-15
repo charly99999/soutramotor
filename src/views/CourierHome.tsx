@@ -21,6 +21,8 @@ import {
 import { isPositionStale, positionAgeLabel } from '../store';
 import { requireSupabase } from '../lib/supabase';
 import { streetLabelForPoint } from '../lib/places';
+import { buildShareLink } from '../lib/shareLocation';
+import { formatAccuracy } from '../lib/geolocation';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -580,10 +582,12 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const [acceptError, setAcceptError] = useState('');
   const [onlineError, setOnlineError] = useState('');
   const [onlineBusy, setOnlineBusy] = useState(false);
-  // Panneau détail GPS (clic « GPS partagé ✓ ») + recentrage carte.
+  // Panneau « Ma position GPS » (clic sur le bouton) : à quoi ça sert,
+  // état vrai, détail + actions (recentrer, relancer, partager).
   const [gpsPanelOpen, setGpsPanelOpen] = useState(false);
   const [gpsStreet, setGpsStreet] = useState<string | null>(null);
   const [gpsStreetBusy, setGpsStreetBusy] = useState(false);
+  const [gpsShareNote, setGpsShareNote] = useState('');
   const [mapFocus, setMapFocus] = useState<{ pos: LatLng; nonce: number } | null>(null);
   const tabsRef = useRef<HTMLDivElement>(null);
   // Onglet actif toujours visible dans la barre défilante.
@@ -875,7 +879,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
   const city = CITIES.find((c) => c.name === currentCourier.city) ?? CITIES[0];
   const gpsDenied = gpsStatus === 'denied';
-  // C9 : « GPS partagé ✓ » seulement si le fix a moins de 60 s.
+  // C9 : « Ma position GPS ✓ » seulement si le fix a moins de 60 s.
   const gpsReal =
     gpsStatus === 'ok' &&
     Boolean(currentCourier.position) &&
@@ -941,14 +945,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   };
 
 
-  // Clic « GPS partagé ✓ » : ouvre/ferme le détail vrai (rue, coordonnées,
-  // précision, âge), recentre la carte sur la position réelle. Sans GPS
-  // réel, le clic relance la demande de position comme avant.
+  // Clic « Ma position GPS » : ouvre/ferme TOUJOURS le panneau qui explique
+  // à quoi sert le partage de position et montre l'état vrai (en direct,
+  // recherche, refusée, introuvable, hors ligne) + les actions utiles.
+  // Avant, sans GPS réel le clic relançait la demande sans rien expliquer.
   const onGpsButton = () => {
-    if (!gpsReal || !currentCourier.position) { void retryGps(); return; }
     const opening = !gpsPanelOpen;
     setGpsPanelOpen(opening);
-    if (!opening) return;
+    if (!opening || !currentCourier.position) return;
     setMapFocus({ pos: currentCourier.position, nonce: Date.now() });
     setGpsStreet(null);
     setGpsStreetBusy(true);
@@ -956,6 +960,20 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       .then((label) => setGpsStreet(label))
       .catch(() => setGpsStreet(null))
       .finally(() => setGpsStreetBusy(false));
+  };
+
+  // Partager ma localisation (lien SOUTRAMOTOR) via WhatsApp / copie.
+  const shareMyPosition = async () => {
+    if (!currentCourier.position) return;
+    const link = buildShareLink(currentCourier.position, gpsStreet ?? 'Ma position', 'pickup');
+    const text = `📍 Ma localisation SOUTRAMOTOR : ${link}`;
+    try {
+      if (navigator.share) await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
+      else {
+        await navigator.clipboard.writeText(text);
+        setGpsShareNote('🔗 Lien de ta localisation copié : colle-le dans WhatsApp.');
+      }
+    } catch { /* partage annulé par l'utilisateur */ }
   };
 
   return (
@@ -1122,81 +1140,128 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         )}
       </div>
 
-      {/* Interrupteurs : en ligne + GPS */}
+      {/* Interrupteurs : en ligne + « Ma position GPS » (panneau explicatif) */}
       <div className="grid grid-cols-2 gap-2 mt-3">
         <button
           onClick={() => void toggleOnline()}
           disabled={onlineBusy}
-          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60 ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
+          className={`py-3 px-2 rounded-2xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60 text-center leading-tight ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
         >
-          {currentCourier.online ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+          {currentCourier.online ? <Pause className="w-4 h-4 shrink-0" /> : <Play className="w-4 h-4 shrink-0" />}
           {onlineBusy ? 'Patiente…' : onlineLabel}
         </button>
         <button
           onClick={onGpsButton}
-          disabled={onlineBusy}
-          aria-expanded={gpsReal ? gpsPanelOpen : undefined}
-          className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border-2 border-red-200' : 'bg-neutral-100 text-neutral-600'}`}
+          aria-expanded={gpsPanelOpen}
+          className={`py-3 px-2 rounded-2xl font-black text-sm flex items-center justify-center gap-2 text-center leading-tight ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border-2 border-red-200' : 'bg-neutral-100 text-neutral-600'}`}
         >
-          <Navigation className="w-4 h-4" />
+          <Navigation className="w-4 h-4 shrink-0" />
           {gpsReal
-            ? 'GPS partagé ✓'
+            ? '📍 Ma position GPS ✓'
             : gpsStatus === 'requesting'
-              ? 'Recherche GPS…'
+              ? '📍 Recherche de ma position…'
               : gpsDenied
-                ? 'GPS refusé — réessayer'
+                ? '📍 Ma position GPS : refusée'
                 : gpsStatus === 'unavailable'
-                  ? 'GPS indisponible — réessayer'
-                  : 'Partager ma position'}
+                  ? '📍 Ma position GPS : introuvable'
+                  : '📍 Ma position GPS'}
         </button>
       </div>
+      <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
+        « Ma position GPS » : touche pour voir à quoi ça sert, si les clients proches te voient,
+        et relancer ou partager ta localisation.
+      </p>
       {gpsError && !gpsReal && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2">{gpsError}</p>
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">{gpsError}</p>
       )}
       {currentCourier.online && !gpsReal && (
-        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2">
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
           Tu es marqué en ligne, mais ta position GPS n’est pas transmise en ce moment :
-          les clients ne voient pas ta position. Vérifie la localisation de ton téléphone.
+          tu ne reçois pas les offres des clients proches et les clients ne voient pas ta position.
+          Vérifie la localisation de ton téléphone, puis touche « Ma position GPS » pour relancer.
         </p>
       )}
       {onlineError && (
-        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2">{onlineError}</p>
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">{onlineError}</p>
       )}
       {currentCourier.position ? (
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
           Dernière position GPS : {positionAgeLabel(currentCourier.positionUpdatedAt)}
-          {currentCourier.positionAccuracyM !== null ? ` · précision ±${currentCourier.positionAccuracyM} m` : ' · précision inconnue'}
+          {formatAccuracy(currentCourier.positionAccuracyM) ? ` · précision ${formatAccuracy(currentCourier.positionAccuracyM)}` : ' · précision inconnue'}
           {isPositionStale(currentCourier.positionUpdatedAt) ? ' — elle n’est plus en direct.' : ' — en direct.'}
         </p>
       ) : (
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
       )}
-      {gpsPanelOpen && currentCourier.position && (
+      {gpsPanelOpen && (
         <div className="mt-2 rounded-2xl border-2 border-blue-200 bg-blue-50 px-3.5 py-3 text-sm">
-          <div className="font-black text-blue-900">📍 Ta position GPS {gpsReal ? '— en direct ✓' : '— plus en direct'}</div>
-          <p className="mt-1 text-blue-900 font-semibold">
-            {gpsStreetBusy ? 'Recherche du nom de ta rue…' : gpsStreet ?? 'Rue inconnue de la carte à cet endroit.'}
+          <div className="font-black text-blue-900">
+            📍 Ma position GPS {gpsReal ? '— en direct ✓' : gpsStatus === 'requesting' ? '— recherche en cours…' : '— pas en direct'}
+          </div>
+          <p className="mt-1.5 text-xs text-blue-900 leading-relaxed">
+            <b>À quoi ça sert ?</b> Quand tu es en ligne, SOUTRAMOTOR envoie ta position pour te
+            proposer d’abord les demandes des <b>clients proches de toi</b>. Pendant une course,
+            le client suit ton arrivée sur la carte. <b>Sans position transmise, tu ne reçois pas
+            les offres proches et le client ne te voit pas.</b> Ta position n’est transmise que
+            lorsque tu es en ligne ou en course.
           </p>
-          <p className="mt-1 text-xs text-blue-800">
-            Coordonnées : {currentCourier.position.lat.toFixed(6)}, {currentCourier.position.lng.toFixed(6)}
-            {currentCourier.positionAccuracyM !== null ? ` · précision ±${currentCourier.positionAccuracyM} m` : ' · précision inconnue'}
-            {' '}· {positionAgeLabel(currentCourier.positionUpdatedAt)}
+          <p className="mt-1.5 text-xs font-bold text-blue-900 leading-relaxed">
+            {gpsReal
+              ? '✅ En direct : les clients proches peuvent te voir et recevoir tes offres.'
+              : gpsStatus === 'requesting'
+                ? '⏳ Recherche de ta position en cours : patiente quelques secondes, à l’air libre si possible.'
+                : gpsDenied
+                  ? '⛔ Localisation refusée : autorise-la (icône à gauche de l’adresse du site → Localisation → Autoriser ; sur téléphone, Réglages → Localisation), puis relance ci-dessous.'
+                  : gpsStatus === 'unavailable'
+                    ? '⚠️ Position introuvable : active la localisation de l’appareil et sors à l’air libre, puis relance ci-dessous. Sur ordinateur sans GPS, utilise plutôt ton téléphone pour passer en ligne.'
+                    : '💤 Pas encore partagée : passe en ligne ci-dessous pour transmettre ta position et recevoir les offres proches.'}
           </p>
+          {currentCourier.position ? (
+            <>
+              <p className="mt-1.5 text-blue-900 font-semibold">
+                {gpsStreetBusy ? 'Recherche du nom de ta rue…' : gpsStreet ?? 'Rue inconnue de la carte à cet endroit.'}
+              </p>
+              <p className="mt-1 text-xs text-blue-800">
+                Coordonnées : {currentCourier.position.lat.toFixed(6)}, {currentCourier.position.lng.toFixed(6)}
+                {formatAccuracy(currentCourier.positionAccuracyM) ? ` · précision ${formatAccuracy(currentCourier.positionAccuracyM)}` : ' · précision inconnue'}
+                {' '}· {positionAgeLabel(currentCourier.positionUpdatedAt)}
+                {gpsReal ? '' : ' — cette dernière position n’est plus en direct.'}
+              </p>
+            </>
+          ) : (
+            <p className="mt-1.5 text-xs text-blue-800">
+              Aucune position reçue pour le moment : « Recentrer » et « Partager » seront possibles
+              dès la première position transmise.
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-2 mt-2.5">
             <button
               onClick={() => currentCourier.position && setMapFocus({ pos: currentCourier.position, nonce: Date.now() })}
-              className="py-2.5 rounded-xl bg-blue-600 text-white font-black text-xs"
+              disabled={!currentCourier.position}
+              className="py-2.5 px-2 rounded-xl bg-blue-600 text-white font-black text-xs disabled:opacity-40 leading-tight"
             >
-              🎯 Recentrer la carte
+              🎯 Recentrer la carte sur moi
             </button>
             <button
               onClick={() => void retryGps()}
               disabled={onlineBusy}
-              className="py-2.5 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-60"
+              className="py-2.5 px-2 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-60 leading-tight"
             >
-              {onlineBusy ? 'Patiente…' : '🔄 Relancer le GPS'}
+              {onlineBusy
+                ? 'Patiente…'
+                : currentCourier.online
+                  ? '🔄 Relancer le GPS'
+                  : '▶️ Passer en ligne et partager ma position'}
+            </button>
+            <button
+              onClick={() => void shareMyPosition()}
+              disabled={!currentCourier.position}
+              className="col-span-2 py-2.5 px-2 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-40 leading-tight"
+            >
+              🔗 Partager ma localisation (WhatsApp…)
             </button>
           </div>
+          {gpsShareNote && <p className="mt-2 text-xs font-semibold text-blue-900">{gpsShareNote}</p>}
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { LatLng } from '../types';
+import { geolocationUnsupported, watchPositionWithFallback } from '../lib/geolocation';
 
 // ─── Carte OpenStreetMap via Leaflet ──────────────────────────────────────────
 // Règles d’honnêteté :
@@ -258,7 +259,7 @@ export type GeolocationStatus = 'idle' | 'searching' | 'active' | 'denied' | 'un
  * remonté (« denied ») au lieu d’être avalé en silence.
  */
 export function useGeolocation(onPosition: (lat: number, lng: number) => void) {
-  const watchId = useRef<number | null>(null);
+  const stopWatchRef = useRef<(() => void) | null>(null);
   const cbRef = useRef(onPosition);
   cbRef.current = onPosition;
   const [status, setStatus] = useState<GeolocationStatus>('idle');
@@ -266,59 +267,56 @@ export function useGeolocation(onPosition: (lat: number, lng: number) => void) {
   const [errorMessage, setErrorMessage] = useState('');
 
   const start = (): boolean => {
-    if (!('geolocation' in navigator)) {
+    const unsupported = geolocationUnsupported('courier');
+    if (unsupported) {
       setStatus('unavailable');
-      setErrorMessage('La géolocalisation n’est pas disponible sur cet appareil ou ce navigateur.');
+      setErrorMessage(unsupported.message);
       return false;
     }
-    if (watchId.current !== null) return status === 'active';
+    if (stopWatchRef.current !== null) return status === 'active';
     setStatus('searching');
     setErrorMessage('');
-    watchId.current = navigator.geolocation.watchPosition(
-      (pos) => {
-        if (!Number.isFinite(pos.timestamp) || pos.timestamp - Date.now() > 5_000) {
+    // GPS précis puis repli approximatif (Wi-Fi/réseau) si indisponible ou
+    // trop lent ; messages vrais par cause (refus / introuvable / délai).
+    stopWatchRef.current = watchPositionWithFallback({
+      audience: 'courier',
+      onFix: (fix) => {
+        if (fix.at - Date.now() > 5_000) {
           setStatus('error');
-          setErrorMessage('Heure GPS incohérente (horloge du téléphone décalée) : position non utilisée.');
-          return;
-        }
-        if (pos.coords.latitude === 0 && pos.coords.longitude === 0) {
-          setStatus('error');
-          setErrorMessage('Position GPS invalide reçue : elle n’est pas utilisée.');
+          setErrorMessage('Heure GPS incohérente (horloge de l’appareil décalée) : règle l’heure automatique, position non utilisée.');
           return;
         }
         setStatus('active');
-        setLastPositionAt(pos.timestamp);
+        setLastPositionAt(fix.at);
         setErrorMessage('');
-        cbRef.current(pos.coords.latitude, pos.coords.longitude);
+        cbRef.current(fix.lat, fix.lng);
       },
-      (err) => {
-        if (err.code === err.PERMISSION_DENIED) {
+      onFallback: () => {
+        setStatus('searching');
+        setErrorMessage('');
+      },
+      onFailure: (failure) => {
+        if (failure.kind === 'denied') {
+          stopWatchRef.current = null; // suivi arrêté : un réessai pourra repartir
           setStatus('denied');
-          setErrorMessage('Tu as refusé le partage de position : active la localisation pour SOUTRAMOTOR dans les réglages de ton téléphone, puis réessaie.');
-          if (watchId.current !== null) {
-            navigator.geolocation.clearWatch(watchId.current);
-            watchId.current = null;
-          }
         } else {
-          setStatus('error');
-          setErrorMessage('Position GPS introuvable pour le moment : sors à l’air libre ou vérifie que la localisation du téléphone est activée.');
+          setStatus('unavailable');
         }
+        setErrorMessage(failure.message);
       },
-      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
-    );
+    });
     return true;
   };
 
   const stop = () => {
-    if (watchId.current !== null) {
-      navigator.geolocation.clearWatch(watchId.current);
-      watchId.current = null;
-    }
+    stopWatchRef.current?.();
+    stopWatchRef.current = null;
     setStatus('idle');
   };
 
   useEffect(() => () => {
-    if (watchId.current !== null) navigator.geolocation.clearWatch(watchId.current);
+    stopWatchRef.current?.();
+    stopWatchRef.current = null;
   }, []);
 
   return {

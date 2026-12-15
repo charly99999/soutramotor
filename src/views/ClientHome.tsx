@@ -10,6 +10,7 @@ import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTi
 import ClientProfile from './ClientProfile';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
+import { formatAccuracy, getCurrentPositionWithFallback } from '../lib/geolocation';
 
 type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
 
@@ -417,6 +418,9 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [geocoding, setGeocoding] = useState<'pickup' | 'dropoff' | null>(null);
   const [geoError, setGeoError] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const [locating, setLocating] = useState(false);
+  const [locatingText, setLocatingText] = useState('Localisation en cours…');
+  // Repli si le GPS échoue : focus + défilement vers la saisie du quartier.
+  const pickupInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const submitLock = useRef(false);
@@ -477,6 +481,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     programmaticLabel.current[kind] = '';
     setDistanceKm(null);
     setGeoNote((n) => ({ ...n, [kind]: '' }));
+    setGeoError((e) => ({ ...e, [kind]: '' }));
     if (kind === 'pickup') { setPickup(null); setPickupLabel(value); }
     else { setDropoff(null); setDropoffLabel(value); }
   };
@@ -491,31 +496,48 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setPicking('pickup');
   };
 
-  const locateMe = (silent = false) => {
-    if (!('geolocation' in navigator)) {
-      if (!silent) setError('La localisation GPS n’est pas disponible sur cet appareil : tape ton quartier de départ ci-dessous.');
+  // « Me localiser » : GPS précis, puis position approximative (Wi-Fi/réseau,
+  // utile sur ordinateur sans GPS) si la cause le permet. En cas d'échec,
+  // message VRAI selon la cause (refus / introuvable / trop lent) affiché
+  // sous le champ de départ, et repli automatique : focus sur la saisie du
+  // quartier (suggestions) — jamais d'impasse.
+  const locateMe = async () => {
+    if (locating) return;
+    setLocating(true);
+    setLocatingText('Localisation en cours…');
+    setGeoError((e) => ({ ...e, pickup: '' }));
+    const result = await getCurrentPositionWithFallback({
+      audience: 'client',
+      onFallback: () => setLocatingText('GPS précis introuvable, essai en position approximative…'),
+    });
+    setLocating(false);
+    if ('failure' in result) {
+      setPicking('pickup');
+      setGeoError((e) => ({ ...e, pickup: result.failure.message }));
+      // Repli immédiat : curseur dans le champ quartier, suggestions prêtes.
+      requestAnimationFrame(() => {
+        pickupInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        pickupInputRef.current?.focus({ preventScroll: true });
+      });
       return;
     }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (geo) => {
-        const pos = { lat: geo.coords.latitude, lng: geo.coords.longitude };
-        setPickup(pos);
-        setLocating(false);
-        const gen = ++labelGen.current.pickup;
-        void labelForPoint(pos, 'Ma position actuelle').then((label) => {
-          if (labelGen.current.pickup !== gen) return; // saisie/point changé entre-temps
-          programmaticLabel.current.pickup = label;
-          setPickupLabel(label);
-        });
-        setPicking('dropoff');
-      },
-      () => {
-        setLocating(false);
-        if (!silent) setError('Impossible de te localiser : active le GPS et autorise l’application, ou tape ton quartier de départ.');
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-    );
+    const { fix } = result;
+    const pos = { lat: fix.lat, lng: fix.lng };
+    setPickup(pos);
+    const acc = formatAccuracy(fix.accuracyM);
+    setGeoNote((n) => ({
+      ...n,
+      pickup: fix.approximate
+        ? `📍 Position approximative placée${acc ? ` (précision ${acc})` : ''} — fréquent sur ordinateur sans GPS : vérifie le marqueur sur la carte et glisse-le au bon endroit si besoin.`
+        : `✓ Position placée${acc ? ` (précision ${acc})` : ''}.`,
+    }));
+    const gen = ++labelGen.current.pickup;
+    void labelForPoint(pos, 'Ma position actuelle').then((label) => {
+      if (labelGen.current.pickup !== gen) return; // saisie/point changé entre-temps
+      programmaticLabel.current.pickup = label;
+      setPickupLabel(label);
+    });
+    setPicking('dropoff');
   };
 
   // GPS demandé uniquement sur toucher de « Me localiser », avec
@@ -710,19 +732,20 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
       <div>
         <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">1. Ta position (départ)</span>
         <button
-          onClick={() => locateMe(false)}
+          onClick={() => void locateMe()}
           disabled={locating}
-          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 rounded-2xl flex items-center justify-center gap-2 transition"
+          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 px-2 rounded-2xl flex items-center justify-center gap-2 transition text-center leading-tight"
         >
-          {locating ? <Loader2 className="w-5 h-5 animate-spin" /> : <LocateFixed className="w-5 h-5" />}
-          {locating ? 'Localisation en cours…' : '📍 Me localiser'}
+          {locating ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <LocateFixed className="w-5 h-5 shrink-0" />}
+          {locating ? locatingText : '📍 Me localiser'}
         </button>
         <p className="text-[11px] text-neutral-400 mt-1">
-          « Me localiser » demande l’autorisation GPS du téléphone pour placer ton point de départ
-          automatiquement. Tu peux aussi taper ton quartier ci-dessous, sans GPS.
+          « Me localiser » demande l’autorisation de localisation pour placer ton point de départ
+          automatiquement. Sur ordinateur (souvent sans GPS), la position peut être approximative
+          ou introuvable : dans ce cas, tape ton quartier ci-dessous ou touche la carte, sans GPS.
         </p>
         <div className="mt-2">
-          <AddressAutocomplete value={pickupLabel} city={cityName}
+          <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
             onChange={(v) => onLabelChange('pickup', v)} onSelect={selectPlace('pickup')}
             onSharedLocation={applyShared}
             placeholder="Tape ta rue / ton quartier (ex. Yopougon…) ou colle un lien de localisation"
@@ -737,7 +760,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({pickupLabel.length}/200).</p>
         {geocoding === 'pickup' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
         {geoNote.pickup && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.pickup}</p>}
-        {geoError.pickup && <p className="text-xs font-semibold text-red-600 mt-1">{geoError.pickup}</p>}
+        {geoError.pickup && <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-1 leading-relaxed">{geoError.pickup}</p>}
       </div>
 
       <div>
@@ -887,6 +910,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
   const [locating, setLocating] = useState(false);
+  const [locatingText, setLocatingText] = useState('Localisation en cours…');
+  // Repli si le GPS échoue : focus + défilement vers la saisie du quartier.
+  const pickupInputRef = useRef<HTMLInputElement>(null);
   const [pickupHint, setPickupHint] = useState<GeoHint>(IDLE_HINT);
   const [dropoffHint, setDropoffHint] = useState<GeoHint>(IDLE_HINT);
   const [focus, setFocus] = useState<{ pos: LatLng; nonce: number } | null>(null);
@@ -935,38 +961,46 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   };
 
   // ── Géolocalisation : pose le point de retrait automatiquement ────────────
-  const locateMe = (silent = false) => {
-    if (!('geolocation' in navigator)) {
-      if (!silent) setPickupHint({ kind: 'error', text: 'La localisation GPS n’est pas disponible sur cet appareil.' });
+  // GPS précis, puis position approximative (Wi-Fi/réseau, utile sur
+  // ordinateur sans GPS) si la cause le permet. En cas d'échec, message
+  // VRAI selon la cause (refus / introuvable / trop lent) et repli
+  // automatique : focus sur la saisie du quartier — jamais d'impasse.
+  const locateMe = async () => {
+    if (locating) return;
+    setLocating(true);
+    setLocatingText('Localisation en cours…');
+    const result = await getCurrentPositionWithFallback({
+      audience: 'client',
+      onFallback: () => setLocatingText('GPS précis introuvable, essai en position approximative…'),
+    });
+    setLocating(false);
+    if ('failure' in result) {
+      setPicking('pickup');
+      setPickupHint({ kind: 'error', text: result.failure.message });
+      requestAnimationFrame(() => {
+        pickupInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        pickupInputRef.current?.focus({ preventScroll: true });
+      });
       return;
     }
-    setLocating(true);
-    navigator.geolocation.getCurrentPosition(
-      (geo) => {
-        const pos = { lat: geo.coords.latitude, lng: geo.coords.longitude };
-        setPickup(pos);
-        focusOn(pos);
-        setLocating(false);
-        setPickupHint({ kind: 'found', text: '✓ Point de retrait placé sur ta position.' });
-        const gen = ++labelGen.current.pickup;
-        void labelForPoint(pos, 'Ma position actuelle').then((label) => {
-          if (labelGen.current.pickup !== gen) return;
-          programmaticLabel.current.pickup = label;
-          setPickupLabel(label);
-        });
-        setPicking('dropoff');
-      },
-      () => {
-        setLocating(false);
-        if (!silent) {
-          setPickupHint({
-            kind: 'error',
-            text: 'Impossible de te localiser : active la localisation (GPS) du téléphone, autorise l’application, puis réessaie — ou tape ton quartier ci-dessous.',
-          });
-        }
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
-    );
+    const { fix } = result;
+    const pos = { lat: fix.lat, lng: fix.lng };
+    setPickup(pos);
+    focusOn(pos);
+    const acc = formatAccuracy(fix.accuracyM);
+    setPickupHint({
+      kind: 'found',
+      text: fix.approximate
+        ? `📍 Position approximative placée${acc ? ` (précision ${acc})` : ''} — fréquent sur ordinateur sans GPS : vérifie le marqueur sur la carte et glisse-le au bon endroit si besoin.`
+        : `✓ Point de retrait placé sur ta position${acc ? ` (précision ${acc})` : ''}.`,
+    });
+    const gen = ++labelGen.current.pickup;
+    void labelForPoint(pos, 'Ma position actuelle').then((label) => {
+      if (labelGen.current.pickup !== gen) return;
+      programmaticLabel.current.pickup = label;
+      setPickupLabel(label);
+    });
+    setPicking('dropoff');
   };
 
   // Tentative automatique à l'ouverture de l'écran (sans bloquer si refusée).
@@ -1222,15 +1256,17 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
           1. Point de retrait : laisse l’application te localiser
         </span>
         <button
-          onClick={() => locateMe(false)}
+          onClick={() => void locateMe()}
           disabled={locating}
-          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 rounded-2xl flex items-center justify-center gap-2 transition"
+          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 px-2 rounded-2xl flex items-center justify-center gap-2 transition text-center leading-tight"
         >
-          {locating ? <Loader2 className="w-5 h-5 animate-spin" /> : <LocateFixed className="w-5 h-5" />}
-          {locating ? 'Localisation en cours…' : '📍 Me localiser (point de retrait automatique)'}
+          {locating ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <LocateFixed className="w-5 h-5 shrink-0" />}
+          {locating ? locatingText : '📍 Me localiser (point de retrait automatique)'}
         </button>
         <p className="text-[11px] text-neutral-400 mt-1">
-          Ou tapez simplement le quartier de départ et de destination ci-dessous : les points se placent tout seuls sur la carte.
+          Sur ordinateur (souvent sans GPS), la position peut être approximative ou introuvable :
+          tapez alors simplement le quartier de départ et de destination ci-dessous, les points se
+          placent tout seuls sur la carte — ou touchez la carte pour placer le point.
         </p>
 
         <div className="grid grid-cols-2 gap-2 mt-3 mb-2">
@@ -1298,14 +1334,20 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
 
       <div className="space-y-3">
         <div>
-          <AddressAutocomplete value={pickupLabel} city={cityName}
+          <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
             onChange={(v) => onLabelChange('pickup', v)}
             onSelect={(label, point) => { programmaticLabel.current.pickup = label; setPickup(point); setPickupLabel(label); focusOn(point); setPickupHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); setPicking('dropoff'); }}
             onSharedLocation={(loc) => { programmaticLabel.current.pickup = loc.label ?? 'Localisation partagée'; setPickup(loc.point); setPickupLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
             placeholder="Adresse de départ : tape ta rue (ex. Yopougon…) ou colle un lien"
             className={inputCls} />
           {savedChips('pickup')}
-          {pickupHint.text && <p className={`text-xs font-medium mt-1 ${hintCls(pickupHint)}`}>{pickupHint.text}</p>}
+          {pickupHint.text && (
+            <p className={pickupHint.kind === 'error'
+              ? 'text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-1 leading-relaxed'
+              : `text-xs font-medium mt-1 ${hintCls(pickupHint)}`}>
+              {pickupHint.text}
+            </p>
+          )}
         </div>
         <div>
           <AddressAutocomplete value={dropoffLabel} city={cityName}
