@@ -3,70 +3,92 @@ package ci.soutramotor.app;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import com.getcapacitor.BridgeActivity;
 
-// Localisation partagée : un lien geo: (WhatsApp/Maps, y compris
-// geo:0,0?q=lat,lng), un lien https://www.soutramotor.com/?lat=&lng= ou un
-// partage texte ACTION_SEND (WhatsApp/Maps → SOUTRAMOTOR) ouvre l'app avec
-// le point prérempli (paramètres lus par src/lib/shareLocation.ts).
+// Localisation partagée : geo: (WhatsApp/Maps), https://www.soutramotor.com/?lat=&lng= ou partage texte.
+// ORIGINE UNIQUE : la WebView charge https://www.soutramotor.com (session Supabase dans ce localStorage).
 //
-// ORIGINE UNIQUE : la WebView charge https://www.soutramotor.com
-// (capacitor.config.ts server.url, site officiel) et la session Supabase
-// vit dans le localStorage de CETTE origine. Tous les intents sont donc
-// réécrits vers www, chemin et paramètres conservés. (Ancienne origine
-// ai.studio abandonnée en 1.4 : reconnexion unique à la mise à jour.)
+// Blindage 1.4.4 (15 déc. 2026) : plus AUCUNE exception de traitement d'intent ne peut faire
+// fermer l'application au démarrage. Chaque étape est protégée, et le chargement d'URL est
+// reporté après l'initialisation complète de la WebView.
 public class MainActivity extends BridgeActivity {
+    private static final String TAG = "SOUTRAMOTOR";
     private static final String APP_ORIGIN = "https://www.soutramotor.com";
-    private static final String SHELL_PARAM = "shell=1.4.3";
+    private static final String SHELL_PARAM = "shell=1.4.4";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        handleLocationIntent(getIntent());
+        try {
+            handleLocationIntent(getIntent());
+        } catch (Throwable t) {
+            Log.e(TAG, "Intent de démarrage ignoré", t);
+        }
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        setIntent(intent);
-        handleLocationIntent(intent);
+        try {
+            setIntent(intent);
+            handleLocationIntent(intent);
+        } catch (Throwable t) {
+            Log.e(TAG, "Nouvel intent ignoré", t);
+        }
     }
 
     private void handleLocationIntent(Intent intent) {
-        if (intent == null || getBridge() == null || getBridge().getWebView() == null) return;
-        String url = null;
+        try {
+            if (intent == null) return;
+            String url = buildUrl(intent);
+            if (url == null) return;
+            final String target = url;
+            final android.webkit.WebView webView = getBridge() == null ? null : getBridge().getWebView();
+            if (webView == null) {
+                Log.w(TAG, "WebView pas encore prête : lien ignoré");
+                return;
+            }
+            webView.post(() -> {
+                try {
+                    webView.loadUrl(target);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Chargement du lien impossible", t);
+                }
+            });
+        } catch (Throwable t) {
+            Log.e(TAG, "Traitement d'intent impossible", t);
+        }
+    }
+
+    private String buildUrl(Intent intent) {
         if (Intent.ACTION_SEND.equals(intent.getAction())
                 && intent.getType() != null && intent.getType().startsWith("text/")) {
-            // Partage texte (WhatsApp/Maps) : le texte partagé part tel quel
-            // dans ?text=, l'app y extrait le lien/les coordonnées.
             String text = intent.getStringExtra(Intent.EXTRA_TEXT);
             if (text == null) text = intent.getStringExtra(Intent.EXTRA_SUBJECT);
             if (text != null && !text.trim().isEmpty()) {
-                url = APP_ORIGIN + "/?text=" + Uri.encode(text.trim()) + "&" + SHELL_PARAM;
+                return APP_ORIGIN + "/?text=" + Uri.encode(text.trim()) + "&" + SHELL_PARAM;
             }
-        } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+            return null;
+        }
+        if (Intent.ACTION_VIEW.equals(intent.getAction())) {
             Uri data = intent.getData();
-            if (data == null) return;
+            if (data == null) return null;
             if ("geo".equals(data.getScheme())) {
-                url = geoToAppUrl(data);
-            } else if ("https".equals(data.getScheme())) {
-                // Réécriture vers l'origine de la session (voir en-tête).
+                return geoToAppUrl(data);
+            }
+            if ("https".equals(data.getScheme())) {
                 String path = data.getPath() == null ? "/" : data.getPath();
                 String query = data.getEncodedQuery();
-                url = APP_ORIGIN + path
+                return APP_ORIGIN + path
                     + (query != null && !query.isEmpty()
                         ? "?" + query + "&" + SHELL_PARAM
                         : "?" + SHELL_PARAM);
             }
         }
-        if (url != null) {
-            final String target = url;
-            getBridge().getWebView().post(() -> getBridge().getWebView().loadUrl(target));
-        }
+        return null;
     }
 
-    // geo:lat,lng, geo:lat,lng?q=label et geo:0,0?q=lat,lng (format réel
-    // WhatsApp/Maps : 0,0 est un placeholder, le point est dans q).
     private String geoToAppUrl(Uri data) {
         String coords = null;
         String q = data.getQueryParameter("q");
@@ -88,7 +110,6 @@ public class MainActivity extends BridgeActivity {
             }
         }
         if (coords == null) {
-            // Nom de lieu sans coordonnées : l'app cherchera le texte.
             return q != null && !q.trim().isEmpty()
                 ? APP_ORIGIN + "/?text=" + Uri.encode(q.trim()) + "&" + SHELL_PARAM
                 : null;
