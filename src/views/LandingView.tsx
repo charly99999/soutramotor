@@ -51,7 +51,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
 
   return (
     <div className="min-h-screen bg-neutral-50">
-      <div className="max-w-3xl mx-auto shadow-xl bg-white min-h-screen flex flex-col">
+      <div className="w-full bg-white min-h-screen flex flex-col">
         {/* ── Barre supérieure ── */}
         <header className="bg-neutral-950 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
           <Logo light />
