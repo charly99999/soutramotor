@@ -3,6 +3,9 @@ package ci.soutramotor.app;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import androidx.core.content.ContextCompat;
 import android.content.Intent;
 import android.os.Build;
 import androidx.core.app.NotificationCompat;
@@ -41,6 +44,8 @@ public class SoutraFirebaseMessagingService extends FirebaseMessagingService {
             .setAutoCancel(true)
             .setContentIntent(pendingIntent);
 
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return;
         NotificationManagerCompat.from(this).notify(offerId == null ? (int) System.currentTimeMillis() : offerId.hashCode(), notification.build());
     }
 
