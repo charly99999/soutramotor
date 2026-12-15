@@ -10,6 +10,7 @@ import LandingView, { type LandingIntent } from './views/LandingView';
 import { isNativeShell, isStandalone } from './lib/install';
 import ClientHome from './views/ClientHome';
 import { useDeliveryNotifications } from './views/ClientProfile';
+import { useCourierPushNotifications } from './lib/useCourierPushNotifications';
 import CourierHome from './views/CourierHome';
 import AdminHome from './views/AdminHome';
 import DeliveryDetail from './views/DeliveryDetail';
@@ -154,6 +155,7 @@ function GpsStaleBanner() {
 function Shell() {
   const { state, currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
   useDeliveryNotifications();
+  useCourierPushNotifications();
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
   // Page de présentation publique : affichée aux visiteurs non connectés.
   // L'app installée (PWA/APK) va directement à la connexion, comme avant.
