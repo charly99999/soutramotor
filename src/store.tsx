@@ -2496,7 +2496,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // suivant de la vague, sans aucun impact sur ton compte.
         const { data, error } = await withServerTimeout(sb.rpc('refuse_offer', { p_delivery: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
-        const ok = data === 'ok' || data === true;
+        // 'not_offered' veut dire que l'offre n'était déjà plus active
+        // (expirée, ou course prise par un autre livreur). Le livreur voulait
+        // refuser : c'est fait, la carte doit disparaître sans message rouge.
+        const ok = data === 'ok' || data === 'not_offered' || data === true;
         if (ok) flushPushForDelivery(id); // vague suivante alertée tout de suite
         return ok;
       });
