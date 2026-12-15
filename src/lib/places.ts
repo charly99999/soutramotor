@@ -27,42 +27,61 @@ export async function searchPlaces(
   const hit = cache.get(key);
   if (hit) return hit;
   const center = cityCenter(city) ?? { lat: 5.345, lng: -4.024 };
-  // Biais fort vers la ville + contexte ville dans la requête : taper
-  // « Yopougon » propose les rues/lieux de Yopougon, comme Yango.
-  const url = 'https://photon.komoot.io/api/?limit=8&lang=fr'
-    + `&lat=${center.lat}&lon=${center.lng}&location_bias_scale=0.6`
-    + '&q=' + encodeURIComponent(`${q}, ${city}, Côte d'Ivoire`);
-  try {
-    const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, { signal, timeoutMs: 6000 });
-    if (!res.ok) return [];
-    const data = (await res.json()) as {
-      features?: { geometry?: { coordinates?: [number, number] }; properties?: PhotonProps }[];
-    };
-    const out: PlaceSuggestion[] = [];
-    const seen = new Set<string>();
-    for (const f of data.features ?? []) {
-      const c = f.geometry?.coordinates;
-      const p = f.properties ?? {};
-      if (!c || (p.countrycode && p.countrycode.toUpperCase() !== 'CI')) continue;
-      const point = { lat: c[1], lng: c[0] };
-      if (!isPointInCity(point, city)) continue;
-      const street = [p.housenumber, p.street].filter(Boolean).join(' ');
-      const label = (p.name && p.name !== street ? p.name : street) || p.district || p.city || q;
-      const detailParts = [street && label !== street ? street : '', p.district, p.city || city]
-        .filter((x, i, a) => x && a.indexOf(x) === i);
-      const dedupe = `${normalizeText(label)}|${point.lat.toFixed(4)},${point.lng.toFixed(4)}`;
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      out.push({ label, detail: detailParts.join(', '), point });
-      if (out.length >= 7) break;
-    }
-    out.sort((a, b) => haversineKm(a.point, center) - haversineKm(b.point, center));
-    if (cache.size > 200) cache.clear();
-    cache.set(key, out);
-    return out;
-  } catch {
-    return [];
+  const cityNorm = normalizeText(city);
+  const words = q.split(/\s+/).filter((w) => w.length >= 2);
+  // Plusieurs essais, du plus précis au plus large : c'est ce qui fait
+  // sortir « Siporex » quand on tape « yopougon siporex » (le service
+  // cartographique connaît le lieu, mais pas la phrase entière).
+  const attempts: string[] = [q];
+  if (words.length > 1) {
+    attempts.push(words[words.length - 1]);
+    attempts.push(`${words[words.length - 1]} ${words[0]}`);
+    if (words.length > 2) attempts.push(words.slice(0, 2).join(' '));
   }
+  const out: PlaceSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const attempt of attempts) {
+    if (out.length >= 8) break;
+    const url = 'https://photon.komoot.io/api/?limit=12&lang=fr'
+      + `&lat=${center.lat}&lon=${center.lng}&location_bias_scale=0.7`
+      + '&q=' + encodeURIComponent(attempt);
+    try {
+      const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, { signal, timeoutMs: 6000 });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        features?: { geometry?: { coordinates?: [number, number] }; properties?: PhotonProps }[];
+      };
+      for (const f of data.features ?? []) {
+        const c = f.geometry?.coordinates;
+        const p = f.properties ?? {};
+        if (!c) continue;
+        if (p.countrycode && p.countrycode.toUpperCase() !== 'CI') continue;
+        const point = { lat: c[1], lng: c[0] };
+        // Appartenance à la ville : nom de ville de la fiche, ou point
+        // réellement dans la commune choisie.
+        const inCity = normalizeText(p.city ?? '') === cityNorm
+          || normalizeText(p.state ?? '') === cityNorm
+          || isPointInCity(point, city);
+        if (!inCity) continue;
+        const street = [p.housenumber, p.street].filter(Boolean).join(' ');
+        const label = (p.name && p.name !== street ? p.name : street) || p.district || p.city || q;
+        const detailParts = [p.district, street && label !== street ? street : '', p.city || city]
+          .filter((x, i, a) => Boolean(x) && a.indexOf(x) === i);
+        const dedupe = `${normalizeText(label)}|${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
+        if (seen.has(dedupe)) continue;
+        seen.add(dedupe);
+        out.push({ label, detail: detailParts.join(', '), point });
+        if (out.length >= 8) break;
+      }
+    } catch {
+      // Service indisponible : on passe à l'essai suivant, jamais d'écran
+      // vide sans explication (le message d'aide reste affiché).
+    }
+  }
+  out.sort((a, b) => haversineKm(a.point, center) - haversineKm(b.point, center));
+  if (cache.size > 200) cache.clear();
+  cache.set(key, out);
+  return out;
 }
 
 /** Nom de rue exact d'un point (reverse zoom 18 : numéro + rue + quartier). */
