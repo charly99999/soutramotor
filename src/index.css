@@ -162,6 +162,25 @@ select:focus, textarea:focus {
 *::-webkit-scrollbar-thumb { background: rgba(255, 107, 0, 0.3); border-radius: 999px; }
 *::-webkit-scrollbar-track { background: transparent; }
 
+
+/* ── Barres d'onglets segmentées : verre + onglet actif orange ─────────── */
+.bg-neutral-100.rounded-2xl {
+  background-color: rgba(255, 255, 255, 0.66);
+  border: 1px solid var(--s-line-soft);
+  box-shadow: var(--s-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+}
+
+.bg-neutral-100.rounded-2xl button {
+  transition: color 0.18s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.bg-neutral-100.rounded-2xl button.bg-neutral-900 {
+  background-image: linear-gradient(135deg, #ff9a3c 0%, #ff6b00 100%);
+  box-shadow: 0 10px 20px -12px rgba(255, 107, 0, 0.9);
+}
+
 /* Marqueurs Leaflet personnalisés (divIcon) */
 .soutra-marker { background: transparent; border: none; }
 
