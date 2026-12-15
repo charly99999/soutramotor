@@ -103,6 +103,63 @@ async function installNativeListeners(): Promise<void> {
   });
 }
 
+/**
+ * Répare le son des notifications Android.
+ *
+ * Android fige le son d'un canal à sa création : si « Nouvelles courses
+ * SOUTRAMOTOR » a été créé une première fois sans sonnerie, aucune mise à
+ * jour ne peut le rendre sonore. La seule solution sans réinstaller l'appli
+ * est de supprimer le canal puis de le recréer avec la sonnerie par défaut.
+ * On le fait une seule fois par installation (drapeau local).
+ */
+export async function reparerCanauxAndroid(): Promise<void> {
+  if (!isNativeShell()) return;
+  const drapeau = 'soutra-canaux-son-v2';
+  try {
+    if (window.localStorage.getItem(drapeau) === 'ok') return;
+  } catch {
+    /* stockage indisponible : on tente quand même la réparation */
+  }
+  try {
+    const { PushNotifications } = await import('@capacitor/push-notifications');
+    const plugin = PushNotifications as unknown as {
+      deleteChannel?: (options: { id: string }) => Promise<void>;
+    };
+    for (const id of ['soutramotor_courses', 'soutramotor_suivi']) {
+      try {
+        await plugin.deleteChannel?.({ id });
+      } catch {
+        /* canal inexistant : rien à supprimer */
+      }
+    }
+    await PushNotifications.createChannel({
+      id: 'soutramotor_courses',
+      name: 'Nouvelles courses SOUTRAMOTOR',
+      description: 'Alertes de nouvelles courses pour les livreurs en ligne',
+      importance: 5,
+      visibility: 1,
+      vibration: true,
+      sound: 'default',
+    });
+    await PushNotifications.createChannel({
+      id: 'soutramotor_suivi',
+      name: 'Suivi de livraison SOUTRAMOTOR',
+      description: 'Acceptation, récupération, livraison de tes colis',
+      importance: 4,
+      visibility: 1,
+      vibration: true,
+      sound: 'default',
+    });
+    try {
+      window.localStorage.setItem(drapeau, 'ok');
+    } catch {
+      /* ignoré */
+    }
+  } catch {
+    /* plugin absent (site web) : rien à réparer */
+  }
+}
+
 async function registerNative(): Promise<PushStatus> {
   const { PushNotifications } = await import('@capacitor/push-notifications');
   await installNativeListeners();
@@ -247,4 +304,12 @@ export function flushPushForDelivery(deliveryId: string): void {
   // notification (déclencheur push_notifications_dispatch) : plus besoin
   // d'appeler l'ancienne fonction send-push, qui répondait 503 et laissait
   // une erreur silencieuse dans la console.
+}
+
+// ─── Réparation automatique du son à l'ouverture de l'application ───────────
+// Sur Android, le canal de notification garde le réglage de sa première
+// création. On le recrée donc une fois, dès que l'app s'ouvre, pour que les
+// alertes de course SONNENT (et pas seulement vibrent), sans réinstallation.
+if (isNativeShell()) {
+  window.setTimeout(() => void reparerCanauxAndroid(), 1500);
 }
