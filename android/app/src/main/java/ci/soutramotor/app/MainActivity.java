@@ -17,7 +17,7 @@ import com.getcapacitor.BridgeActivity;
 // ai.studio abandonnée en 1.4 : reconnexion unique à la mise à jour.)
 public class MainActivity extends BridgeActivity {
     private static final String APP_ORIGIN = "https://www.soutramotor.com";
-    private static final String SHELL_PARAM = "shell=1.4";
+    private static final String SHELL_PARAM = "shell=1.4.3";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
