@@ -1,11 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import {
-  CheckCircle2, Copy, Download, MessageCircle, Share2, Smartphone, X,
-} from 'lucide-react';
+import { CheckCircle2, Copy, Download, MessageCircle, Share2, Smartphone } from 'lucide-react';
 import {
   canPromptInstall, isIosDevice, isNativeShell, isStandalone, promptInstall, subscribeInstall,
 } from '../lib/install';
-import { isNewerVersion, shellVersion } from '../lib/version';
 
 // ─── Télécharger / installer / partager l'application ─────────────────────────
 // SOUTRAMOTOR se distribue SANS Play Store :
@@ -215,56 +212,13 @@ export default function InstallAppSection() {
 // Seule une nouvelle coquille justifie un nouvel APK ; dans ce cas,
 // /apk/version.json annonce la version et l'app propose le téléchargement.
 export function ApkUpdateBanner() {
-  const [update, setUpdate] = useState<{ version: string; url: string } | null>(null);
-  const [dismissed, setDismissed] = useState(false);
-
-  useEffect(() => {
-    if (!isNativeShell()) return;
-    let cancelled = false;
-    fetch('/apk/version.json', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { latestApkVersion?: string; apkUrl?: string } | null) => {
-        const installee = shellVersion();
-        // Version installée inconnue (ancien APK sans ?shell=) : on n'affiche
-        // rien plutôt qu'une fausse alerte. Et si le livreur a déjà ignoré
-        // cette version, on ne le relance plus à chaque ouverture.
-        if (!cancelled && installee && j?.latestApkVersion
-          && isNewerVersion(j.latestApkVersion, installee)
-          && localStorage.getItem('soutra-apk-ignore') !== j.latestApkVersion) {
-          setUpdate({ version: j.latestApkVersion, url: j.apkUrl || APK_URL });
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  if (!update || dismissed) return null;
-
-  return (
-    <div className="bg-brand text-white px-4 py-3 flex items-center gap-3">
-      <Download className="w-5 h-5 shrink-0" />
-      <p className="text-xs font-semibold flex-1 leading-snug">
-        Nouvelle version de l’application ({update.version}) disponible.
-        <a href={update.url} download className="underline font-black ml-1">
-          Télécharger le nouvel APK
-        </a>
-      </p>
-      <button
-        onClick={() => {
-          setDismissed(true);
-          try {
-            localStorage.setItem('soutra-apk-ignore', update.version);
-          } catch {
-            /* stockage plein : la bannière reviendra, sans bloquer l'app */
-          }
-        }}
-        aria-label="Ignorer"
-        className="p-1"
-      >
-        <X className="w-4 h-4" />
-      </button>
-    </div>
-  );
+  // Volontairement désactivé dans l'application.
+  //
+  // Le contenu (écrans, correctifs) se met à jour tout seul puisque l'APK
+  // affiche le site en direct. Cette bannière ne servait qu'à annoncer une
+  // nouvelle « coquille » APK, et elle revenait sans cesse sur certains
+  // téléphones en se trompant de version installée : elle inquiétait les
+  // livreurs pour rien. Le téléchargement de l'APK reste disponible sur le
+  // site (page d'accueil, bloc d'installation).
+  return null;
 }
