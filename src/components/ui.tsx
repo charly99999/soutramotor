@@ -201,9 +201,8 @@ export function AccountSecurity() {
     <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
       <h3 className="font-black text-neutral-900">Sécurité de ton compte</h3>
       <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
-        Ajoute un e-mail de récupération : il est conservé dans ton profil comme preuve d’identité.
-        Aucun lien automatique ne peut y être envoyé (ton compte est identifié par ton téléphone) :
-        si tu oublies ton mot de passe, le support vérifiera ton identité avec cet e-mail.
+        Ajoute un e-mail de récupération : si tu oublies ton mot de passe, le lien de
+        réinitialisation sera envoyé à cette adresse (ton compte reste identifié par ton téléphone).
         Enregistrer cet e-mail ne change pas ta connexion par téléphone.
       </p>
       <div className="flex gap-2 mt-3">

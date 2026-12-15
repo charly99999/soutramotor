@@ -55,6 +55,8 @@ const CHAIN = [
   'migration_rang17_2026-12-15.sql',
   'migration_rang18_2026-12-15.sql',
   'migration_rang19_2026-12-15.sql',
+  'migration_rang20_2026-12-15.sql',
+  'migration_rang21_2026-12-15.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -112,11 +114,13 @@ await db.exec(`
 // fonctions à search_path figé (= public) ne le voient pas à
 // l'exécution — c'est exactement l'écart qui a cassé la production.
 await db.exec(`set search_path = public, extensions`);
-for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
+// Rang 20 appliqué en fin de simulation (après les sondes rang 19, qui
+// réappliquent le rang 19 : sa garde refuserait après le rang 20).
+for (const name of CHAIN.slice(0, 19)) await db.exec(readFileSync(ROOT + name, 'utf8'));
 // réapplication rang 19 (idempotence à sa place)
 await db.exec(readFileSync(ROOT + CHAIN[18], 'utf8'));
 await db.exec(`set search_path = public`);
-console.log('OK chaîne 1-19 + réapplication 19 (pgcrypto dans extensions, default privileges Supabase)');
+console.log('OK chaîne 1-19 + réapplication 19 (pgcrypto dans extensions, default privileges Supabase) ; rang 20 en fin de simulation');
 // Le drapeau trusted posé en session par les migrations ne doit pas
 // fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
 // depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
@@ -1395,7 +1399,93 @@ await db.exec(`
   drop trigger probe_prod_cancelled_at_trg on public.deliveries;
   drop function public.probe_prod_cancelled_at();`);
 r = await one(`select max(rank) m from public.schema_migrations`);
-check('rang19 registre final au rang 19', r.m === 19, JSON.stringify(r));
+check('rang19 registre au rang 19 avant rang 20', r.m === 19, JSON.stringify(r));
+
+// ─── Sondes rang 20 : notifications push FCM ──────────────────────────────
+await asOwner();
+await db.exec(readFileSync(ROOT + CHAIN[19], 'utf8'));
+await db.exec(readFileSync(ROOT + CHAIN[19], 'utf8')); // idempotence à sa place
+r = await one(`select max(rank) m from public.schema_migrations`);
+check('rang20 registre final au rang 20', r.m === 20, JSON.stringify(r));
+// Enregistrement jeton par le livreur connecté (auth.uid imposé).
+await asRole(C1);
+r = await one(`select public.register_push_token('android','fcm-token-livreur-1234567890','Tecno','1.4') v`);
+check('rang20 jeton livreur enregistré', r.v === 'ok', JSON.stringify(r));
+r = await one(`select public.get_push_device_status() v`);
+check('rang20 état appareils = 1', r.v.devices === 1, JSON.stringify(r.v));
+// Aucun accès direct aux jetons ni à la file.
+let pushDirectErr = '';
+try { await one(`select token from public.device_push_tokens limit 1`); }
+catch (e) { pushDirectErr = e.message; }
+check('rang20 jetons illisibles en direct', /permission denied/i.test(pushDirectErr), pushDirectErr.slice(0, 120));
+// Offre de dispatch → notification en file, dédupliquée.
+await setUid(CLIENT);
+const pushDel = await one(`insert into public.deliveries
+  (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+   dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+   recipient_phone)
+  values ('${CLIENT}','Abidjan','Plateau',5.35,-4.01,'Cocody',
+          5.38,-3.98,'colis push',1500,'Dest','0707070707')
+  returning id`);
+await asOwner();
+await db.exec(`insert into public.delivery_offers
+  (delivery_id, courier_id, wave, status, distance_km, expires_at)
+  values ('${pushDel.id}','${C1}',1,'offered',1.2, now() + interval '30 seconds')`);
+r = await one(`select count(*)::int n, max(kind) kind, max(body) body
+  from public.push_notifications where delivery_id='${pushDel.id}'`);
+check('rang20 offre → 1 notification en file, prix sans adresse/téléphone',
+  r.n === 1 && r.kind === 'new_offer' && r.body.includes('1500')
+  && !r.body.includes('Plateau') && !r.body.includes('0707070707'),
+  JSON.stringify(r));
+// Claim service_role + complétion + compteurs client honnêtes.
+await asRole(null, 'service_role');
+r = await one(`select count(*)::int n from public.claim_push_batch(50, '${pushDel.id}')`);
+check('rang20 claim atomique du lot', r.n === 1, JSON.stringify(r));
+r = await one(`select count(*)::int n from public.claim_push_batch(50, '${pushDel.id}')`);
+check('rang20 pas de double claim', r.n === 0, JSON.stringify(r));
+await db.exec(`select public.complete_push_notification(
+  (select id from public.push_notifications where delivery_id='${pushDel.id}'),
+  'sent', null)`);
+await asRole(CLIENT);
+r = await one(`select public.get_delivery_push_status('${pushDel.id}') v`);
+check('rang20 compteurs client : 1 alerté confirmé',
+  r.v.offers_alerted === 1 && r.v.offers_pending === 0, JSON.stringify(r.v));
+// Changement de statut → notification client dédupliquée.
+await asOwner();
+await db.exec(`update public.deliveries set status='acceptee', courier_id='${C1}'
+  where id='${pushDel.id}'`);
+await db.exec(`update public.deliveries set status='acceptee' where id='${pushDel.id}'`);
+r = await one(`select count(*)::int n from public.push_notifications
+  where delivery_id='${pushDel.id}' and kind='delivery_acceptee'`);
+check('rang20 statut acceptée → 1 notification client (dédupliquée)', r.n === 1, JSON.stringify(r));
+// Jeton mort désactivé, déconnexion retire le jeton.
+await asRole(null, 'service_role');
+await db.exec(`select public.report_push_token_result('fcm-token-livreur-1234567890', false, true, 'UNREGISTERED')`);
+await asRole(C1);
+r = await one(`select public.get_push_device_status() v`);
+check('rang20 jeton mort désactivé', r.v.devices === 0, JSON.stringify(r.v));
+await asOwner();
+
+
+// ─── Sondes rang 21 : mot de passe oublié (rate-limit) ───────────────────
+await db.exec(readFileSync(ROOT + CHAIN[20], 'utf8'));
+await db.exec(readFileSync(ROOT + CHAIN[20], 'utf8')); // idempotence
+r = await one(`select max(rank) m from public.schema_migrations`);
+check('rang21 registre final au rang 21', r.m === 21, JSON.stringify(r));
+await asRole(null, 'service_role');
+const ph = 'a'.repeat(64), ih = 'b'.repeat(64);
+let allowedCount = 0;
+for (let i = 0; i < 5; i++) {
+  r = await one(`select public.password_reset_rate_limit_hit('${ph}','${ih}') v`);
+  if (r.v === true) allowedCount++;
+}
+check('rang21 rate-limit 3/numéro/h', allowedCount === 3, String(allowedCount));
+await asRole(CLIENT);
+let directErr = '';
+try { await one(`select count(*)::int n from public.password_reset_attempts`); }
+catch (e) { directErr = String(e.message ?? e); }
+check('rang21 tentatives illisibles en direct', /permission denied/i.test(directErr), directErr.slice(0,120));
+await asOwner();
 
 
 console.log(`\n${pass} ok, ${fail} échecs`);

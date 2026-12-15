@@ -129,6 +129,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [ratingError, setRatingError] = useState('');
   // Recherche d'un livreur : compteurs réels du dispatch (RPC), jamais inventés.
   const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null);
+  const [pushStatus, setPushStatus] = useState<{ offersAlerted: number; offersPending: number; offersFailed: number } | null>(null);
   const [showRestitution, setShowRestitution] = useState(false);
   const [restitutionReason, setRestitutionReason] = useState('');
   const [restitutionBusy, setRestitutionBusy] = useState(false);
@@ -238,6 +239,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       try {
         const status = await withTimeout(Promise.resolve(store.getDispatchStatus(deliveryId)), 10_000);
         if (!cancelled && seq === dispatchSeqRef.current) setDispatchStatus(status);
+        const push = await withTimeout(Promise.resolve(store.getDeliveryPushStatus(deliveryId)), 10_000).catch(() => null);
+        if (!cancelled && seq === dispatchSeqRef.current) setPushStatus(push);
       } catch {
         if (!cancelled && seq === dispatchSeqRef.current) setDispatchStatus(null);
       }
@@ -877,6 +880,46 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           {delivery.cancelledByCourierAt ? ' Elle a été relancée automatiquement après une annulation.' : ''}
         </p>
       )}
+
+
+      {/* Suivi en étapes — statuts serveur réels uniquement. « Alertés »
+          n'apparaît que si FCM a accepté au moins un envoi (pushStatus). */}
+      {isClient && delivery.status !== 'annulee' && (() => {
+        const order = ['en_attente', 'acceptee', 'recuperee', 'en_route', 'livree'];
+        const idx = delivery.status === 'a_restituer' ? 2 : order.indexOf(delivery.status);
+        const steps: { label: string; done: boolean; current: boolean }[] = [
+          { label: 'Demande enregistrée', done: true, current: false },
+          {
+            label: pushStatus && pushStatus.offersAlerted > 0
+              ? `Livreurs proches alertés (${pushStatus.offersAlerted})`
+              : dispatchStatus && dispatchStatus.activeOffers > 0
+                ? `Un livreur consulte ta demande (${dispatchStatus.activeOffers})`
+                : 'Recherche d’un livreur',
+            done: idx > 0, current: idx === 0,
+          },
+          { label: 'Livreur trouvé, en route vers le retrait', done: idx > 1, current: idx === 1 },
+          { label: delivery.status === 'a_restituer' ? 'Restitution du colis en cours' : 'Colis récupéré', done: idx > 2, current: idx === 2 },
+          { label: 'Livraison en route', done: idx > 3, current: idx === 3 },
+          { label: 'Livraison terminée', done: idx >= 4, current: idx === 4 },
+        ];
+        return (
+          <ol className="bg-white border border-neutral-200 rounded-2xl px-3 py-3 mt-3 space-y-2">
+            {steps.map((step) => (
+              <li key={step.label} className="flex items-center gap-2.5 text-xs">
+                <span className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[11px] font-black ${
+                  step.done ? 'bg-green-600 text-white'
+                    : step.current ? 'bg-brand text-white animate-pulse'
+                      : 'bg-neutral-200 text-neutral-500'}`}>
+                  {step.done ? '✓' : '•'}
+                </span>
+                <span className={step.current ? 'font-black text-neutral-900' : step.done ? 'font-semibold text-neutral-700' : 'text-neutral-400'}>
+                  {step.label}
+                </span>
+              </li>
+            ))}
+          </ol>
+        );
+      })()}
 
       {/* Recherche d'un livreur — compteurs RÉELS du dispatch par vagues
           (RPC get_dispatch_status, rafraîchi toutes les 5 s). Si la RPC

@@ -15,6 +15,7 @@ import AdminHome from './views/AdminHome';
 import DeliveryDetail from './views/DeliveryDetail';
 import PublicTracking from './views/PublicTracking';
 import { sharedLocationFromUrl, stashSharedLocation } from './lib/shareLocation';
+import { refreshPushRegistration } from './lib/push';
 
 // Écran affiché quand les variables d'environnement Supabase ne sont pas
 // renseignées : l'application de production ne démarre jamais sur des
@@ -46,37 +47,53 @@ function ConfigMissingScreen() {
 function PasswordRecoveryForm() {
   const { changePassword, passwordRecovery } = useStore();
   const [pwd, setPwd] = useState('');
+  const [pwd2, setPwd2] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  if (!passwordRecovery) return null;
+  // Lien expiré/déjà utilisé : Supabase revient avec #error=...&error_code=otp_expired
+  const [linkError] = useState(() => {
+    try {
+      const hash = window.location.hash;
+      if (/error_code=otp_expired|error=access_denied/.test(hash)) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return 'Ce lien de réinitialisation a expiré ou a déjà été utilisé. Demande un nouveau lien via « Mot de passe oublié ? » sur l’écran de connexion.';
+      }
+    } catch { /* ignore */ }
+    return '';
+  });
+  if (!passwordRecovery && !linkError) return null;
+  if (!passwordRecovery) {
+    return (
+      <div className="bg-red-50 border-b border-red-300 px-4 py-3">
+        <p className="text-sm font-black text-red-900">Lien de réinitialisation invalide</p>
+        <p className="text-xs text-red-800 mt-0.5">{linkError}</p>
+      </div>
+    );
+  }
   return (
     <div className="bg-amber-50 border-b border-amber-300 px-4 py-3">
       <p className="text-sm font-black text-amber-900">Réinitialisation du mot de passe</p>
-      <p className="text-xs text-amber-800 mt-0.5">Choisissez un nouveau mot de passe (8 caractères minimum).</p>
-      <div className="flex gap-2 mt-2">
-        <input
-          type="password"
-          value={pwd}
-          onChange={(e) => setPwd(e.target.value)}
-          placeholder="Nouveau mot de passe (8 caractères minimum)"
-          className="flex-1 border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none"
-        />
-        <button
-          disabled={busy}
+      <p className="text-xs text-amber-800 mt-0.5">Choisis un nouveau mot de passe (8 caractères minimum), puis confirme-le.</p>
+      <div className="flex flex-col gap-2 mt-2">
+        <input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)}
+          placeholder="Nouveau mot de passe (8 caractères minimum)" autoComplete="new-password"
+          className="border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none" />
+        <input type="password" value={pwd2} onChange={(e) => setPwd2(e.target.value)}
+          placeholder="Confirme le nouveau mot de passe" autoComplete="new-password"
+          className="border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none" />
+        <button disabled={busy}
           onClick={async () => {
-            setBusy(true);
-            setMsg('');
+            if (pwd.length < 8) { setMsg('Mot de passe trop court : 8 caractères minimum.'); return; }
+            if (pwd !== pwd2) { setMsg('Les deux mots de passe ne sont pas identiques.'); return; }
+            setBusy(true); setMsg('');
             try {
               const err = await changePassword(pwd);
-              setMsg(err ?? '✅ Mot de passe modifié.');
-              if (!err) setPwd('');
-            } finally {
-              setBusy(false);
-            }
+              setMsg(err ?? '✅ Mot de passe modifié. Tu peux te reconnecter avec ton numéro et ce nouveau mot de passe.');
+              if (!err) { setPwd(''); setPwd2(''); }
+            } finally { setBusy(false); }
           }}
-          className="bg-brand text-white font-black px-4 rounded-xl text-sm disabled:opacity-50"
-        >
-          {busy ? '…' : 'Valider'}
+          className="bg-brand text-white font-black px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+          {busy ? '…' : 'Valider le nouveau mot de passe'}
         </button>
       </div>
       {msg && <p className="text-xs font-bold text-amber-900 mt-2">{msg}</p>}
@@ -165,6 +182,54 @@ function Shell() {
     try { return window.sessionStorage.getItem('soutra-recovery-email-warning') === '1'; }
     catch { return false; }
   });
+  // Notifications push : réenregistrement silencieux du jeton si
+  // l'autorisation est déjà accordée (renouvellement FCM), et ouverture
+  // directe de la course depuis une notification (lien ?delivery=,
+  // événement natif, message du service worker).
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('delivery')
+        ?? window.sessionStorage.getItem('soutra-open-delivery');
+    } catch { return null; }
+  });
+  useEffect(() => {
+    if (currentProfile?.id) void refreshPushRegistration();
+  }, [currentProfile?.id]);
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id) setPendingOpenId(id);
+    };
+    const onSwMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: string; url?: string } | undefined;
+      if (data?.type === 'soutra:open-delivery' && data.url) {
+        const id = new URL(data.url, window.location.origin)
+          .searchParams.get('delivery');
+        if (id) setPendingOpenId(id);
+      }
+    };
+    window.addEventListener('soutra:open-delivery', onOpen);
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => {
+      window.removeEventListener('soutra:open-delivery', onOpen);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
+    };
+  }, []);
+  useEffect(() => {
+    if (!pendingOpenId || !currentProfile) return;
+    const found = state.deliveries.find((d) => d.id === pendingOpenId);
+    if (found) {
+      // Livreur : l'écran d'offre (accepter/refuser) est dans CourierHome,
+      // pas dans le détail — on y retourne. Client : détail + suivi.
+      setSelectedDelivery(currentProfile.role === 'courier' ? null : found);
+      setPendingOpenId(null);
+      try { window.sessionStorage.removeItem('soutra-open-delivery'); } catch { /* rien */ }
+    } else {
+      void refreshData();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpenId, currentProfile?.id, state.deliveries]);
+
   useEffect(() => {
     if (currentProfile?.recoveryEmail) {
       setRecoveryWarning(false);

@@ -30,9 +30,8 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
       auth: {
         persistSession: true,
         autoRefreshToken: true,
-        // Aucun lien automatique de mot de passe n'est envoyé (compte par téléphone,
-        // récupération via le support) ; on garde la détection d'URL pour une
-        // éventuelle session de récupération ouverte par l'administration.
+        // Détection d'URL : le lien « mot de passe oublié » (rang 21,
+        // Edge Function password-reset) ouvre une session de récupération ici.
         detectSessionInUrl: true,
       },
     })

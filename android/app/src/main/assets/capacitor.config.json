@@ -3,6 +3,6 @@
 	"appName": "SOUTRAMOTOR",
 	"webDir": "dist",
 	"server": {
-		"url": "https://soutramotor.ai.studio"
+		"url": "https://soutramotor.ai.studio/?shell=1.4"
 	}
 }

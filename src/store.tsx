@@ -4,6 +4,7 @@ import { frenchServerError, isMissingRpcError, requireSupabase, syntheticEmail, 
 import { EXPIRY_REASON, isStalePending, pendingCutoffIso } from './lib/expiry';
 import { deliveryDistanceError, haversineKm, isSamePoint, serverPriceFloor } from './lib/geo';
 import { getCurrentPositionWithFallback, watchPositionWithFallback } from './lib/geolocation';
+import { flushPushForDelivery, unregisterPushToken } from './lib/push';
 export {
   PENDING_EXPIRY_MINUTES, isExpiredDelivery, isStalePending, pendingMinutesLeft,
 } from './lib/expiry';
@@ -542,7 +543,7 @@ interface Store {
   logout: () => Promise<void>;
   // Mot de passe / récupération
   setRecoveryEmail: (email: string) => Promise<string | null>;
-  requestPasswordReset: (email: string) => Promise<string | null>;
+  requestPasswordReset: (phone: string, email: string) => Promise<string | null>;
   /** Mot de passe actuel vérifié si fourni (formulaire sécurité unique). */
   changePassword: (newPassword: string, currentPassword?: string) => Promise<string | null>;
   // Client
@@ -583,6 +584,8 @@ interface Store {
   getMyOffers: () => Promise<DeliveryOffer[] | null>;
   /** État réel de la recherche d'un livreur (compteurs serveur) ou null. */
   getDispatchStatus: (id: string) => Promise<DispatchStatus | null>;
+  /** Compteurs push honnêtes (alertés = envois FCM acceptés) ou null. */
+  getDeliveryPushStatus: (id: string) => Promise<{ offersAlerted: number; offersPending: number; offersFailed: number } | null>;
   /** null = avancement confirmé ; sinon raison honnête (preuve de récupération…). */
   advanceDelivery: (id: string) => Promise<string | null>;
   /** Le client confirme que le livreur a récupéré le colis (preuve). */
@@ -1604,6 +1607,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setGpsError(null);
     setPasswordRecovery(false);
     setState(EMPTY_STATE);
+    // Ce téléphone ne doit plus recevoir les alertes de ce compte.
+    await unregisterPushToken().catch(() => undefined);
     await sb.auth.signOut().catch(() => undefined);
   };
 
@@ -1742,15 +1747,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return null;
     },
 
-    async requestPasswordReset(email) {
+    async requestPasswordReset(phone, email) {
       const trimmed = email.trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return 'Adresse e-mail invalide.';
-      // C14 : le compte est identifié par le téléphone (e-mail Auth
-      // synthétique) ; l'e-mail de récupération n'est qu'une preuve
-      // d'identité stockée dans le profil. Aucun lien automatique ne
-      // peut donc être envoyé à cette adresse : le dire honnêtement
-      // plutôt que promettre un e-mail qui n'arrivera jamais.
-      return 'Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone. Contacte le support WhatsApp depuis ce numéro, avec ton e-mail de récupération comme preuve : l’administration vérifiera ton identité puis réinitialisera ton mot de passe.';
+      if (!normalizeCiPhone(phone)) return 'Entre ton numéro de téléphone du compte (10 chiffres).';
+      // Rang 21 : Edge Function password-reset — si numéro + e-mail de
+      // récupération correspondent, le lien Supabase Auth part vers cet
+      // e-mail. Réponse générique anti-énumération ; 503 = envoi e-mail
+      // pas encore configuré côté serveur (dit honnêtement, support).
+      try {
+        const base = (import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/$/, '');
+        const anon = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+        const res = await withServerTimeout(fetch(`${base}/functions/v1/password-reset`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: anon, Authorization: `Bearer ${anon}` },
+          body: JSON.stringify({ phone, recoveryEmail: trimmed }),
+        }));
+        if (res.status === 503) {
+          return 'L’envoi automatique du lien n’est pas encore activé sur le serveur. Contacte le support WhatsApp depuis le numéro du compte, avec ton e-mail de récupération : l’administration réinitialisera ton mot de passe.';
+        }
+        const data = await res.json().catch(() => null);
+        return data?.message ?? 'Si ce numéro et cet e-mail correspondent à un compte, un lien vient d’être envoyé à cet e-mail.';
+      } catch {
+        return 'Problème de connexion : vérifie ton internet puis réessaie.';
+      }
     },
 
     async changePassword(newPassword, currentPassword) {
@@ -1908,6 +1928,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // (RPC pas encore déployée ou réseau) : la demande existe, les
         // prochains appels/pollings feront avancer les vagues.
         await withServerTimeout(sb.rpc('dispatch_pending_deliveries'), 8_000).then(() => undefined, () => undefined);
+        // Alertes push immédiates aux livreurs offerts (file rang 20).
+        flushPushForDelivery(id);
         const createdAt = (inserted as { created_at?: string } | null)?.created_at ?? nowIso;
         contactsRef.current.set(id, {
           at: Date.now(),
@@ -1973,7 +1995,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return frenchServerError(error, 'L’annulation n’a pas abouti (connexion). Réessaie.');
         const result = String(data);
-        if (result === 'ok') { await refresh(); return null; }
+        if (result === 'ok') { flushPushForDelivery(id); await refresh(); return null; }
         await refresh();
         if (result === 'too_early') {
           return 'Le livreur a accepté il y a moins de 30 minutes : l’annulation directe n’est pas encore possible. Contacte le livreur, ou le support WhatsApp si le colis ne doit plus partir.';
@@ -2424,6 +2446,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           }
           const result = String(data);
           if (result === 'ok') {
+            flushPushForDelivery(id);
             await fetchDeliveryContact(id, true);
             await refresh();
             return { ok: true, message: 'Course acceptée ! Appelle le client et rends-toi au point de retrait.' };
@@ -2465,7 +2488,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // suivant de la vague, sans aucun impact sur ton compte.
         const { data, error } = await withServerTimeout(sb.rpc('refuse_offer', { p_delivery: id })).catch(() => ({ data: null, error: new Error('timeout') }));
         if (error) return false;
-        return data === 'ok' || data === true;
+        const ok = data === 'ok' || data === true;
+        if (ok) flushPushForDelivery(id); // vague suivante alertée tout de suite
+        return ok;
       });
     },
 
@@ -2513,6 +2538,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       };
     },
 
+    async getDeliveryPushStatus(id) {
+      const { data, error } = await withServerTimeout(
+        sb.rpc('get_delivery_push_status', { p_delivery: id }), 10_000,
+      ).catch(() => ({ data: null, error: new Error('timeout') }));
+      if (error || !data || typeof data !== 'object') return null;
+      const obj = data as Record<string, unknown>;
+      const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+      return {
+        offersAlerted: num(obj.offers_alerted),
+        offersPending: num(obj.offers_pending),
+        offersFailed: num(obj.offers_failed),
+      };
+    },
+
     async advanceDelivery(id) {
       return guard(`advance:${id}`, 'Opération déjà en cours…', async () => {
         // RPC advance_delivery (rang 16) : acceptee -> recuperee exige une
@@ -2527,6 +2566,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           return 'Le changement de statut n’a pas été confirmé par le serveur (connexion). Vérifie le statut affiché avant de retoucher le bouton.';
         }
         const result = String(data);
+        if (result === 'ok') flushPushForDelivery(id);
         await refresh();
         switch (result) {
           case 'ok': return null;
@@ -2591,6 +2631,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           if (error) return { ok: false, reason: 'network' };
           const result = String(data);
           if (result === 'ok') {
+            flushPushForDelivery(id);
             await refresh();
             return { ok: true };
           }

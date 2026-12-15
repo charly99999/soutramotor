@@ -118,9 +118,9 @@ export default function LoginView({
     }
   };
 
-  // Mot de passe oublié : AUCUN lien automatique (compte identifié par le
-  // téléphone). L’e-mail enregistré est une preuve d’identité auprès du
-  // support, qui vérifie puis réinitialise. Aucune énumération de comptes.
+  // Mot de passe oublié (rang 21) : numéro + e-mail de récupération
+  // enregistré → lien de réinitialisation envoyé à cet e-mail par
+  // l'Edge Function password-reset. Réponse générique anti-énumération.
   const submitForgot = async () => {
     if (forgotBusy) return;
     const email = forgotEmail.trim().toLowerCase();
@@ -135,10 +135,10 @@ export default function LoginView({
     setForgotBusy(true);
     setForgotMsg('');
     try {
-      const msg = await withTimeout(Promise.resolve(store.requestPasswordReset(email)), 15_000);
-      setForgotMsg(msg ?? 'Aucun lien automatique ne peut être envoyé : contacte le support WhatsApp ci-dessous depuis le numéro du compte.');
+      const msg = await withTimeout(Promise.resolve(store.requestPasswordReset(phone, email)), 15_000);
+      setForgotMsg(msg ?? 'Si ce numéro et cet e-mail correspondent à un compte, un lien vient d’être envoyé à cet e-mail.');
     } catch {
-      setForgotMsg('Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro de téléphone, et l’e-mail de récupération n’est qu’une preuve d’identité. Contacte le support WhatsApp ci-dessous depuis le numéro du compte, en indiquant cet e-mail si tu en avais enregistré un.');
+      setForgotMsg('Problème de connexion : vérifie ton internet puis réessaie, ou contacte le support WhatsApp ci-dessous depuis le numéro du compte.');
     } finally {
       setForgotBusy(false);
     }
@@ -298,13 +298,13 @@ export default function LoginView({
                   value={recoveryEmail}
                   maxLength={120}
                   onChange={(e) => setRecoveryEmail(e.target.value)}
-                  placeholder="ton@email.ci — preuve d’identité (120 caractères max)"
+                  placeholder="ton@email.ci — pour recevoir le lien si tu oublies ton mot de passe"
                   autoComplete="email"
                   className={inputCls}
                 />
               </div>
               <span className="text-[11px] text-neutral-400 mt-1 block">
-                E-mail de récupération (optionnel) : conservé dans ton profil comme preuve d’identité auprès du support. Aucun lien automatique ne peut y être envoyé, et ta connexion se fait toujours par téléphone.
+                E-mail de récupération (fortement recommandé) : si tu oublies ton mot de passe, le lien de réinitialisation sera envoyé à cette adresse. Ta connexion se fait toujours par téléphone.
               </span>
             </label>
           </>
@@ -323,10 +323,9 @@ export default function LoginView({
           <div className="mt-3 bg-brand-light border border-brand/30 rounded-2xl p-4">
             <p className="text-sm font-black text-neutral-900">Mot de passe oublié : comment récupérer ton compte</p>
             <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
-              Aucun lien automatique ne peut être envoyé : ton compte est identifié par ton numéro
-              de téléphone. Si tu avais enregistré un e-mail de récupération, indique-le ici comme
-              preuve d’identité, puis contacte le support WhatsApp depuis le numéro du compte :
-              l’administration vérifiera ton identité avant de réinitialiser ton mot de passe.
+              Entre ton numéro de téléphone du compte (ci-dessus) et l’e-mail de récupération
+              que tu avais enregistré : si les deux correspondent, un lien de réinitialisation
+              sera envoyé à cet e-mail. Clique dessus pour choisir un nouveau mot de passe.
             </p>
             <input
               type="email"
@@ -343,7 +342,7 @@ export default function LoginView({
               disabled={forgotBusy}
               className="w-full mt-2 bg-neutral-900 disabled:bg-neutral-400 text-white font-black py-3 rounded-xl text-sm transition"
             >
-              {forgotBusy ? 'Patiente…' : 'Voir comment récupérer mon compte'}
+              {forgotBusy ? 'Patiente…' : 'Recevoir le lien de réinitialisation'}
             </button>
             {forgotMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{forgotMsg}</p>}
             <p className="text-xs text-neutral-600 mt-3 leading-relaxed">
@@ -377,7 +376,7 @@ export default function LoginView({
           {mode === 'signup' ? (
             <>
               <p className="font-bold text-neutral-800 mb-1">Ton compte est lié à ton numéro</p>
-              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération comme preuve d’identité : aucun lien automatique ne peut y être envoyé, le support vérifiera ton identité en cas d’oubli.</p>
+              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération : en cas d’oubli, le lien pour créer un nouveau mot de passe y sera envoyé.</p>
               {role === 'courier' && (
                 <p className="mt-1">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « identité vérifiée » arrive après la vérification automatique IA photo/pièce (administration en cas de doute) ; la plaque reste déclarée, non vérifiée.</p>
               )}
@@ -385,7 +384,7 @@ export default function LoginView({
           ) : (
             <>
               <p className="font-bold text-neutral-800 mb-1">Mot de passe oublié ?</p>
-              <p>Aucun lien automatique ne peut être envoyé. Utilise « Mot de passe oublié ? » ci-dessus, puis contacte le support sur WhatsApp depuis le numéro du compte, avec ton e-mail de récupération comme preuve si tu en avais enregistré un.</p>
+              <p>Utilise « Mot de passe oublié ? » ci-dessus : le lien de réinitialisation sera envoyé à ton e-mail de récupération enregistré. Sans e-mail enregistré, contacte le support sur WhatsApp depuis le numéro du compte.</p>
             </>
           )}
         </div>

@@ -37,3 +37,18 @@ verify_jwt = true
 # compteur anti-abus par réservation.
 [functions.verify-courier-documents]
 verify_jwt = true
+
+# Envoi des notifications push FCM (rang 20) : app connectée (JWT relu
+# ici, périmètre limité à SA course) ou webhook base de données / cron
+# (Authorization Bearer service_role + en-tête x-push-secret comparé au
+# secret PUSH_DISPATCH_SECRET, claim global). Sans secret Firebase
+# FCM_SERVICE_ACCOUNT_JSON : 503 configured=false, rien n'est réclamé.
+[functions.send-push]
+verify_jwt = true
+
+# Mot de passe oublié (rang 21) : utilisateur déconnecté, pas de JWT.
+# Vérification interne : couple numéro + e-mail de récupération exact,
+# rate-limit durable 3/numéro/h + 10/IP/h, réponse générique
+# anti-énumération, envoi Brevo (secrets BREVO_API_KEY/RESET_EMAIL_FROM).
+[functions.password-reset]
+verify_jwt = false

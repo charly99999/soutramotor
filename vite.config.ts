@@ -10,6 +10,11 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      // Service worker maison (src/sw.ts) : cache PWA + affichage des
+      // notifications push FCM Web et ouverture de la course au clic.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'autoUpdate',
       includeAssets: ['icons/apple-touch-icon.png'],
       manifest: {
@@ -37,22 +42,8 @@ export default defineConfig({
           { src: '/icons/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
-      workbox: {
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        // Le téléchargement de l'APK ne doit jamais être intercepté par le SW.
-        navigateFallbackDenylist: [/^\/apk\//],
-        runtimeCaching: [
-          {
-            // Tuiles de carte OpenStreetMap : cache pour rouvrir l'app vite
-            // et tolérer les micro-coupures réseau.
-            urlPattern: /^https:\/\/[a-c]\.tile\.openstreetmap\.org\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'osm-tiles',
-              expiration: { maxEntries: 400, maxAgeSeconds: 60 * 60 * 24 * 30 },
-            },
-          },
-        ],
       },
     }),
   ],

@@ -23,6 +23,9 @@ import { requireSupabase } from '../lib/supabase';
 import { streetLabelForPoint } from '../lib/places';
 import { buildShareLink } from '../lib/shareLocation';
 import { formatAccuracy } from '../lib/geolocation';
+import {
+  currentPushPermission, enablePushNotifications, type PushStatus,
+} from '../lib/push';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -567,6 +570,54 @@ type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 // dès l'envoi via registerCourier), on ne re-soumet pas le même dossier.
 // Verrou promesse unique + timeout dans le store (C-3).
 
+
+// ─── Alertes push : autorisation + état honnête ────────────────────────────
+// Sans autorisation, aucune alerte téléphone verrouillé : on le dit et on
+// propose l'activation en un geste. GPS actif ≠ notifications actives.
+function PushAlertBanner({ online }: { online: boolean }) {
+  const [status, setStatus] = useState<PushStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const permission = status?.permission ?? currentPushPermission();
+  if (permission === 'granted' && status?.registered !== false && !status?.message) {
+    return null;
+  }
+  const enable = async () => {
+    setBusy(true);
+    try { setStatus(await enablePushNotifications()); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className={`rounded-2xl px-3 py-3 mt-3 border-2 ${
+      permission === 'denied'
+        ? 'bg-red-50 border-red-300 text-red-900'
+        : 'bg-orange-50 border-brand text-neutral-900'}`}>
+      <p className="text-sm font-black">
+        {permission === 'denied'
+          ? '🔕 Alertes de courses désactivées sur ce téléphone'
+          : permission === 'not_configured'
+            ? '🔔 Alertes push en cours de configuration'
+            : '🔔 Active les alertes de nouvelles courses'}
+      </p>
+      <p className="text-xs leading-relaxed mt-1">
+        {status?.message ?? (permission === 'denied'
+          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé ou application fermée : tu risques de manquer les courses. Active les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
+          : permission === 'not_configured'
+            ? 'Le serveur d’alertes Firebase n’est pas encore branché : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
+            : `Nouvelle course proche de toi = sonnerie + vibration + fenêtre d’acceptation 30 secondes, même écran verrouillé${online ? '' : ' (quand tu seras en ligne)'}.`)}
+      </p>
+      {permission !== 'not_configured' && permission !== 'unsupported' && (
+        <button
+          onClick={() => void enable()}
+          disabled={busy}
+          className="mt-2.5 bg-brand text-white text-xs font-black px-3 py-2.5 rounded-xl disabled:opacity-50"
+        >
+          {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function CourierHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const store = useStore();
   const { state, currentCourier } = store;
@@ -600,6 +651,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   // Offres de dispatch (vagues de 30 s) : polling 5 s quand en ligne.
   const [offers, setOffers] = useState<DeliveryOffer[]>([]);
   const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+  const [dismissedOfferKey, setDismissedOfferKey] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Horloge d'âge GPS : réévalue « en direct / périmée » toutes les 15 s,
   // sinon un écran resté ouvert afficherait « il y a 5 s » indéfiniment.
@@ -1035,6 +1087,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
         <RefreshButton />
       </div>
+      <PushAlertBanner online={currentCourier.online} />
       {docsComplete && !currentCourier.verified && !currentCourier.suspended && (
         currentCourier.verificationRefusedAt ? (
           <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
@@ -1301,6 +1354,34 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               onRefuse={() => void handleRefuse(offer.deliveryId)}
             />
           ))}
+        </div>
+      )}
+
+
+      {/* Fenêtre d'alerte plein écran (style Yango) : première offre en
+          cours, compte à rebours réel, accepter/refuser atomiques serveur.
+          « Plus tard » referme la fenêtre, l'offre reste dans la liste. */}
+      {currentCourier.online && offers.length > 0
+        && dismissedOfferKey !== `${offers[0].deliveryId}-${offers[0].expiresAt}` && (
+        <div className="fixed inset-0 z-[1000] bg-black/70 flex items-end sm:items-center justify-center p-3">
+          <div className="w-full max-w-md animate-pulse [animation-iteration-count:2]">
+            <OfferCard
+              offer={offers[0]}
+              delivery={state.deliveries.find((d) => d.id === offers[0].deliveryId)}
+              nowMs={nowMs}
+              busy={offerBusyId === offers[0].deliveryId}
+              activeRuns={activeRuns}
+              courierPosition={!isPositionStale(currentCourier.positionUpdatedAt) ? currentCourier.position : null}
+              onAccept={() => void handleAccept(offers[0].deliveryId)}
+              onRefuse={() => void handleRefuse(offers[0].deliveryId)}
+            />
+            <button
+              onClick={() => setDismissedOfferKey(`${offers[0].deliveryId}-${offers[0].expiresAt}`)}
+              className="w-full mt-2 bg-white text-neutral-800 font-black py-3 rounded-2xl text-sm"
+            >
+              Voir plus tard (l’offre reste affichée ci-dessous)
+            </button>
+          </div>
         </div>
       )}
 

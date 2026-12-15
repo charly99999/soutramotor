@@ -18,7 +18,7 @@ import com.getcapacitor.BridgeActivity;
 // vers l'origine ai.studio, chemin et paramètres conservés.
 public class MainActivity extends BridgeActivity {
     private static final String APP_ORIGIN = "https://soutramotor.ai.studio";
-    private static final String SHELL_PARAM = "shell=1.3";
+    private static final String SHELL_PARAM = "shell=1.4";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {

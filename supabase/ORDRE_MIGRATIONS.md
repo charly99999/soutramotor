@@ -11,7 +11,7 @@
 > (régressions mesurées en simulation, audit complet n°2 du 14 déc. 2026 —
 > voir plus bas). Aucun message d'erreur ne le signalera.
 
-## Ordre canonique (19 fichiers)
+## Ordre canonique (21 fichiers)
 
 | # | Fichier | Rôle | Notes d'ordre |
 |---|---------|------|---------------|
@@ -36,6 +36,8 @@
 | 17 | `migration_rang17_2026-12-15.sql` | **Création de course réparée** (symptôme réel 15 déc. 00h03, « serveur en cours de mise à jour ») : `deliveries_insert_guard` générait code + jeton avec `gen_random_bytes` (pgcrypto) sous `search_path = public`, alors que Supabase pré-installe pgcrypto dans le schéma `extensions` → 42883 à chaque insertion depuis le rang 6. Aléa remplacé par `gen_random_uuid()` (pg_catalog), défaut `tracking_token` aligné, triggers d'insertion réaffirmés, contrôle final zéro `gen_random_bytes` dans les fonctions public. | Toujours en dernier. Vérifie les prérequis 1→16 et n'enregistre le rang 17 qu'en fin de fichier. **Aucune republication d'app ni redéploiement d'Edge Function** (contrat inchangé). Après application : lire les contrôles finaux (`pgcrypto_schema = extensions` confirme la cause) puis créer une vraie demande depuis l'app. Chunks : `supabase/deploiement-rang17-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 | 18 | `migration_rang18_2026-12-15.sql` | **Privilèges résiduels des rôles API** (audit de confirmation du rang 17, simulation fidèle avec les default privileges Supabase `GRANT ALL` à anon/authenticated/service_role) : `authenticated` conservait TRUNCATE/REFERENCES/TRIGGER/MAINTAIN sur les tables créées sans révocation explicite (`subscriptions`, `saspay_sessions`, `couriers`, `deliveries`, `profiles`…) — la RLS ne bloque pas TRUNCATE. Révocation de ces privilèges sur toutes les tables public à public/anon/authenticated (MAINTAIN en SQL dynamique si PostgreSQL ≥ 17), ALL révoqué sur les séquences public, default privileges futurs nettoyés par rôle créateur modifiable (anon/public : rien sur futures tables/séquences/fonctions, révocation globale de l'EXECUTE à PUBLIC intégré incluse ; authenticated : patron RLS/RPC conservé sans les privilèges destructeurs), EXECUTE fermé à public/anon/authenticated sur toutes les fonctions à retour trigger (`refresh_courier_rating` incluse), helpers purs `soutra_city_center`/`soutra_point_in_city`/`soutra_price_cap` fermés à anon/public mais conservés à authenticated (garde d'insertion security invoker). `service_role` intact. | Toujours en dernier. Vérifie les prérequis 1→17 et n'enregistre le rang 18 qu'en fin de fichier. **Aucune republication d'app ni redéploiement d'Edge Function** (aucun droit légitime retiré). Après application : lire les contrôles finaux (compteurs à 0, `helpers_authenticated = 3` ; `defauts_anon_restants > 0` = rôle créateur non modifiable par la session, à traiter hors rejouage) puis parcours réel livreur test complet. Chunks : `supabase/deploiement-rang18-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 | 19 | `migration_rang19_2026-12-15.sql` | **Réconciliation des colonnes** (erreur production 15 déc. 00h27-00h34 : `record "new" has no field "cancelled_at"` à l'INSERT `deliveries` — un trigger présent en production référence `new.cancelled_at`, colonne absente de la production et de toute la chaîne 1→18, inventaire fait : 26 tables/247 colonnes, 16 triggers finaux et toutes les écritures app/Edge cohérents avec le schéma du dépôt, la production a divergé) : `ADD COLUMN IF NOT EXISTS` des 247 colonnes du schéma final + `deliveries.cancelled_at` (timestamptz), définitions assainies (ni PK/unique/FK/check, NOT NULL seulement avec défaut) pour ne jamais échouer sur table peuplée, privilèges SELECT par colonne réparés type rang 11 (sensibles toujours illisibles), réaffirmations rang 15. No-op sur base conforme. | Toujours en dernier, **après le rang 18 enregistré** (garde §0). Vérifie les prérequis 1→18 et n'enregistre le rang 19 qu'en fin de fichier. **Aucune republication d'app ni redéploiement d'Edge Function.** Après application : lire les contrôles finaux (`colonnes_manquantes_restantes = 0`, `cancelled_at_presente = true`) puis créer une vraie demande client depuis l'app. Chunks : `supabase/deploiement-rang19-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
+| 20 | `migration_rang20_2026-12-15.sql` | **Notifications push FCM** (mission Marc 15 déc. : alertes de courses niveau Yango) : tables `device_push_tokens` (jetons FCM Android/Web, RLS, aucun accès direct) et `push_notifications` (file d'envoi dédupliquée par `dedupe_key`, service_role seul), RPC app `register_push_token`/`unregister_push_token`/`get_push_device_status` (auth.uid() imposé), déclencheurs offre de dispatch → alerte livreur (prix + ville seulement) et changement de statut → client, RPC service_role `claim_push_batch` (SKIP LOCKED)/`complete_push_notification`/`report_push_token_result`/`purge_push_notifications`, compteurs honnêtes `get_delivery_push_status`. Aucun paiement/tarif/dispatch/RLS existante touché. | Toujours en dernier, après le rang 19 enregistré. **Même fenêtre** : déployer l'Edge Function `send-push` (verify_jwt = true), poser les secrets Firebase (voir `PUSH_NOTIFICATIONS.md`), republier l'app, reconstruire l'APK 1.4 avec `google-services.json`. Sans secrets Firebase : file tracée en `skipped`, aucune fausse alerte. Chunks : `supabase/deploiement-rang20-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
+| 21 | `migration_rang21_2026-12-15.sql` | **Mot de passe oublié réel** : table `password_reset_attempts` (empreintes SHA-256, service_role seul) + RPC `password_reset_rate_limit_hit` (3/numéro/h, 10/IP/h). L'Edge Function `password-reset` envoie le lien Supabase Auth à l'e-mail de récupération enregistré (Brevo gratuit, secrets serveur). | Après rang 20. **Même fenêtre** : déployer `password-reset` (verify_jwt=false), poser secrets `BREVO_API_KEY` + `RESET_EMAIL_FROM`, autoriser l'URL de redirection `https://www.soutramotor.com/` dans Supabase Auth, republier l'app. Chunks : `supabase/deploiement-rang21-chunks/`. |
 
 ## Hors chaîne — ne jamais appliquer dans un déploiement
 
@@ -79,7 +81,7 @@ puis un fichier rejoué hors ordre :
 
 ### Base neuve (nouveau projet Supabase)
 
-1. Appliquer les fichiers **1 → 19 dans l'ordre**, un par un, dans
+1. Appliquer les fichiers **1 → 21 dans l'ordre**, un par un, dans
    Supabase Dashboard → SQL Editor, en vérifiant le succès de chacun
    avant de passer au suivant. Ne pas coller plusieurs fichiers dans une
    seule exécution.
@@ -98,7 +100,7 @@ puis un fichier rejoué hors ordre :
    fichier « pour être sûr » : c'est exactement ce qui crée les
    régressions ci-dessus.
 2. Une correction = un **nouveau fichier** ajouté **en fin de chaîne**
-   (n°19, n°20…), jamais inséré au milieu, et on ne modifie pas un fichier
+   (n°20, n°21…), jamais inséré au milieu, et on ne modifie pas un fichier
    déjà appliqué en production. Dans le même changement : ajouter le
    fichier à la liste de `scripts/test-contrat-app-sql.mjs` et à ce
    manifeste.

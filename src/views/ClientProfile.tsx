@@ -5,6 +5,7 @@ import {
   ShieldCheck, Star, Trash2,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
+import { enablePushNotifications, unregisterPushToken } from '../lib/push';
 import type { AddressLabel, Delivery } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { geocodeAddressDetailed } from '../lib/geo';
@@ -186,7 +187,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Les notifications fonctionnent-elles application fermée ?',
-    a: 'Non, pas encore : les alertes (livreur accepté, en route, livré, restitution, problème de code) s’affichent uniquement quand l’application est ouverte et que vous avez autorisé les notifications dans votre navigateur. Activez-les dans Profil → Paramètres.',
+    a: 'Oui, si vous les avez activées dans Profil → Paramètres et autorisées sur votre téléphone : livreur trouvé, colis récupéré, livré. Sans autorisation, les alertes ne s’affichent qu’application ouverte. Un arrêt forcé de l’application bloque les notifications jusqu’à sa réouverture (limite Android).',
   },
 ];
 
@@ -914,6 +915,7 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
       return;
     }
     if (notif) {
+      void unregisterPushToken();
       setNotif(false);
       try { window.localStorage.setItem(NOTIF_KEY, 'off'); } catch { /* préférence non conservée */ }
       setNotifMsg('Notifications coupées pour cet appareil.');
@@ -931,10 +933,15 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
     }
     try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
     setNotif(true);
-    setNotifMsg('✅ Notifications activées sur cet appareil, quand l’application est ouverte.');
+    // Enregistrement push serveur (FCM) : message honnête selon le
+    // résultat réel (configuré ou pas encore).
+    const push = await enablePushNotifications();
+    setNotifMsg(push.registered
+      ? '✅ Notifications activées sur cet appareil, même application fermée : acceptation, départ, livraison.'
+      : `✅ Notifications activées application ouverte. ${push.message ?? ''}`);
     try {
       new Notification('🐘 SOUTRAMOTOR', {
-        body: 'Notifications activées, application ouverte uniquement : acceptation, départ, livraison, restitution et problème de code.',
+        body: 'Notifications activées : acceptation, départ, livraison, restitution et problème de code.',
         icon: '/icons/icon-192.png',
       });
     } catch { /* notification de test refusée malgré la permission */ }
@@ -1125,9 +1132,7 @@ function SecuritySection() {
         </div>
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
           Votre connexion se fait par numéro de téléphone. Ajoutez un e-mail que vous consultez
-          vraiment : il permettra de prouver que le compte est à vous en cas de mot de passe perdu.
-          Aucun lien automatique ne peut y être envoyé : en cas d’oubli, contactez le support WhatsApp
-          depuis le numéro du compte.
+          vraiment : en cas de mot de passe perdu, le lien de réinitialisation y sera envoyé.
         </p>
         {savedRecoveryEmail ? (
           <p className="text-sm font-semibold text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2">

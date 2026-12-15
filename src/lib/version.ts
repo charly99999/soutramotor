@@ -5,7 +5,7 @@
 // publiée dans /apk/version.json et propose le nouvel APK à télécharger.
 // → À incrémenter uniquement lors d'une nouvelle génération d'APK
 //   (voir DEPLOIEMENT.md, section « Mises à jour de l'APK »).
-export const APP_VERSION = '1.3';
+export const APP_VERSION = '1.4';
 
 /**
  * Version de la COQUILLE native réellement installée : posée par l'APK
