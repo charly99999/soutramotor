@@ -62,12 +62,7 @@ Deno.serve(async (request) => {
     return json({ error: "Authentification interne indisponible." }, 503);
   }
   const suppliedSecret = request.headers.get("x-soutra-hook-secret") ?? "";
-  if (suppliedSecret.length !== expectedSecret.length ||
-      !crypto.subtle.timingSafeEqual) {
-    // Le contrôle constant-time est réalisé ci-dessous avec une comparaison
-    // XOR de chaînes de longueur fixe (WebCrypto n'expose pas timingSafeEqual).
-    if (suppliedSecret.length !== expectedSecret.length) return json({ error: "Non autorisé." }, 401);
-  }
+  if (suppliedSecret.length !== expectedSecret.length) return json({ error: "Non autorisé." }, 401);
   let diff = 0;
   for (let i = 0; i < expectedSecret.length; i++) diff |= expectedSecret.charCodeAt(i) ^ suppliedSecret.charCodeAt(i);
   if (diff !== 0) return json({ error: "Non autorisé." }, 401);
