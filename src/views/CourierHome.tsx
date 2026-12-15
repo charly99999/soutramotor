@@ -14,6 +14,7 @@ import { FALLBACK_URBAN_SPEED_KMH, haversineKm, isPickupInCourierZone, nearestAr
 import { routeOrder as dispatchRouteOrder } from '../lib/dispatch';
 import type { DispatchStop } from '../lib/dispatch';
 import MapView from '../components/MapView';
+import AssistantChat from '../components/AssistantChat';
 import {
   AccountSecurity, AddressLine, CourierVerificationBadge, EmptyState, RefreshButton,
   SpeedBadge, Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
@@ -2311,6 +2312,8 @@ function CourierProfilePanel() {
       </div>
 
       <AccountSecurity />
+
+      <AssistantChat role="livreur" />
 
       <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
         <h3 className="font-black text-neutral-900">Assistance livreur</h3>
