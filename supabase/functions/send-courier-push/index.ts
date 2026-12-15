@@ -67,8 +67,24 @@ Deno.serve(async (request) => {
   for (let i = 0; i < expectedSecret.length; i++) diff |= expectedSecret.charCodeAt(i) ^ suppliedSecret.charCodeAt(i);
   if (diff !== 0) return json({ error: "Non autorisé." }, 401);
 
-  let body: { offer_id?: string };
+  let body: { offer_id?: string; health_check?: boolean };
   try { body = await request.json(); } catch { return json({ error: "Corps JSON invalide." }, 400); }
+
+  // Diagnostic privé (même secret interne que le trigger) : vérifie le
+  // compte de service et l'obtention d'un jeton OAuth sans envoyer de push.
+  if (body.health_check === true) {
+    let account: { project_id: string; client_email: string; private_key: string; token_uri?: string };
+    try { account = JSON.parse(firebaseJson); }
+    catch { return json({ error: "Secret Firebase mal formé." }, 503); }
+    if (account.project_id !== "soutramotor") return json({ error: "Projet Firebase incorrect." }, 503);
+    try {
+      await firebaseAccessToken(account);
+      return json({ ready: true, firebase_project: account.project_id });
+    } catch {
+      return json({ error: "La clé de service Firebase est refusée par Google." }, 502);
+    }
+  }
+
   const offerId = body.offer_id ?? "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(offerId)) {
     return json({ error: "Identifiant d’offre invalide." }, 400);
