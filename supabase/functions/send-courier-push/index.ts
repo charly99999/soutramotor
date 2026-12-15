@@ -109,6 +109,16 @@ Deno.serve(async (request) => {
     return json({ ignored: true, reason: "livreur non éligible" });
   }
 
+  const { data: devices, error: devicesError } = await admin
+    .from("device_push_tokens")
+    .select("token")
+    .eq("user_id", offer.courier_id)
+    .eq("platform", "android");
+  if (devicesError) return json({ error: "Lecture des appareils impossible." }, 500);
+  // Ne marque pas l’offre comme traitée si le livreur n’a pas encore
+  // enregistré son téléphone : le trigger des jetons relancera l’envoi.
+  if (!devices?.length) return json({ sent: 0, reason: "aucun appareil enregistré" });
+
   // Claim atomique : un même événement de dispatch ne déclenche jamais
   // plusieurs notifications, même si le webhook est rejoué.
   const nowIso = new Date().toISOString();
@@ -123,14 +133,6 @@ Deno.serve(async (request) => {
     .maybeSingle();
   if (claimError) return json({ error: "Réservation de l’envoi impossible." }, 500);
   if (!claimed) return json({ ignored: true, reason: "notification déjà traitée ou offre expirée" });
-
-  const { data: devices, error: devicesError } = await admin
-    .from("device_push_tokens")
-    .select("token")
-    .eq("user_id", offer.courier_id)
-    .eq("platform", "android");
-  if (devicesError) return json({ error: "Lecture des appareils impossible." }, 500);
-  if (!devices?.length) return json({ sent: 0, reason: "aucun appareil enregistré" });
 
   let serviceAccount: { project_id: string; client_email: string; private_key: string; token_uri?: string };
   try { serviceAccount = JSON.parse(firebaseJson); } catch { return json({ error: "Secret Firebase mal formé." }, 503); }
