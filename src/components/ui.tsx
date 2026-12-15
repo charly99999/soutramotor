@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BadgeCheck, Bike, Clock, MapPin, MessageCircle, Package, RefreshCw, Star } from 'lucide-react';
+import { BadgeCheck, Clock, MapPin, MessageCircle, Package, RefreshCw, Star } from 'lucide-react';
 import type { DeliverySpeed, DeliveryStatus } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { useStore } from '../store';
@@ -242,16 +242,24 @@ export function AccountSecurity() {
 
 export function Logo({ light = false }: { light?: boolean }) {
   return (
-    <div className="flex items-center gap-2">
-      <div className="bg-brand rounded-xl p-2">
-        <Bike className="w-6 h-6 text-white" strokeWidth={2.4} />
+    <div className="flex items-center gap-2.5">
+      <div className="w-11 h-11 rounded-2xl overflow-hidden bg-brand ring-2 ring-white/20 shadow-lg shadow-brand/30 shrink-0">
+        <img
+          src="/logo-elephant.webp"
+          alt="SOUTRAMOTOR"
+          className="w-full h-full object-cover"
+          width={44}
+          height={44}
+          loading="eager"
+          decoding="async"
+        />
       </div>
       <div className="leading-none">
         <div className={`font-black text-xl tracking-tight ${light ? 'text-white' : 'text-neutral-900'}`}>
           SOUTRA<span className="text-brand">MOTOR</span>
         </div>
-        <div className={`text-[10px] font-semibold tracking-widest ${light ? 'text-neutral-300' : 'text-neutral-500'}`}>
-          LIVRAISON MOTO — CÔTE D'IVOIRE
+        <div className={`text-[9px] font-bold tracking-[0.2em] mt-1 ${light ? 'text-neutral-400' : 'text-neutral-500'}`}>
+          LIVRAISON MOTO · CÔTE D&apos;IVOIRE
         </div>
       </div>
     </div>
