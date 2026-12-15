@@ -160,6 +160,54 @@ function CreatedConfirmation({ delivery, dispatchStatus, statusLoading, statusEr
     </div>
   );
 }
+/** Vérifie les offres réellement créées côté serveur, sans afficher de succès fictif. */
+function useCreatedDispatchStatus(created: Delivery | null) {
+  const { getDispatchStatus } = useStore();
+  const loaderRef = useRef(getDispatchStatus);
+  loaderRef.current = getDispatchStatus;
+  const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null);
+  const [dispatchStatusLoading, setDispatchStatusLoading] = useState(false);
+  const [dispatchStatusError, setDispatchStatusError] = useState(false);
+
+  useEffect(() => {
+    if (!created) {
+      setDispatchStatus(null);
+      setDispatchStatusError(false);
+      setDispatchStatusLoading(false);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | null = null;
+    let attempts = 0;
+    const loadStatus = async () => {
+      attempts += 1;
+      setDispatchStatusLoading(true);
+      const result = await loaderRef.current(created.id).catch(() => null);
+      if (cancelled) return;
+      setDispatchStatus(result);
+      setDispatchStatusError(!result);
+      setDispatchStatusLoading(false);
+      if (attempts < 9) timer = window.setTimeout(loadStatus, 5_000);
+    };
+    void loadStatus();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [created?.id]);
+
+  const refreshDispatchStatus = async () => {
+    if (!created) return;
+    setDispatchStatusLoading(true);
+    const result = await loaderRef.current(created.id).catch(() => null);
+    setDispatchStatus(result);
+    setDispatchStatusError(!result);
+    setDispatchStatusLoading(false);
+  };
+
+  return { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus };
+}
+
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile, getDispatchStatus } = useStore();
@@ -448,7 +496,7 @@ function SpeedChoice({
 }
 
 function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
-  const { createDelivery, currentProfile, resetCreateDeliveryFingerprint } = useStore();
+  const { createDelivery, state, currentProfile, resetCreateDeliveryFingerprint } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
   const city = CITIES.find((c) => c.name === cityName) ?? CITIES[0];
   const [pickup, setPickup] = useState<LatLng | null>(null);
@@ -461,42 +509,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [created, setCreated] = useState<Delivery | null>(null);
-  const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null);
-  const [dispatchStatusLoading, setDispatchStatusLoading] = useState(false);
-  const [dispatchStatusError, setDispatchStatusError] = useState(false);
-  const dispatchStatusLoaderRef = useRef(getDispatchStatus);
-  dispatchStatusLoaderRef.current = getDispatchStatus;
+  const { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus } = useCreatedDispatchStatus(created);
   const currentCreated = created
     ? state.deliveries.find((delivery) => delivery.id === created.id) ?? created
     : null;
-
-  useEffect(() => {
-    if (!created) {
-      setDispatchStatus(null);
-      setDispatchStatusError(false);
-      setDispatchStatusLoading(false);
-      return;
-    }
-    let cancelled = false;
-    let timer: number | null = null;
-    let attempts = 0;
-    const loadStatus = async () => {
-      attempts += 1;
-      setDispatchStatusLoading(true);
-      const result = await dispatchStatusLoaderRef.current(created.id).catch(() => null);
-      if (cancelled) return;
-      setDispatchStatus(result);
-      setDispatchStatusError(!result);
-      setDispatchStatusLoading(false);
-      // Rafraîchissement borné : 9 vérifications maximum sur 40 secondes.
-      if (attempts < 9) timer = window.setTimeout(loadStatus, 5_000);
-    };
-    void loadStatus();
-    return () => {
-      cancelled = true;
-      if (timer !== null) window.clearTimeout(timer);
-    };
-  }, [created?.id]);
   const [geoNote, setGeoNote] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
@@ -800,13 +816,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
       dispatchStatus={dispatchStatus}
       statusLoading={dispatchStatusLoading}
       statusError={dispatchStatusError}
-      onRefresh={() => {
-        setDispatchStatusLoading(true);
-        void dispatchStatusLoaderRef.current(currentCreated.id).then((result) => {
-          setDispatchStatus(result);
-          setDispatchStatusError(!result);
-        }).catch(() => setDispatchStatusError(true)).finally(() => setDispatchStatusLoading(false));
-      }}
+      onRefresh={() => { void refreshDispatchStatus(); }}
       onOpen={() => onCreated(currentCreated)}
       onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }}
     />;
@@ -1020,6 +1030,10 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [created, setCreated] = useState<Delivery | null>(null);
+  const { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus } = useCreatedDispatchStatus(created);
+  const currentCreated = created
+    ? state.deliveries.find((delivery) => delivery.id === created.id) ?? created
+    : null;
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
@@ -1349,9 +1363,16 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         ? 'text-red-600'
         : 'text-neutral-500';
 
-  if (created) {
-    return <CreatedConfirmation delivery={created} onOpen={() => onCreated(created)}
-      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }} />;
+  if (currentCreated) {
+    return <CreatedConfirmation
+      delivery={currentCreated}
+      dispatchStatus={dispatchStatus}
+      statusLoading={dispatchStatusLoading}
+      statusError={dispatchStatusError}
+      onRefresh={() => { void refreshDispatchStatus(); }}
+      onOpen={() => onCreated(currentCreated)}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }}
+    />;
   }
   return (
     <div className="space-y-4">
