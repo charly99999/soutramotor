@@ -3,9 +3,8 @@ import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
 // SOUTRAMOTOR — build de production.
-// L'application est hébergée et publiée via AI Studio (comme Afrique Business) ;
-// le plugin PWA la rend installable sans Play Store : manifeste + service
-// worker générés dans dist/ à chaque build (voir DEPLOIEMENT.md).
+// Sépare les dépendances lourdes pour réduire le premier chargement mobile.
+// Les fonctionnalités et les données métier ne sont pas modifiées.
 export default defineConfig({
   plugins: [
     react(),
@@ -24,8 +23,6 @@ export default defineConfig({
         orientation: 'portrait',
         scope: '/',
         start_url: '/',
-        // Partage de localisation depuis WhatsApp/Maps vers la PWA installée
-        // (Android/Chrome) : l'app reçoit title/text/url et préremplit le point.
         share_target: {
           action: '/',
           method: 'GET',
@@ -39,12 +36,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        // Le téléchargement de l'APK ne doit jamais être intercepté par le SW.
         navigateFallbackDenylist: [/^\/apk\//],
         runtimeCaching: [
           {
-            // Tuiles de carte OpenStreetMap : cache pour rouvrir l'app vite
-            // et tolérer les micro-coupures réseau.
             urlPattern: /^https:\/\/[a-c]\.tile\.openstreetmap\.org\/.*/i,
             handler: 'CacheFirst',
             options: {
@@ -56,5 +50,17 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('/node_modules/')) return;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
+          if (id.includes('/@supabase/')) return 'vendor-supabase';
+          if (id.includes('/leaflet/')) return 'vendor-maps';
+        },
+      },
+    },
+  },
   server: { host: true, port: 5173 },
 });
