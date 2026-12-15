@@ -1,4 +1,7 @@
 name: SOUTRAMOTOR FCM Android verification
+concurrency:
+  group: soutramotor-fcm-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches:
