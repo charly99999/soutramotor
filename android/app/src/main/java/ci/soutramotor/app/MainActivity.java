@@ -105,7 +105,7 @@ public class MainActivity extends BridgeActivity {
             webView.evaluateJavascript(
                 "(document.readyState === 'complete' && location.hostname === 'soutramotor.ai.studio') ? 'ready' : ''",
                 value -> {
-                    if ("\\"ready\\"".equals(value)) {
+                    if ("\"ready\"".equals(value)) {
                         webView.evaluateJavascript(PUSH_BOOTSTRAP, null);
                     } else {
                         pushHandler.postDelayed(this, 750);
