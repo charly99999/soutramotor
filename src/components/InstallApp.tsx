@@ -98,6 +98,9 @@ export default function InstallAppSection() {
     }
   };
 
+  // Déjà installée (APK ou PWA) : plus aucune invitation à installer.
+  if (installed) return null;
+
   return (
     <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
       <div className="flex items-center gap-2">
