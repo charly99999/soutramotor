@@ -23,6 +23,11 @@ const anonKey =
   import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() ||
   'sb_publishable_yPpR53m9XsTo6lbX--iWNQ_dT05Ijts';
 
+// Réutilisées aussi par les appels directs aux Edge Functions : mêmes
+// valeurs effectives que le client Supabase, y compris les valeurs de secours.
+export const SUPABASE_URL = url;
+export const SUPABASE_ANON_KEY = anonKey;
+
 export const isSupabaseConfigured = Boolean(url && anonKey);
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
