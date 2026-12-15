@@ -18,12 +18,13 @@ export function useCourierPushNotifications() {
   const { currentProfile } = useStore();
 
   useEffect(() => {
+    const client = supabase;
     if (
       !currentProfile ||
       currentProfile.role !== 'courier' ||
       !Capacitor.isNativePlatform() ||
       Capacitor.getPlatform() !== 'android' ||
-      !supabase
+      !client
     ) return;
 
     let cancelled = false;
@@ -35,12 +36,12 @@ export function useCourierPushNotifications() {
         const { token } = await SoutraPush.getToken();
         if (!token || cancelled) return;
 
-        const { data: authData, error: authError } = await supabase.auth.getSession();
+        const { data: authData, error: authError } = await client.auth.getSession();
         if (authError) throw authError;
         const userId = authData.session?.user.id;
         if (!userId || userId !== currentProfile.id || cancelled) return;
 
-        const { error } = await supabase
+        const { error } = await client
           .from('device_push_tokens')
           .upsert({
             user_id: userId,
