@@ -1903,11 +1903,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         createAttemptRef.current = null;
         createLastSuccessRef.current = { signature, deliveryId: id, at: Date.now() };
-        // Dispatch par vagues : lancer tout de suite la première vague
-        // d'offres aux livreurs en ligne les plus proches. Échec ignoré
-        // (RPC pas encore déployée ou réseau) : la demande existe, les
-        // prochains appels/pollings feront avancer les vagues.
-        await withServerTimeout(sb.rpc('dispatch_pending_deliveries'), 8_000).then(() => undefined, () => undefined);
+        // Le dispatch est déclenché par get_dispatch_status après contrôle
+        // du propriétaire, et par les RPC serveur des livreurs éligibles.
+        // Le client ne peut pas déclencher le dispatch global directement.
         const createdAt = (inserted as { created_at?: string } | null)?.created_at ?? nowIso;
         contactsRef.current.set(id, {
           at: Date.now(),
