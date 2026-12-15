@@ -26,7 +26,7 @@ import { formatAccuracy } from '../lib/geolocation';
 import {
   currentPushPermission, enablePushNotifications, type PushStatus,
 } from '../lib/push';
-import { arreterSonnerieOffre, demarrerSonnerieOffre, installerReveilAudio } from '../lib/notifSonore';
+import { arreterSonnerieOffre, demarrerSonnerieOffre, installerReveilAudio, reveillerAudio } from '../lib/notifSonore';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -552,43 +552,84 @@ type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 function PushAlertBanner({ online }: { online: boolean }) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testEnCours, setTestEnCours] = useState(false);
   const permission = status?.permission ?? currentPushPermission();
-  if (permission === 'granted' && status?.registered !== false && !status?.message) {
-    return null;
-  }
+  const ok = permission === 'granted' && status?.registered !== false && !status?.message;
+
   const enable = async () => {
     setBusy(true);
     try { setStatus(await enablePushNotifications()); }
     finally { setBusy(false); }
   };
+
+  // Sonnerie d'essai : exactement celle qui sonne à l'arrivée d'une course.
+  // Elle dure 4 secondes puis s'arrête, pour que le livreur entende tout de
+  // suite si le son sort du téléphone.
+  const testerSonnerie = () => {
+    reveillerAudio();
+    setTestEnCours(true);
+    demarrerSonnerieOffre();
+    window.setTimeout(() => {
+      arreterSonnerieOffre();
+      setTestEnCours(false);
+    }, 4000);
+  };
+
   return (
     <div className={`rounded-2xl px-3 py-3 mt-3 border-2 ${
       permission === 'denied'
         ? 'bg-red-50 border-red-300 text-red-900'
-        : 'bg-orange-50 border-brand text-neutral-900'}`}>
-      <p className="text-sm font-black">
-        {permission === 'denied'
-          ? '🔕 Alertes de courses désactivées sur ce téléphone'
-          : permission === 'not_configured'
-            ? '🔔 Alertes push en cours de configuration'
-            : '🔔 Active les alertes de nouvelles courses'}
-      </p>
+        : ok
+          ? 'bg-white border-neutral-200 text-neutral-900'
+          : 'bg-orange-50 border-brand text-neutral-900'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-black">
+          {permission === 'denied'
+            ? '🔕 Alertes désactivées sur ce téléphone'
+            : ok
+              ? '🔔 Alertes de courses activées'
+              : permission === 'not_configured'
+                ? '🔔 Alertes en cours de configuration'
+                : '🔔 Active les alertes de courses'}
+        </p>
+        <span className={`text-[10px] font-black px-2 py-1 rounded-lg ${
+          ok ? 'bg-green-100 text-green-800' : 'bg-neutral-200 text-neutral-700'}`}>
+          {ok ? 'PRÊTES' : 'À RÉGLER'}
+        </span>
+      </div>
+
       <p className="text-xs leading-relaxed mt-1">
         {status?.message ?? (permission === 'denied'
-          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé ou application fermée : tu risques de manquer les courses. Active les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
+          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé : tu risques de manquer les courses. Autorise les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
           : permission === 'not_configured'
-            ? 'Le serveur d’alertes Firebase n’est pas encore branché : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
-            : `Nouvelle course proche de toi = sonnerie + vibration + fenêtre d’acceptation 30 secondes, même écran verrouillé${online ? '' : ' (quand tu seras en ligne)'}.`)}
+            ? 'Le serveur d’alertes n’est pas encore joignable : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
+            : ok
+              ? 'Nouvelle course = sonnerie, vibration et 30 secondes pour accepter, même écran verrouillé.'
+              : `Nouvelle course proche de toi = sonnerie + vibration + 30 secondes pour accepter${online ? '' : ' (quand tu seras en ligne)'}.`)}
       </p>
-      {permission !== 'not_configured' && permission !== 'unsupported' && (
+
+      <div className="flex flex-wrap gap-2 mt-2.5">
+        {!ok && permission !== 'not_configured' && permission !== 'unsupported' && (
+          <button
+            onClick={() => void enable()}
+            disabled={busy}
+            className="bg-brand text-white text-xs font-black px-3 py-2.5 rounded-xl disabled:opacity-50"
+          >
+            {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+          </button>
+        )}
         <button
-          onClick={() => void enable()}
-          disabled={busy}
-          className="mt-2.5 bg-brand text-white text-xs font-black px-3 py-2.5 rounded-xl disabled:opacity-50"
+          onClick={testerSonnerie}
+          className="border-2 border-neutral-900 text-neutral-900 text-xs font-black px-3 py-2.5 rounded-xl active:bg-neutral-900 active:text-white"
         >
-          {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+          {testEnCours ? '🔊 La sonnerie joue…' : '🔊 Tester la sonnerie'}
         </button>
-      )}
+      </div>
+
+      <p className="text-[11px] leading-relaxed mt-2 text-neutral-600">
+        Réglage du téléphone si le son ne sort pas : Paramètres ▸ Applications ▸ SOUTRAMOTOR
+        ▸ Notifications ▸ « Nouvelles courses SOUTRAMOTOR » ▸ Son.
+      </p>
     </div>
   );
 }
