@@ -36,14 +36,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
-            <!-- Liens SOUTRAMOTOR : ouverture dans l'app installée -->
-            <intent-filter android:autoVerify="true" android:label="SOUTRAMOTOR">
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="www.soutramotor.com" />
-                <data android:scheme="https" android:host="soutramotor.com" />
-            </intent-filter>
+            <!-- Liens SOUTRAMOTOR : filtre https RETIRE (15 dec. 2026).
+                 Il capturait TOUS les liens www.soutramotor.com, y compris
+                 le lien de telechargement de l APK : les visiteurs ouvraient
+                 l application au lieu de telecharger le fichier. Les liens
+                 geo: et le partage texte restent geres ci-dessus. -->
 
         </activity>
 
