@@ -11,8 +11,6 @@ import { useMemo, useRef, useState } from 'react';
 import { Send, Loader2 } from 'lucide-react';
 import { useStore } from '../store';
 
-const WHATSAPP_SUPPORT = '2250565242349';
-
 type Sujet = 'course' | 'paiement' | 'compte' | 'livreur' | 'autre';
 
 interface Message {
@@ -41,7 +39,7 @@ export default function AssistantChat({
     {
       de: 'assistant',
       texte:
-        "Bonjour, je suis l'assistant SOUTRAMOTOR. Je vais vous poser deux ou trois questions pour comprendre ce qui se passe, puis j'envoie un rapport à l'équipe sur WhatsApp. Que se passe-t-il ?",
+        "Bonjour, je suis l'assistant SOUTRAMOTOR. Je vais vous poser deux ou trois questions pour comprendre ce qui se passe, puis je transmets un rapport à l'administration SOUTRAMOTOR. Que se passe-t-il ?",
     },
   ]);
   const [etape, setEtape] = useState<'sujet' | 'detail' | 'course' | 'fini'>('sujet');
@@ -127,13 +125,11 @@ export default function AssistantChat({
     dire({
       de: 'assistant',
       texte: ok
-        ? "C'est enregistré et transmis à l'équipe. Pour une réponse immédiate, touchez le bouton WhatsApp ci-dessous : le rapport est déjà rédigé, il ne reste qu'à l'envoyer."
-        : "Le serveur n'a pas confirmé l'enregistrement (connexion ?). Le rapport est prêt ci-dessous : envoyez-le sur WhatsApp, l'équipe le recevra quand même.",
+        ? "C'est enregistré : le rapport est arrivé dans l'espace administration. Si c'est urgent, touchez « Appeler l'équipe » ci-dessous."
+        : "Le serveur n'a pas confirmé l'enregistrement (connexion ?). Réessayez dans un instant, ou appelez l'équipe si c'est urgent.",
     });
     window.setTimeout(() => finRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
   };
-
-  const lienWhatsApp = 'https://wa.me/' + WHATSAPP_SUPPORT + '?text=' + encodeURIComponent(rapport);
 
   const clsMoi = 'self-end max-w-[85%] rounded-2xl rounded-br-md bg-brand text-white text-sm px-3 py-2';
   const clsAss = 'self-start max-w-[85%] rounded-2xl rounded-bl-md bg-white border border-neutral-200 text-neutral-900 text-sm px-3 py-2';
@@ -216,20 +212,22 @@ export default function AssistantChat({
         </div>
       )}
 
-      {(etape === 'fini' || rapport) && (
-        <a
-          href={lienWhatsApp}
-          target="_blank"
-          rel="noreferrer"
-          className="w-full bg-green-600 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2 mt-1"
-        >
-          💬 Envoyer le rapport sur WhatsApp
-        </a>
-      )}
       {etape === 'fini' && (
-        <p className="text-[11px] text-neutral-500 text-center mt-1.5">
-          {envoye ? 'Rapport enregistré dans l’application.' : 'Rapport prêt à envoyer.'}
-        </p>
+        <div className="mt-1">
+          <div className={`rounded-xl px-3 py-2.5 text-xs font-bold border ${
+            envoye ? 'bg-green-50 text-green-800 border-green-200' : 'bg-amber-50 text-amber-900 border-amber-200'}`}>
+            {envoye
+              ? 'Rapport transmis à l’administration SOUTRAMOTOR. Vous serez contacté ici ou par téléphone.'
+              : 'Le serveur n’a pas confirmé l’envoi (connexion ?). Réessayez, ou appelez l’équipe si c’est urgent.'}
+          </div>
+          <a
+            href="tel:+2250565242349"
+            className="w-full mt-2 bg-neutral-900 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2"
+          >
+            📞 Appeler l’équipe — si c’est urgent
+          </a>
+          <p className="text-[11px] text-neutral-500 text-center mt-1">+225 05 65 24 23 49</p>
+        </div>
       )}
     </div>
   );
