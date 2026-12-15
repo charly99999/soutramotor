@@ -1,6 +1,9 @@
 package ci.soutramotor.app;
 
 import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.Context;
 import android.os.Build;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -21,6 +24,7 @@ import com.google.firebase.messaging.FirebaseMessaging;
 public class SoutraPushPlugin extends Plugin {
     @PluginMethod
     public void requestPermission(PluginCall call) {
+        createOfferChannel();
         if (Build.VERSION.SDK_INT < 33 || getPermissionState("notifications") == PermissionState.GRANTED) {
             JSObject result = new JSObject();
             result.put("granted", true);
@@ -35,6 +39,20 @@ public class SoutraPushPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("granted", getPermissionState("notifications") == PermissionState.GRANTED);
         call.resolve(result);
+    }
+
+    private void createOfferChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null || manager.getNotificationChannel(SoutraFirebaseMessagingService.CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+            SoutraFirebaseMessagingService.CHANNEL_ID,
+            "Offres de livraison",
+            NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setDescription("Alertes immédiates lorsqu’une course est proposée au livreur.");
+        channel.enableVibration(true);
+        manager.createNotificationChannel(channel);
     }
 
     @PluginMethod
