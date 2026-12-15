@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { frenchServerError, isMissingRpcError, requireSupabase, syntheticEmail, normalizeCiPhone, SITE_URL } from './lib/supabase';
+import { frenchServerError, isMissingRpcError, requireSupabase, syntheticEmail, normalizeCiPhone, SITE_URL, SUPABASE_URL, SUPABASE_ANON_KEY } from './lib/supabase';
 import { EXPIRY_REASON, isStalePending, pendingCutoffIso } from './lib/expiry';
 import { deliveryDistanceError, haversineKm, isSamePoint, serverPriceFloor } from './lib/geo';
 import { getCurrentPositionWithFallback, watchPositionWithFallback } from './lib/geolocation';
@@ -1753,8 +1753,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // e-mail. Réponse générique anti-énumération ; 503 = envoi e-mail
       // pas encore configuré côté serveur (dit honnêtement, support).
       try {
-        const base = (import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/$/, '');
-        const anon = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+        const base = SUPABASE_URL.replace(/\/$/, '');
+        const anon = SUPABASE_ANON_KEY;
         const res = await withServerTimeout(fetch(`${base}/functions/v1/password-reset`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', apikey: anon, Authorization: `Bearer ${anon}` },
