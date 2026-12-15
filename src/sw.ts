@@ -5,9 +5,9 @@
 // la course au clic. Aucune donnée sensible n'arrive ici (prix + ville,
 // posés par le serveur) ; le clic rouvre l'app connectée qui relit la
 // course côté serveur avec les droits du compte.
-import { precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching';
+import { precacheAndRoute } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
-import { CacheFirst } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 
 declare const self: ServiceWorkerGlobalScope & {
@@ -16,10 +16,15 @@ declare const self: ServiceWorkerGlobalScope & {
 
 precacheAndRoute(self.__WB_MANIFEST);
 
-// Navigation : coquille SPA, sauf téléchargement APK (jamais intercepté).
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
-  denylist: [/^\/apk\//],
-}));
+// Navigation : la page est TOUJOURS demandée fraîche au serveur (4 s max),
+// avec la copie hors ligne en secours seulement si le réseau manque.
+// Avant, la page venait du cache : un téléphone pouvait rester bloqué des
+// jours sur une ancienne version malgré les mises à jour. Le téléchargement
+// de l'APK n'est jamais intercepté.
+registerRoute(new NavigationRoute(
+  new NetworkFirst({ cacheName: 'soutra-pages', networkTimeoutSeconds: 4 }),
+  { denylist: [/^\/apk\//] },
+));
 
 // Tuiles OpenStreetMap : cache 30 jours (comme l'ancien generateSW).
 registerRoute(
