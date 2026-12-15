@@ -6,16 +6,16 @@ import android.os.Bundle;
 import android.util.Log;
 import com.getcapacitor.BridgeActivity;
 
-// Localisation partagée : geo: (WhatsApp/Maps), https://www.soutramotor.com/?lat=&lng= ou partage texte.
+// Localisation partagÃ©e : geo: (WhatsApp/Maps), https://www.soutramotor.com/?lat=&lng= ou partage texte.
 // ORIGINE UNIQUE : la WebView charge https://www.soutramotor.com (session Supabase dans ce localStorage).
 //
-// Blindage 1.4.4 (15 déc. 2026) : plus AUCUNE exception de traitement d'intent ne peut faire
-// fermer l'application au démarrage. Chaque étape est protégée, et le chargement d'URL est
-// reporté après l'initialisation complète de la WebView.
+// Blindage 1.4.4 (15 dÃ©c. 2026) : plus AUCUNE exception de traitement d'intent ne peut faire
+// fermer l'application au dÃ©marrage. Chaque Ã©tape est protÃ©gÃ©e, et le chargement d'URL est
+// reportÃ© aprÃ¨s l'initialisation complÃ¨te de la WebView.
 public class MainActivity extends BridgeActivity {
     private static final String TAG = "SOUTRAMOTOR";
     private static final String APP_ORIGIN = "https://www.soutramotor.com";
-    private static final String SHELL_PARAM = "shell=1.4.4";
+    private static final String SHELL_PARAM = "shell=1.4.5";
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -23,7 +23,7 @@ public class MainActivity extends BridgeActivity {
         try {
             handleLocationIntent(getIntent());
         } catch (Throwable t) {
-            Log.e(TAG, "Intent de démarrage ignoré", t);
+            Log.e(TAG, "Intent de dÃ©marrage ignorÃ©", t);
         }
     }
 
@@ -34,7 +34,7 @@ public class MainActivity extends BridgeActivity {
             setIntent(intent);
             handleLocationIntent(intent);
         } catch (Throwable t) {
-            Log.e(TAG, "Nouvel intent ignoré", t);
+            Log.e(TAG, "Nouvel intent ignorÃ©", t);
         }
     }
 
@@ -46,7 +46,7 @@ public class MainActivity extends BridgeActivity {
             final String target = url;
             final android.webkit.WebView webView = getBridge() == null ? null : getBridge().getWebView();
             if (webView == null) {
-                Log.w(TAG, "WebView pas encore prête : lien ignoré");
+                Log.w(TAG, "WebView pas encore prÃªte : lien ignorÃ©");
                 return;
             }
             webView.post(() -> {
