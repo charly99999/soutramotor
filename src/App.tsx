@@ -295,10 +295,10 @@ function Shell() {
   const openDelivery = (d: Delivery) => setSelectedDelivery(d);
 
   return (
-    <div className="min-h-screen bg-neutral-100">
-      <div className="max-w-md mx-auto bg-neutral-50 min-h-screen shadow-xl flex flex-col">
+    <div className="min-h-screen bg-gradient-to-b from-neutral-100 via-neutral-100 to-neutral-200">
+      <div className="max-w-md mx-auto bg-neutral-50 min-h-screen shadow-2xl shadow-neutral-900/10 flex flex-col">
         {/* Barre supérieure */}
-        <header className="bg-neutral-950 px-4 py-3 flex items-center justify-between sticky top-0 z-40">
+        <header className="bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 px-4 py-3.5 flex items-center justify-between sticky top-0 z-40 border-b border-white/10 shadow-lg shadow-black/25">
           <Logo light />
           <div className="flex items-center">
             <button onClick={() => void refreshData()} className="text-neutral-400 hover:text-white p-2" title="Actualiser">
