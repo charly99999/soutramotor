@@ -4,16 +4,44 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ── SOUTRAMOTOR · finition visuelle ───────────────────────────────────────
+   Même identité (orange #FF6B00, noir), mais surfaces plus douces, ombres
+   plus profondes, transitions discrètes et lecture plus confortable.        */
+
+:root {
+  --s-brand: #ff6b00;
+  --s-ink: #141414;
+  --s-line: #f1e4d8;
+  --s-shadow: 0 10px 30px -14px rgba(60, 25, 0, 0.22);
+  --s-shadow-hover: 0 18px 40px -18px rgba(60, 25, 0, 0.3);
+}
+
 html {
   -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
 }
 
 body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
-  background: #f5f5f5;
+  color: var(--s-ink);
+  background-color: #f7f5f2;
+  background-image:
+    radial-gradient(1100px 520px at 100% -8%, #ffe6d1 0%, rgba(255, 230, 209, 0) 62%),
+    radial-gradient(900px 480px at -12% 0%, #fff4ea 0%, rgba(255, 244, 234, 0) 58%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   /* Aucun défilement horizontal parasite (longs libellés, liens collés)
      sur mobile 360 px ; clip ne casse pas les en-têtes collants. */
   overflow-x: clip;
+}
+
+::selection {
+  background: rgba(255, 107, 0, 0.2);
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.012em;
 }
 
 /* iOS zoome automatiquement sur les champs < 16 px au toucher : la page
@@ -22,6 +50,97 @@ body {
   input, select, textarea {
     font-size: 16px !important;
   }
+}
+
+/* ── Cartes : même blanc, mais posées ─────────────────────────────────── */
+.rounded-2xl.bg-white,
+.rounded-3xl.bg-white {
+  border-color: var(--s-line);
+  box-shadow: var(--s-shadow);
+}
+
+.rounded-2xl.bg-white {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+@media (hover: hover) {
+  .rounded-2xl.bg-white:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--s-shadow-hover);
+  }
+}
+
+/* ── Boutons principaux : léger dégradé, relief, appui franc ──────────── */
+.bg-brand {
+  background-image: linear-gradient(135deg, #ff8a2b 0%, #f25c00 100%);
+}
+
+button.bg-brand,
+a.bg-brand {
+  box-shadow: 0 10px 22px -10px rgba(255, 107, 0, 0.75);
+  transition: transform 0.14s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+button.bg-brand:active,
+a.bg-brand:active {
+  transform: scale(0.98);
+  filter: brightness(0.97);
+}
+
+button:disabled {
+  filter: grayscale(0.15);
+}
+
+/* ── Champs : arrondis, contour net, halo orange au focus ─────────────── */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  border-radius: 14px;
+}
+
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: #ffb27a !important;
+  box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.16);
+}
+
+/* ── Apparition douce des blocs à l'ouverture d'un écran ──────────────── */
+@keyframes s-fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes s-pop {
+  0%   { opacity: 0; transform: scale(0.96); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rounded-2xl.bg-white { animation: s-fade-up 0.36s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+  .rounded-3xl.bg-white { animation: s-fade-up 0.44s cubic-bezier(0.22, 0.9, 0.3, 1) both; }
+  .bg-brand { animation: s-pop 0.3s ease both; }
+}
+
+/* ── En-têtes translucides (défilement) ───────────────────────────────── */
+.sticky.backdrop-blur,
+.sticky.backdrop-blur-md,
+.sticky.backdrop-blur-xl {
+  background-color: rgba(255, 255, 255, 0.86);
+  border-bottom: 1px solid rgba(241, 228, 216, 0.9);
+}
+
+
+/* ── Panneaux sombres (en-tête, accueil) : halo chaud discret ─────────── */
+.bg-neutral-950.rounded-2xl,
+.bg-neutral-950.rounded-3xl,
+.bg-neutral-900.rounded-2xl,
+.bg-neutral-900.rounded-3xl {
+  background-image:
+    radial-gradient(130% 130% at 100% 0%, rgba(255, 107, 0, 0.22) 0%, rgba(255, 107, 0, 0) 58%),
+    radial-gradient(90% 90% at 0% 100%, rgba(255, 176, 92, 0.08) 0%, rgba(255, 176, 92, 0) 62%);
+  box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.5);
 }
 
 /* Marqueurs Leaflet personnalisés (divIcon) */
