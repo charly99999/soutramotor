@@ -243,7 +243,8 @@ export function flushPushForDelivery(deliveryId: string): void {
   const now = Date.now();
   if (now - (lastFlushByDelivery.get(deliveryId) ?? 0) < 3_000) return;
   lastFlushByDelivery.set(deliveryId, now);
-  void requireSupabase().functions
-    .invoke('send-push', { body: { delivery_id: deliveryId } })
-    .catch(() => null);
+  // L'envoi est déclenché par le serveur lui-même à l'insertion de la
+  // notification (déclencheur push_notifications_dispatch) : plus besoin
+  // d'appeler l'ancienne fonction send-push, qui répondait 503 et laissait
+  // une erreur silencieuse dans la console.
 }
