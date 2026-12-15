@@ -404,6 +404,68 @@ function Shell() {
   );
 }
 
+
+// Écran d'ouverture : noir profond, halo orange, éléphant, nom de la marque.
+// Il s'efface tout seul après une seconde et ne bloque jamais l'application.
+function SplashOuverture() {
+  const [closing, setClosing] = useState(false);
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const t1 = window.setTimeout(() => setClosing(true), 950);
+    const t2 = window.setTimeout(() => setVisible(false), 1420);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, []);
+  if (!visible) return null;
+  return (
+    <div
+      aria-hidden="true"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 2147483000,
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 16,
+        background:
+          'radial-gradient(80% 60% at 50% 6%, rgba(255,107,0,.42) 0%, rgba(255,107,0,0) 62%), radial-gradient(70% 60% at 50% 108%, rgba(255,154,60,.22) 0%, rgba(255,154,60,0) 60%), #080808',
+        opacity: closing ? 0 : 1,
+        transition: 'opacity .42s ease',
+        pointerEvents: closing ? 'none' : 'auto',
+      }}
+    >
+      <img
+        src="/icons/icon-192.png"
+        alt=""
+        style={{ width: 92, height: 92, borderRadius: 26, boxShadow: '0 26px 60px -22px rgba(255,107,0,.85)' }}
+      />
+      <div style={{ font: '900 1.35rem/1 Inter, system-ui, sans-serif', letterSpacing: '.16em', color: '#fff' }}>
+        SOUTRAMOTOR
+      </div>
+      <div
+        style={{
+          font: '600 .7rem/1.3 Inter, system-ui, sans-serif',
+          letterSpacing: '.14em',
+          textTransform: 'uppercase',
+          color: 'rgba(255,255,255,.62)',
+        }}
+      >
+        Livraison moto · Côte d'Ivoire
+      </div>
+      <div style={{ width: 124, height: 3, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,.12)' }}>
+        <div
+          className="animate-pulse"
+          style={{ width: '55%', height: '100%', borderRadius: 99, background: 'linear-gradient(90deg,#ff9a3c,#ff6b00)' }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   // Lien de localisation partagée : conservé le temps de la connexion,
   // puis appliqué au formulaire client (point prérempli, prix calculé).
@@ -421,8 +483,11 @@ export default function App() {
       : null;
   if (trackMatch) return <PublicTracking token={trackMatch[1]} />;
   return (
-    <StoreProvider>
-      <Shell />
-    </StoreProvider>
+    <>
+      <StoreProvider>
+        <Shell />
+      </StoreProvider>
+      <SplashOuverture />
+    </>
   );
 }
