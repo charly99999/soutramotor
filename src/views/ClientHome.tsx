@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, X } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime } from '../store';
-import type { Delivery, DeliverySpeed, LatLng, SavedAddress } from '../types';
+import type { Delivery, DeliverySpeed, DispatchStatus, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
 import { deliveryDistanceError, finalPriceForRoute, geocodeAddressDetailed, haversineKm, isSamePoint, labelForPoint, normalizeText, roadDistanceKm, type GeocodeResult } from '../lib/geo';
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
@@ -90,29 +90,127 @@ function RecipientChoice({
 }
 
 /** Confirmation après envoi (C-2) : formulaire effacé, pas de renvoi possible. */
-function CreatedConfirmation({ delivery, onOpen, onNew }: {
-  delivery: Delivery; onOpen: () => void; onNew: () => void;
+function CreatedConfirmation({ delivery, dispatchStatus, statusLoading, statusError, onRefresh, onOpen, onNew }: {
+  delivery: Delivery;
+  dispatchStatus: DispatchStatus | null;
+  statusLoading: boolean;
+  statusError: boolean;
+  onRefresh: () => void;
+  onOpen: () => void;
+  onNew: () => void;
 }) {
+  let title = 'Demande enregistrée';
+  let message = 'La demande est enregistrée. Le statut de la recherche n’a pas encore pu être confirmé.';
+
+  if (delivery.status === 'acceptee') {
+    title = 'Livreur trouvé';
+    message = 'Un livreur a accepté votre demande. Consultez les détails de la livraison.';
+  } else if (delivery.status === 'recuperee') {
+    title = 'Colis récupéré';
+    message = 'Le livreur a confirmé la récupération du colis.';
+  } else if (delivery.status === 'en_route') {
+    title = 'Livraison en cours';
+    message = 'Le colis est en route vers sa destination.';
+  } else if (delivery.status === 'a_restituer') {
+    title = 'Incident à traiter';
+    message = 'La livraison nécessite une restitution. Consultez les détails et contactez le support.';
+  } else if (delivery.status === 'livree') {
+    title = 'Livraison terminée';
+    message = 'La livraison a été confirmée comme terminée.';
+  } else if (delivery.status === 'annulee') {
+    title = 'Demande annulée';
+    message = 'Cette demande a été annulée.';
+  } else if (dispatchStatus) {
+    if (dispatchStatus.activeOffers > 0) {
+      title = 'Livreurs sollicités';
+      message = `${dispatchStatus.activeOffers} offre(s) sont actuellement envoyées à des livreurs et attendent leur réponse.`;
+    } else if (dispatchStatus.dispatchOpen) {
+      title = 'Recherche élargie dans la zone';
+      message = 'Aucune offre active n’est en cours. La demande est maintenant visible aux livreurs éligibles de la zone, en attente d’une acceptation.';
+    } else if (dispatchStatus.offeredCount > 0) {
+      title = 'Recherche en cours';
+      message = 'Les offres précédentes sont terminées. Le système poursuit la recherche par vagues.';
+    } else {
+      title = 'Demande enregistrée';
+      message = 'Aucun livreur n’a encore été sollicité. La recherche automatique va réessayer.';
+    }
+  }
+
   return (
-    <div className="bg-green-50 border-2 border-green-300 rounded-2xl p-4 space-y-3">
-      <p className="font-black text-green-800">✅ Demande envoyée !</p>
-      <p className="text-sm text-green-800 leading-relaxed">
+    <div className="bg-white border-2 border-neutral-200 rounded-2xl p-4 space-y-3">
+      <p className="font-black text-neutral-900">{title}</p>
+      <p className="text-sm text-neutral-700 leading-relaxed">
         {delivery.pickupLabel} → {delivery.dropoffLabel} · {formatPrice(delivery.price)}.
-        Elle est proposée aux livreurs en ligne les plus proches. Le formulaire a été effacé :
-        cette demande ne peut pas être renvoyée en double.
       </p>
+      <p className="text-sm text-neutral-700 leading-relaxed">{message}</p>
+      {statusError && <p className="text-xs text-amber-700">Le statut du dispatch n’a pas pu être vérifié. La demande reste enregistrée ; actualisez ou ouvrez le suivi.</p>}
+      {statusLoading && <p className="text-xs text-neutral-500">Vérification du statut réel…</p>}
+      {dispatchStatus && delivery.status === 'en_attente' && (
+        <p className="text-xs text-neutral-500">Vague {dispatchStatus.wave} · {dispatchStatus.offeredCount} livreur(s) sollicités au total.</p>
+      )}
       <button onClick={onOpen} className="w-full bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm">
-        Voir ma livraison et le code
+        Voir ma livraison et le suivi
       </button>
-      <button onClick={onNew} className="w-full bg-white border-2 border-green-300 text-green-800 font-black py-3 rounded-2xl text-sm">
+      <button onClick={onRefresh} disabled={statusLoading} className="w-full bg-neutral-100 text-neutral-800 font-bold py-2.5 rounded-xl text-sm disabled:opacity-50">
+        Actualiser le statut
+      </button>
+      <button onClick={onNew} className="w-full border border-neutral-200 text-neutral-700 font-bold py-2.5 rounded-xl text-sm">
         Nouvelle livraison
       </button>
     </div>
   );
 }
+/** Vérifie les offres réellement créées côté serveur, sans afficher de succès fictif. */
+function useCreatedDispatchStatus(created: Delivery | null) {
+  const { getDispatchStatus } = useStore();
+  const loaderRef = useRef(getDispatchStatus);
+  loaderRef.current = getDispatchStatus;
+  const [dispatchStatus, setDispatchStatus] = useState<DispatchStatus | null>(null);
+  const [dispatchStatusLoading, setDispatchStatusLoading] = useState(false);
+  const [dispatchStatusError, setDispatchStatusError] = useState(false);
+
+  useEffect(() => {
+    if (!created) {
+      setDispatchStatus(null);
+      setDispatchStatusError(false);
+      setDispatchStatusLoading(false);
+      return;
+    }
+    let cancelled = false;
+    let timer: number | null = null;
+    let attempts = 0;
+    const loadStatus = async () => {
+      attempts += 1;
+      setDispatchStatusLoading(true);
+      const result = await loaderRef.current(created.id).catch(() => null);
+      if (cancelled) return;
+      setDispatchStatus(result);
+      setDispatchStatusError(!result);
+      setDispatchStatusLoading(false);
+      if (attempts < 9) timer = window.setTimeout(loadStatus, 5_000);
+    };
+    void loadStatus();
+    return () => {
+      cancelled = true;
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, [created?.id]);
+
+  const refreshDispatchStatus = async () => {
+    if (!created) return;
+    setDispatchStatusLoading(true);
+    const result = await loaderRef.current(created.id).catch(() => null);
+    setDispatchStatus(result);
+    setDispatchStatusError(!result);
+    setDispatchStatusLoading(false);
+  };
+
+  return { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus };
+}
+
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
-  const { state, currentProfile } = useStore();
+  const { state, currentProfile, getDispatchStatus } = useStore();
   const [tab, setTab] = useState<Tab>('nouvelle');
   // Demande express (v10) par défaut : « Je cherche un livreur » — position,
   // destination, prix affiché, envoi. Le formulaire détaillé reste disponible.
@@ -398,7 +496,7 @@ function SpeedChoice({
 }
 
 function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
-  const { createDelivery, currentProfile, resetCreateDeliveryFingerprint } = useStore();
+  const { createDelivery, state, currentProfile, resetCreateDeliveryFingerprint } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
   const city = CITIES.find((c) => c.name === cityName) ?? CITIES[0];
   const [pickup, setPickup] = useState<LatLng | null>(null);
@@ -411,6 +509,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [created, setCreated] = useState<Delivery | null>(null);
+  const { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus } = useCreatedDispatchStatus(created);
+  const currentCreated = created
+    ? state.deliveries.find((delivery) => delivery.id === created.id) ?? created
+    : null;
   const [geoNote, setGeoNote] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
@@ -708,9 +810,16 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(dropoff ? [{ id: 'd', pos: dropoff, kind: 'dropoff' as const, label: 'Destination de la livraison', draggable: true }] : []),
   ];
 
-  if (created) {
-    return <CreatedConfirmation delivery={created} onOpen={() => onCreated(created)}
-      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }} />;
+  if (currentCreated) {
+    return <CreatedConfirmation
+      delivery={currentCreated}
+      dispatchStatus={dispatchStatus}
+      statusLoading={dispatchStatusLoading}
+      statusError={dispatchStatusError}
+      onRefresh={() => { void refreshDispatchStatus(); }}
+      onOpen={() => onCreated(currentCreated)}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }}
+    />;
   }
   return (
     <div className="space-y-4">
@@ -921,6 +1030,10 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [created, setCreated] = useState<Delivery | null>(null);
+  const { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus } = useCreatedDispatchStatus(created);
+  const currentCreated = created
+    ? state.deliveries.find((delivery) => delivery.id === created.id) ?? created
+    : null;
   const [distanceKm, setDistanceKm] = useState<number | null>(null);
   const [speed, setSpeed] = useState<DeliverySpeed>('standard');
   const [distanceLoading, setDistanceLoading] = useState(false);
@@ -1250,9 +1363,16 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
         ? 'text-red-600'
         : 'text-neutral-500';
 
-  if (created) {
-    return <CreatedConfirmation delivery={created} onOpen={() => onCreated(created)}
-      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }} />;
+  if (currentCreated) {
+    return <CreatedConfirmation
+      delivery={currentCreated}
+      dispatchStatus={dispatchStatus}
+      statusLoading={dispatchStatusLoading}
+      statusError={dispatchStatusError}
+      onRefresh={() => { void refreshDispatchStatus(); }}
+      onOpen={() => onCreated(currentCreated)}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }}
+    />;
   }
   return (
     <div className="space-y-4">
