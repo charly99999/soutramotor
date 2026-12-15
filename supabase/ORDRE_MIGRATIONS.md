@@ -11,7 +11,7 @@
 > (régressions mesurées en simulation, audit complet n°2 du 14 déc. 2026 —
 > voir plus bas). Aucun message d'erreur ne le signalera.
 
-## Ordre canonique (21 fichiers)
+## Ordre canonique (22 fichiers)
 
 | # | Fichier | Rôle | Notes d'ordre |
 |---|---------|------|---------------|
@@ -38,6 +38,7 @@
 | 19 | `migration_rang19_2026-12-15.sql` | **Réconciliation des colonnes** (erreur production 15 déc. 00h27-00h34 : `record "new" has no field "cancelled_at"` à l'INSERT `deliveries` — un trigger présent en production référence `new.cancelled_at`, colonne absente de la production et de toute la chaîne 1→18, inventaire fait : 26 tables/247 colonnes, 16 triggers finaux et toutes les écritures app/Edge cohérents avec le schéma du dépôt, la production a divergé) : `ADD COLUMN IF NOT EXISTS` des 247 colonnes du schéma final + `deliveries.cancelled_at` (timestamptz), définitions assainies (ni PK/unique/FK/check, NOT NULL seulement avec défaut) pour ne jamais échouer sur table peuplée, privilèges SELECT par colonne réparés type rang 11 (sensibles toujours illisibles), réaffirmations rang 15. No-op sur base conforme. | Toujours en dernier, **après le rang 18 enregistré** (garde §0). Vérifie les prérequis 1→18 et n'enregistre le rang 19 qu'en fin de fichier. **Aucune republication d'app ni redéploiement d'Edge Function.** Après application : lire les contrôles finaux (`colonnes_manquantes_restantes = 0`, `cancelled_at_presente = true`) puis créer une vraie demande client depuis l'app. Chunks : `supabase/deploiement-rang19-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 | 20 | `migration_rang20_2026-12-15.sql` | **Notifications push FCM** (mission Marc 15 déc. : alertes de courses niveau Yango) : tables `device_push_tokens` (jetons FCM Android/Web, RLS, aucun accès direct) et `push_notifications` (file d'envoi dédupliquée par `dedupe_key`, service_role seul), RPC app `register_push_token`/`unregister_push_token`/`get_push_device_status` (auth.uid() imposé), déclencheurs offre de dispatch → alerte livreur (prix + ville seulement) et changement de statut → client, RPC service_role `claim_push_batch` (SKIP LOCKED)/`complete_push_notification`/`report_push_token_result`/`purge_push_notifications`, compteurs honnêtes `get_delivery_push_status`. Aucun paiement/tarif/dispatch/RLS existante touché. | Toujours en dernier, après le rang 19 enregistré. **Même fenêtre** : déployer l'Edge Function `send-push` (verify_jwt = true), poser les secrets Firebase (voir `PUSH_NOTIFICATIONS.md`), republier l'app, reconstruire l'APK 1.4 avec `google-services.json`. Sans secrets Firebase : file tracée en `skipped`, aucune fausse alerte. Chunks : `supabase/deploiement-rang20-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 | 21 | `migration_rang21_2026-12-15.sql` | **Mot de passe oublié réel** : table `password_reset_attempts` (empreintes SHA-256, service_role seul) + RPC `password_reset_rate_limit_hit` (3/numéro/h, 10/IP/h). L'Edge Function `password-reset` envoie le lien Supabase Auth à l'e-mail de récupération enregistré (Brevo gratuit, secrets serveur). | Après rang 20. **Même fenêtre** : déployer `password-reset` (verify_jwt=false), poser secrets `BREVO_API_KEY` + `RESET_EMAIL_FROM`, autoriser l'URL de redirection `https://www.soutramotor.com/` dans Supabase Auth, republier l'app. Chunks : `supabase/deploiement-rang21-chunks/`. |
+| 22 | `migration_rang22_2026-12-15.sql` | **Présence livreur / GPS frais / dispatch scopé** (intégration PR#1 `fix/courier-presence-guard`, 8 migrations horodatées consolidées en état final, intermédiaires contradictoires non rejoués) : garde de présence sur drapeau `verified` canonique (avant : `verification_status='verifie'` rejetait valide_admin/valide_ia, positions jetées en silence) + dossier/abonnement internes + throttle UPDATE seul (upsert = 1 créneau), GUC `soutra.trusted` non lu (rang 15/C1) ; éligibilité dispatch = GPS serveur frais < 2 min en plus de online/heartbeat ; `courier_set_online` = intention compatible (pas de `gps_required` serveur, l'app publie son fix avant et sait l'afficher) ; `get_dispatch_status` contrôle propriétaire/participant AVANT de déclencher le dispatch, `get_my_offers` réservé aux livreurs disponibles, `subscription_active_for_courier` gardé par `soutra_helper_allowed` (lecture seule) ; `search_path=pg_catalog` sur les fonctions plancher de prix (valeurs inchangées, 10 km = 1 500/2 250 F) ; dispatch : offres des inéligibles/GPS périmé supersédées avant comptage, RPC publique scopée (client en attente ou livreur éligible, throttle 5 s). Paiements SasPay/MTN/Wave, activation d'abonnement, push rang 20 et reset rang 21 intacts. | Toujours en dernier, après le rang 21 enregistré. **Même fenêtre** : republier l'app (confirmation honnête du statut dispatch, fix publié avant passage en ligne, plus d'appel client au dispatch global). Aucune Edge Function à redéployer. Après application : lire les contrôles finaux (`rang_22_enregistre=true`, `dispatch_anon=false`, `dispatch_interne_authenticated=false`, `triggers_presence_guard=1`, planchers 1500/2250) puis parcours réel : livreur en ligne → commande client → offre reçue. Chunks : `supabase/deploiement-rang22-chunks/` (concaténation identique au fichier, empreinte dans le manifeste). |
 
 ## Hors chaîne — ne jamais appliquer dans un déploiement
 
@@ -81,7 +82,7 @@ puis un fichier rejoué hors ordre :
 
 ### Base neuve (nouveau projet Supabase)
 
-1. Appliquer les fichiers **1 → 21 dans l'ordre**, un par un, dans
+1. Appliquer les fichiers **1 → 22 dans l'ordre**, un par un, dans
    Supabase Dashboard → SQL Editor, en vérifiant le succès de chacun
    avant de passer au suivant. Ne pas coller plusieurs fichiers dans une
    seule exécution.
@@ -100,7 +101,7 @@ puis un fichier rejoué hors ordre :
    fichier « pour être sûr » : c'est exactement ce qui crée les
    régressions ci-dessus.
 2. Une correction = un **nouveau fichier** ajouté **en fin de chaîne**
-   (n°20, n°21…), jamais inséré au milieu, et on ne modifie pas un fichier
+   (n°22, n°23…), jamais inséré au milieu, et on ne modifie pas un fichier
    déjà appliqué en production. Dans le même changement : ajouter le
    fichier à la liste de `scripts/test-contrat-app-sql.mjs` et à ce
    manifeste.

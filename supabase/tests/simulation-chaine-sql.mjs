@@ -57,6 +57,7 @@ const CHAIN = [
   'migration_rang19_2026-12-15.sql',
   'migration_rang20_2026-12-15.sql',
   'migration_rang21_2026-12-15.sql',
+  'migration_rang22_2026-12-15.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -1485,6 +1486,86 @@ let directErr = '';
 try { await one(`select count(*)::int n from public.password_reset_attempts`); }
 catch (e) { directErr = String(e.message ?? e); }
 check('rang21 tentatives illisibles en direct', /permission denied/i.test(directErr), directErr.slice(0,120));
+await asOwner();
+
+
+// ─── Sondes rang 22 : présence / GPS frais / dispatch scopé (PR#1) ───────
+await asOwner();
+await db.exec(readFileSync(ROOT + CHAIN[21], 'utf8'));
+await db.exec(readFileSync(ROOT + CHAIN[21], 'utf8')); // idempotence
+r = await one(`select max(rank) m from public.schema_migrations`);
+check('rang22 registre final au rang 22', r.m === 22, JSON.stringify(r));
+r = await one(`select public.soutra_price_floor(10,'standard') f,
+                      public.soutra_price_floor(10,'urgent') u,
+                      has_function_privilege('anon',
+                        'public.dispatch_pending_deliveries()','execute') anon_d,
+                      has_function_privilege('authenticated',
+                        'public.soutra_dispatch_pending_deliveries()','execute') int_d`);
+check('rang22 plancher inchangé 1500/2250, dispatch anon/interne fermés',
+  r.f === 1500 && r.u === 2250 && r.anon_d === false && r.int_d === false,
+  JSON.stringify(r));
+// C1 : verified=true + verification_status='valide_admin' + abonnement
+// actif. Sa position doit être ACCEPTÉE par la garde de présence
+// (avant PR#1 : jetée en silence). État rétabli explicitement : les
+// sondes « nom modifié » plus haut l'avaient dé-vérifié et gelé.
+await asOwner();
+await db.exec(`update public.couriers
+    set verified = true, verification_status = 'valide_admin',
+        suspended = false, online = false
+   where id='${C1}';
+  update public.subscriptions
+    set status='actif', ends_at=now()+interval '20 days',
+        frozen_since=null, suspension_frozen_since=null, deferred_days=0
+   where courier_id='${C1}'`);
+await asRole(C1);
+r = await one(`select public.courier_set_online(true) v`);
+check('rang22 set_online intention ok', r.v === 'ok', r.v);
+await db.exec(`select public.courier_heartbeat()`);
+await db.exec(`insert into public.courier_positions (courier_id, lat, lng, updated_at)
+  values ('${C1}', 7.69, -5.03, now())
+  on conflict (courier_id) do update
+    set lat = excluded.lat, lng = excluded.lng, updated_at = excluded.updated_at`);
+await asOwner();
+r = await one(`select count(*)::int n from public.courier_positions where courier_id='${C1}'`);
+check('rang22 position livreur valide_admin acceptée', r.n === 1, JSON.stringify(r));
+r = await one(`select public.soutra_courier_can_accept_internal('${C1}') v`);
+check('rang22 éligible avec GPS frais', r.v === true, JSON.stringify(r));
+// GPS périmé (> 2 min) : plus éligible, même online + heartbeat frais.
+// (delete+insert : le garde positions interdit de backdater un UPDATE,
+// l'âge affiché reste honnête — on simule un fix réellement ancien.)
+await db.exec(`delete from public.courier_positions where courier_id='${C1}';
+  insert into public.courier_positions (courier_id, lat, lng, updated_at)
+  values ('${C1}', 7.69, -5.03, now() - interval '5 minutes');
+  update public.couriers set online = true, last_seen_at = now() where id='${C1}'`);
+r = await one(`select public.soutra_courier_can_accept_internal('${C1}') v`);
+check('rang22 GPS périmé = inéligible dispatch', r.v === false, JSON.stringify(r));
+// C2 non vérifié : position rejetée par la garde, offres vides,
+// dispatch global scopé refusé (retour 0). État explicite (les sondes
+// IA/admin plus haut l'avaient vérifié).
+await asOwner();
+await db.exec(`update public.couriers
+    set verified = false, verification_status = 'en_attente', online = false
+   where id='${C2}';
+  delete from public.courier_positions where courier_id='${C2}'`);
+await asRole(C2);
+await db.exec(`insert into public.courier_positions (courier_id, lat, lng, updated_at)
+  values ('${C2}', 5.35, -4.01, now())
+  on conflict (courier_id) do update
+    set lat = excluded.lat, lng = excluded.lng, updated_at = excluded.updated_at`);
+r = await one(`select count(*)::int n from public.get_my_offers()`);
+check('rang22 get_my_offers livreur inéligible = vide', r.n === 0, JSON.stringify(r));
+r = await one(`select public.dispatch_pending_deliveries() v`);
+check('rang22 dispatch global scopé refusé à un inéligible', r.v === 0, JSON.stringify(r));
+r = await one(`select public.get_dispatch_status('${pushDel.id}') v`);
+check('rang22 get_dispatch_status étranger = null', r.v === null, JSON.stringify(r));
+await asOwner();
+r = await one(`select count(*)::int n from public.courier_positions where courier_id='${C2}'`);
+check('rang22 position livreur non vérifié rejetée', r.n === 0, JSON.stringify(r));
+// Propriétaire : statut dispatch lisible.
+await asRole(CLIENT);
+r = await one(`select public.get_dispatch_status('${pushDel.id}') v`);
+check('rang22 get_dispatch_status propriétaire ok',
+  r.v !== null && typeof r.v.wave === 'number', JSON.stringify(r.v));
 await asOwner();
 
 

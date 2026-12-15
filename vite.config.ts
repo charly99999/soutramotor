@@ -47,5 +47,20 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    // PR#1 : sépare les dépendances lourdes pour réduire le premier
+    // chargement mobile. Le SW maison rang 20 (injectManifest, push FCM)
+    // ci-dessus est inchangé ; les chunks restent précachés par globPatterns.
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('/node_modules/')) return;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) return 'vendor-react';
+          if (id.includes('/@supabase/')) return 'vendor-supabase';
+          if (id.includes('/leaflet/')) return 'vendor-maps';
+        },
+      },
+    },
+  },
   server: { host: true, port: 5173 },
 });

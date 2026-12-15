@@ -10,14 +10,13 @@ import com.getcapacitor.BridgeActivity;
 // partage texte ACTION_SEND (WhatsApp/Maps → SOUTRAMOTOR) ouvre l'app avec
 // le point prérempli (paramètres lus par src/lib/shareLocation.ts).
 //
-// ORIGINE UNIQUE (audit post-GPS, critique) : la WebView charge
-// https://soutramotor.ai.studio (capacitor.config.ts server.url) et la
-// session Supabase vit dans le localStorage de CETTE origine. Charger
-// www.soutramotor.com dans la WebView changeait d'origine et perdait la
-// session (utilisateur déconnecté). Tous les intents sont donc réécrits
-// vers l'origine ai.studio, chemin et paramètres conservés.
+// ORIGINE UNIQUE : la WebView charge https://www.soutramotor.com
+// (capacitor.config.ts server.url, site officiel) et la session Supabase
+// vit dans le localStorage de CETTE origine. Tous les intents sont donc
+// réécrits vers www, chemin et paramètres conservés. (Ancienne origine
+// ai.studio abandonnée en 1.4 : reconnexion unique à la mise à jour.)
 public class MainActivity extends BridgeActivity {
-    private static final String APP_ORIGIN = "https://soutramotor.ai.studio";
+    private static final String APP_ORIGIN = "https://www.soutramotor.com";
     private static final String SHELL_PARAM = "shell=1.4";
 
     @Override

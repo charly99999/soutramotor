@@ -874,13 +874,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (obj) me = mapProfile(obj);
       }
       if (!me) {
-        // Repli pré-migration : lecture directe (phone inclus tant qu'il
-        // n'est pas révoqué), puis sans phone si la colonne est révoquée.
-        let res = await sb.from('profiles')
-          .select('id, phone, name, role, is_admin, created_at').eq('id', userId).maybeSingle();
-        if (res.error && String(res.error.message ?? '').includes('phone')) {
-          res = await sb.from('profiles').select(PROFILE_COLS).eq('id', userId).maybeSingle();
-        }
+        // Repli minimal : le téléphone est volontairement privé et
+        // n'est jamais demandé via la lecture publique de profiles.
+        const res = await sb.from('profiles')
+          .select(PROFILE_COLS).eq('id', userId).maybeSingle();
         if (res.error) {
           userIdRef.current = userId;
           setLoadErrorBoth('Impossible de charger vos données. Vérifiez votre connexion internet, puis réessayez.');
@@ -1923,12 +1920,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         createAttemptRef.current = null;
         createLastSuccessRef.current = { signature, deliveryId: id, at: Date.now() };
-        // Dispatch par vagues : lancer tout de suite la première vague
-        // d'offres aux livreurs en ligne les plus proches. Échec ignoré
-        // (RPC pas encore déployée ou réseau) : la demande existe, les
-        // prochains appels/pollings feront avancer les vagues.
-        await withServerTimeout(sb.rpc('dispatch_pending_deliveries'), 8_000).then(() => undefined, () => undefined);
-        // Alertes push immédiates aux livreurs offerts (file rang 20).
+        // Le dispatch est déclenché par get_dispatch_status après contrôle
+        // du propriétaire (écran de confirmation, PR#1/rang 22), et par les
+        // RPC serveur des livreurs éligibles. Le client ne déclenche plus
+        // le dispatch global directement.
+        // Alertes push immédiates aux livreurs offerts (file rang 20) :
+        // conservé — la file est remplie par le trigger sur les offres
+        // créées par le dispatch ci-dessus, flush reste sans effet si vide.
         flushPushForDelivery(id);
         const createdAt = (inserted as { created_at?: string } | null)?.created_at ?? nowIso;
         contactsRef.current.set(id, {
@@ -2346,6 +2344,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             case 'incomplete_dossier': return 'Dossier incomplet : ajoute ta photo et ta pièce d’identité recto ET verso pour passer en ligne.';
             case 'not_verified': return 'Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « identité vérifiée » sera accordé. Aucun paiement ne t’est demandé avant.';
             case 'no_active_subscription': return 'Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) pour passer en ligne et recevoir des demandes.';
+            case 'gps_required': return 'Ta position GPS n’a pas été confirmée par le serveur. Active la localisation, attends une position récente et réessaie.';
             default:
               return result.startsWith('__error__:')
                 ? result.slice('__error__:'.length)
@@ -2394,6 +2393,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         const fix = located.fix;
         handleFix(fix.lat, fix.lng, fix.at, fix.accuracyM);
+        // Publier le vrai fix AVANT le passage en ligne : le dispatch
+        // serveur (rang 22) n'offre des courses qu'aux livreurs avec une
+        // position GPS fraîche (< 2 min) confirmée côté serveur.
+        const positionSynced = await sendHeartbeat(fix.lat, fix.lng);
+        if (!positionSynced) {
+          setGpsStatus('unavailable');
+          setGpsError('La position GPS n’a pas été confirmée par le serveur. Vérifie ta connexion et réessaie.');
+          return 'Tu n’es pas en ligne : la position GPS n’a pas été confirmée par le serveur. Réessaie.';
+        }
         const result = await callServer();
         const problem = explain(result);
         if (problem) {
@@ -2530,12 +2538,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
       if (!obj) return null;
       const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
-      return {
+      const status = {
         wave: num(obj.wave),
         offeredCount: num(obj.offered_count),
         activeOffers: num(obj.active_offers),
         dispatchOpen: obj.dispatch_open === true,
       };
+      // Rang 20 + 22 : ce statut vient de déclencher le dispatch côté
+      // serveur ; si des offres actives existent, pousser tout de suite
+      // leurs alertes FCM (file dédupliquée, flush throttlé dans push.ts).
+      if (status.activeOffers > 0) flushPushForDelivery(id);
+      return status;
     },
 
     async getDeliveryPushStatus(id) {

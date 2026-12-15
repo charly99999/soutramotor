@@ -79,6 +79,7 @@ const CANONICAL_SQL = [
   'migration_rang19_2026-12-15.sql',
   'migration_rang20_2026-12-15.sql',
   'migration_rang21_2026-12-15.sql',
+  'migration_rang22_2026-12-15.sql',
 ];
 // Fichiers supabase/*.sql volontairement HORS chaîne (jamais rejoués dans un
 // déploiement) : correctif de données ponctuel déjà exécuté le 12 déc. 2026.

@@ -1,0 +1,38 @@
+{
+  "source": "migration_rang22_2026-12-15.sql",
+  "source_bytes": 26374,
+  "source_sha256": "5753cfce5ba74934c340d3ca86986070f359127dd0aed91a433663a24b35fd84",
+  "chunks": [
+    {
+      "file": "chunk-01-lignes-1-140.sql",
+      "lines": "1-140",
+      "bytes": 7302,
+      "sha256": "50e50bdb1d9c40f4583cfed1fb6e7c530608669d9545f53b5bb16a2eee7453d1"
+    },
+    {
+      "file": "chunk-02-lignes-141-280.sql",
+      "lines": "141-280",
+      "bytes": 4740,
+      "sha256": "d69b92074b49a9fab7f75a485642787161b361196319a2d3c7e07cc6a310a352"
+    },
+    {
+      "file": "chunk-03-lignes-281-427.sql",
+      "lines": "281-427",
+      "bytes": 3744,
+      "sha256": "9224ff1b4d75fd2a3778bbd8490c1bc6a3fd53814d5907fc4cf2f4bc85bbf98b"
+    },
+    {
+      "file": "chunk-04-lignes-428-633.sql",
+      "lines": "428-633",
+      "bytes": 7614,
+      "sha256": "f5371bc26e46501c7f7a3ddcfb112c4008dd3f02ee6ff7502bd06b5b09763ec2"
+    },
+    {
+      "file": "chunk-05-lignes-634-713.sql",
+      "lines": "634-713",
+      "bytes": 2974,
+      "sha256": "d42f4aae703dcd2930f157103a6fe47d94bd36392e3ae94d4d32ad73c8de7033"
+    }
+  ],
+  "verification": "cat chunk-*.sql | sha256sum doit égaler source_sha256 ; appliquer les chunks dans l'ordre, un par un, sans en sauter (chaque chunk se termine sur une frontière d'instruction) ; interruption = réappliquer la migration entière (idempotente), le rang 22 ne s'enregistre qu'au dernier chunk. Prérequis : rang 21 enregistré avant le chunk 1 (garde §0)."
+}

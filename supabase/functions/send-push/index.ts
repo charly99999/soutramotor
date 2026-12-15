@@ -187,7 +187,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders(req) });
   if (req.method !== 'POST') return json(req, { error: 'Méthode non autorisée.' }, 405);
 
-  const sa = parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT_JSON'));
+  const sa = parseServiceAccount(Deno.env.get('FCM_SERVICE_ACCOUNT_JSON') ?? Deno.env.get('FIREBASE_SERVICE_ACCOUNT'));
   if (!sa) {
     // Pas de configuration Firebase : on ne réclame rien, on le dit.
     return json(req, { configured: false, sent: 0, skipped: 0, retry: 0 }, 503);
