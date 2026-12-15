@@ -18,12 +18,19 @@ export function shellVersion(): string {
   try {
     const fromUrl = new URLSearchParams(window.location.search).get('shell');
     if (fromUrl && /^\d+(\.\d+)*$/.test(fromUrl)) {
+      // Mémorisé durablement : la navigation interne de l'app retire le
+      // paramètre ?shell= de l'adresse, et sans cette mémoire l'app se
+      // croyait plus ancienne qu'elle ne l'est (bannière « nouvelle version »
+      // affichée alors que l'APK installé est déjà à jour).
+      localStorage.setItem('soutra-shell-version', fromUrl);
       sessionStorage.setItem('soutra-shell-version', fromUrl);
       return fromUrl;
     }
-    return sessionStorage.getItem('soutra-shell-version') ?? '1.2';
+    return localStorage.getItem('soutra-shell-version')
+      ?? sessionStorage.getItem('soutra-shell-version')
+      ?? '';
   } catch {
-    return '1.2';
+    return '';
   }
 }
 
