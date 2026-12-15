@@ -224,7 +224,13 @@ export function ApkUpdateBanner() {
     fetch('/apk/version.json', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { latestApkVersion?: string; apkUrl?: string } | null) => {
-        if (!cancelled && j?.latestApkVersion && isNewerVersion(j.latestApkVersion, shellVersion())) {
+        const installee = shellVersion();
+        // Version installée inconnue (ancien APK sans ?shell=) : on n'affiche
+        // rien plutôt qu'une fausse alerte. Et si le livreur a déjà ignoré
+        // cette version, on ne le relance plus à chaque ouverture.
+        if (!cancelled && installee && j?.latestApkVersion
+          && isNewerVersion(j.latestApkVersion, installee)
+          && localStorage.getItem('soutra-apk-ignore') !== j.latestApkVersion) {
           setUpdate({ version: j.latestApkVersion, url: j.apkUrl || APK_URL });
         }
       })
@@ -245,7 +251,18 @@ export function ApkUpdateBanner() {
           Télécharger le nouvel APK
         </a>
       </p>
-      <button onClick={() => setDismissed(true)} aria-label="Ignorer" className="p-1">
+      <button
+        onClick={() => {
+          setDismissed(true);
+          try {
+            localStorage.setItem('soutra-apk-ignore', update.version);
+          } catch {
+            /* stockage plein : la bannière reviendra, sans bloquer l'app */
+          }
+        }}
+        aria-label="Ignorer"
+        className="p-1"
+      >
         <X className="w-4 h-4" />
       </button>
     </div>
