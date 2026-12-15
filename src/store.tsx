@@ -1578,15 +1578,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async (): Promise<void> => {
     const courier = myCourierFromState();
-    const pushUserId = profileRef.current?.id;
-    // Retire le jeton de cet appareil avant la fermeture de session :
-    // un téléphone partagé ne doit plus recevoir les courses de l'ancien compte.
-    if (pushUserId) {
-      await Promise.race([
-        sb.from('device_push_tokens').delete().eq('user_id', pushUserId).then(() => undefined, () => undefined),
-        new Promise((resolve) => window.setTimeout(resolve, 2_000)),
-      ]);
-    }
     stopGps();
     clearPaymentTimers();
     setPaymentReturnStatus('idle');
