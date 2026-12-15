@@ -871,13 +871,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (obj) me = mapProfile(obj);
       }
       if (!me) {
-        // Repli pré-migration : lecture directe (phone inclus tant qu'il
-        // n'est pas révoqué), puis sans phone si la colonne est révoquée.
-        let res = await sb.from('profiles')
-          .select('id, phone, name, role, is_admin, created_at').eq('id', userId).maybeSingle();
-        if (res.error && String(res.error.message ?? '').includes('phone')) {
-          res = await sb.from('profiles').select(PROFILE_COLS).eq('id', userId).maybeSingle();
-        }
+        // Repli minimal : le téléphone est volontairement privé et
+        // n'est jamais demandé via la lecture publique de profiles.
+        const res = await sb.from('profiles')
+          .select(PROFILE_COLS).eq('id', userId).maybeSingle();
         if (res.error) {
           userIdRef.current = userId;
           setLoadErrorBoth('Impossible de charger vos données. Vérifiez votre connexion internet, puis réessayez.');
