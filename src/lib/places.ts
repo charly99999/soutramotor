@@ -3,11 +3,13 @@ import { cityCenter, fetchWithTimeout, haversineKm, isPointInCity, normalizeText
 
 // Autocomplétion d'adresses niveau Yango : Photon (komoot, données
 // OpenStreetMap, gratuit sans clé, conçu pour l'autocomplete) biaisé vers
-// la ville choisie. Attribution OSM affichée dans l'interface.
+// la ville choisie. Chaque suggestion porte son type de lieu (pharmacie,
+// église, quartier…) comme dans Yango, plus le quartier et la ville.
 export interface PlaceSuggestion {
   label: string;      // ligne principale (rue / lieu)
-  detail: string;     // quartier, commune, ville
+  detail: string;     // quartier, rue, ville
   point: LatLng;
+  category?: string;  // « Pharmacie », « Quartier », « Arrêt de bus »…
 }
 
 const cache = new Map<string, PlaceSuggestion[]>();
@@ -16,6 +18,48 @@ interface PhotonProps {
   name?: string; street?: string; housenumber?: string;
   district?: string; city?: string; county?: string; state?: string;
   country?: string; countrycode?: string; type?: string;
+  osm_key?: string; osm_value?: string;
+}
+
+/** Type de lieu en français, comme la ligne de catégorie de Yango. */
+function placeCategory(p: PhotonProps): string {
+  const k = p.osm_key ?? '';
+  const v = p.osm_value ?? '';
+  if (k === 'place') {
+    if (v === 'neighbourhood' || v === 'quarter' || v === 'suburb') return 'Quartier';
+    if (v === 'village' || v === 'hamlet') return 'Village';
+    return 'Lieu';
+  }
+  if (k === 'amenity') {
+    if (v === 'pharmacy') return 'Pharmacie';
+    if (v === 'hospital' || v === 'clinic' || v === 'doctors') return 'Santé';
+    if (v === 'place_of_worship') return 'Lieu de culte';
+    if (v === 'school' || v === 'college' || v === 'university' || v === 'kindergarten') return 'École';
+    if (v === 'bank' || v === 'atm') return 'Banque';
+    if (v === 'fuel') return 'Station-service';
+    if (v === 'restaurant' || v === 'fast_food' || v === 'cafe') return 'Restaurant';
+    if (v === 'parking') return 'Parking';
+    if (v === 'marketplace') return 'Marché';
+    if (v === 'police') return 'Police';
+  }
+  if (k === 'shop') {
+    if (v === 'electronics' || v === 'computer' || v === 'mobile_phone') return 'Magasin d’électronique';
+    if (v === 'supermarket' || v === 'convenience') return 'Supermarché';
+    if (v === 'clothes') return 'Boutique de vêtements';
+    return 'Commerce';
+  }
+  if (k === 'leisure') {
+    if (v === 'sports_centre' || v === 'stadium' || v === 'pitch' || v === 'track') return 'Complexe sportif';
+    return 'Loisir';
+  }
+  if (k === 'highway') {
+    if (v === 'bus_stop') return 'Arrêt de bus';
+    return 'Rue';
+  }
+  if (k === 'tourism') return 'Hôtel / tourisme';
+  if (k === 'railway') return 'Gare';
+  if (p.type === 'house' || p.type === 'street') return 'Adresse';
+  return 'Lieu';
 }
 
 export async function searchPlaces(
@@ -30,13 +74,11 @@ export async function searchPlaces(
   const cityNorm = normalizeText(city);
   const words = q.split(/\s+/).filter((w) => w.length >= 2);
   // Plusieurs essais, du plus précis au plus large : c'est ce qui fait
-  // sortir « Siporex » quand on tape « yopougon siporex » (le service
-  // cartographique connaît le lieu, mais pas la phrase entière).
+  // sortir « Siporex » quand on tape « yopougon siporex ».
   const attempts: string[] = [q];
   if (words.length > 1) {
     attempts.push(words[words.length - 1]);
     attempts.push(`${words[words.length - 1]} ${words[0]}`);
-    if (words.length > 2) attempts.push(words.slice(0, 2).join(' '));
   }
   const out: PlaceSuggestion[] = [];
   const seen = new Set<string>();
@@ -57,8 +99,6 @@ export async function searchPlaces(
         if (!c) continue;
         if (p.countrycode && p.countrycode.toUpperCase() !== 'CI') continue;
         const point = { lat: c[1], lng: c[0] };
-        // Appartenance à la ville : nom de ville de la fiche, ou point
-        // réellement dans la commune choisie.
         const inCity = normalizeText(p.city ?? '') === cityNorm
           || normalizeText(p.state ?? '') === cityNorm
           || isPointInCity(point, city);
@@ -70,12 +110,11 @@ export async function searchPlaces(
         const dedupe = `${normalizeText(label)}|${point.lat.toFixed(3)},${point.lng.toFixed(3)}`;
         if (seen.has(dedupe)) continue;
         seen.add(dedupe);
-        out.push({ label, detail: detailParts.join(', '), point });
+        out.push({ label, detail: detailParts.join(', '), point, category: placeCategory(p) });
         if (out.length >= 8) break;
       }
     } catch {
-      // Service indisponible : on passe à l'essai suivant, jamais d'écran
-      // vide sans explication (le message d'aide reste affiché).
+      // Service indisponible : on passe à l'essai suivant.
     }
   }
   out.sort((a, b) => haversineKm(a.point, center) - haversineKm(b.point, center));
