@@ -125,8 +125,8 @@ function CreatedConfirmation({ delivery, dispatchStatus, statusLoading, statusEr
       title = 'Livreurs sollicités';
       message = `${dispatchStatus.activeOffers} offre(s) sont actuellement envoyées à des livreurs et attendent leur réponse.`;
     } else if (dispatchStatus.dispatchOpen) {
-      title = 'Aucun livreur disponible pour le moment';
-      message = 'Aucune offre active n’est en cours. La recherche reste ouverte aux livreurs éligibles de la zone.';
+      title = 'Recherche élargie dans la zone';
+      message = 'Aucune offre active n’est en cours. La demande est maintenant visible aux livreurs éligibles de la zone, en attente d’une acceptation.';
     } else if (dispatchStatus.offeredCount > 0) {
       title = 'Recherche en cours';
       message = 'Les offres précédentes sont terminées. Le système poursuit la recherche par vagues.';
