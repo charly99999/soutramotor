@@ -102,8 +102,8 @@ export default function PublicTracking({ token }: { token: string }) {
   }, [token]);
 
   const shell = (children: React.ReactNode) => (
-    <div className="min-h-screen bg-neutral-100">
-      <div className="max-w-md mx-auto bg-neutral-50 min-h-screen shadow-xl flex flex-col">
+    <div className="min-h-screen bg-neutral-50">
+      <div className="w-full bg-neutral-50 min-h-screen flex flex-col">
         <header className="bg-neutral-950 px-4 py-3 sticky top-0 z-40">
           <Logo light />
         </header>
