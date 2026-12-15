@@ -226,12 +226,8 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
     { key: 'historique', icon: Clock, label: 'Historique', sub: 'Vos livraisons passées et vos notes' },
     { key: 'adresses', icon: MapPin, label: 'Mes adresses', sub: 'Maison, Bureau… en un toucher' },
     { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
-    { key: 'entreprise', icon: Building2, label: 'SOUTRAMOTOR Entreprise', sub: 'Livraisons régulières pour votre activité' },
     { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, notifications (app ouverte), déconnexion' },
     { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
-    ...(currentProfile.role === 'client'
-      ? [{ key: 'livreur' as Section, icon: Bike, label: 'Devenir livreur', sub: 'Avec ce même compte — 0 % de commission' }]
-      : []),
     { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU, données personnelles, pièces d’identité' },
   ];
 
