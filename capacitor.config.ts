@@ -1,7 +1,7 @@
 import type { CapacitorConfig } from '@capacitor/cli';
 
 // ─── SOUTRAMOTOR — Application Android (Capacitor) ───────────────────────────
-// APK v5 (versionCode 5, versionName 1.4, notifications push FCM) : l'application installée charge la version web EN LIGNE
+// APK v5 (versionCode 5, versionName 1.4.3, notifications push FCM) : l'application installée charge la version web EN LIGNE
 // (https://www.soutramotor.com, site officiel) via la WebView système Android — toujours
 // aucune dépendance à Chrome (contrairement à la v1 en TWA/Bubblewrap,
 // bloquée sur les téléphones où Chrome est désactivé : Tecno, Infinix…).
@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
   appName: 'SOUTRAMOTOR',
   webDir: 'dist',
   server: {
-    url: 'https://www.soutramotor.com/?shell=1.4',
+    url: 'https://www.soutramotor.com/?shell=1.4.3',
   },
 };
 
