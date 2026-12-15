@@ -9,7 +9,7 @@
 // l'état est « non configuré » et on le dit — jamais de fausse alerte.
 // Le jeton FCM est enregistré côté serveur par RPC (auth.uid() imposé) ;
 // il n'est jamais relu par l'app.
-import { requireSupabase } from './supabase';
+import { requireSupabase, SUPABASE_URL } from './supabase';
 import { isNativeShell } from './install';
 
 export type PushPermissionState =
@@ -25,19 +25,22 @@ export interface PushStatus {
 
 const TOKEN_STORAGE_KEY = 'soutra-push-token';
 
-function firebaseWebConfig() {
-  const cfg = {
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY?.trim(),
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim(),
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim(),
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim(),
-    appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim(),
-  };
-  const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY?.trim();
-  if (!cfg.apiKey || !cfg.projectId || !cfg.messagingSenderId || !cfg.appId || !vapidKey) {
-    return null;
-  }
-  return { cfg, vapidKey };
+async function vapidPublicKey(): Promise<string | null> {
+  try {
+    const r = await fetch(SUPABASE_URL + '/functions/v1/push-dispatch-v2', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json() as { publicKey?: string };
+    return typeof d.publicKey === 'string' && d.publicKey.length > 20 ? d.publicKey : null;
+  } catch { return null; }
+}
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawStr = atob(base64);
+  const out = new Uint8Array(rawStr.length);
+  for (let i = 0; i < rawStr.length; i++) out[i] = rawStr.charCodeAt(i);
+  return out;
 }
 
 export function pushPlatform(): 'android' | 'web' | 'ios' {
@@ -53,7 +56,6 @@ export function currentPushPermission(): PushPermissionState {
       return localStorage.getItem(TOKEN_STORAGE_KEY) ? 'granted' : 'prompt';
     } catch { return 'prompt'; }
   }
-  if (!firebaseWebConfig()) return 'not_configured';
   if (typeof window === 'undefined' || !('Notification' in window)
       || !('serviceWorker' in navigator) || !('PushManager' in window)) {
     return 'unsupported';
@@ -163,18 +165,18 @@ async function registerNative(): Promise<PushStatus> {
 }
 
 async function registerWeb(): Promise<PushStatus> {
-  const conf = firebaseWebConfig();
-  if (!conf) {
-    return {
-      permission: 'not_configured', platform: 'web', registered: false,
-      message: 'Notifications push pas encore configurées côté serveur (Firebase) : pour l’instant, garde l’application ouverte pour recevoir les offres.',
-    };
-  }
   if (!('Notification' in window) || !('serviceWorker' in navigator)
       || !('PushManager' in window)) {
     return {
       permission: 'unsupported', platform: 'web', registered: false,
       message: 'Ce navigateur ne gère pas les notifications push. Installe l’application SOUTRAMOTOR pour recevoir les alertes.',
+    };
+  }
+  const publicKey = await vapidPublicKey();
+  if (!publicKey) {
+    return {
+      permission: 'not_configured', platform: 'web', registered: false,
+      message: 'Notifications pas encore disponibles sur le site : réessaie dans un instant.',
     };
   }
   const permission = await Notification.requestPermission();
@@ -185,29 +187,14 @@ async function registerWeb(): Promise<PushStatus> {
     };
   }
   const registration = await navigator.serviceWorker.ready;
-  const { initializeApp, getApps } = await import('firebase/app');
-  const { getMessaging, getToken, onMessage } = await import('firebase/messaging');
-  const app = getApps()[0] ?? initializeApp(conf.cfg);
-  const messaging = getMessaging(app);
-  if (!listenersInstalled) {
-    listenersInstalled = true;
-    onMessage(messaging, (payload) => {
-      try { navigator.vibrate?.([200, 100, 200]); } catch { /* rien */ }
-      const deliveryId = payload.data?.delivery_id;
-      if (deliveryId) openDeliveryFromPush(deliveryId);
+  let sub = await registration.pushManager.getSubscription();
+  if (!sub) {
+    sub = await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(publicKey) as unknown as BufferSource,
     });
   }
-  const token = await getToken(messaging, {
-    vapidKey: conf.vapidKey,
-    serviceWorkerRegistration: registration,
-  }).catch(() => null);
-  if (!token) {
-    return {
-      permission: 'granted', platform: 'web', registered: false,
-      message: 'Autorisation accordée mais jeton Firebase non reçu : réessaie dans un instant.',
-    };
-  }
-  const saved = await saveToken('web', token);
+  const saved = await saveToken('web', JSON.stringify(sub.toJSON()));
   return {
     permission: 'granted', platform: 'web', registered: saved,
     message: saved
