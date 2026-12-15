@@ -1,4 +1,4 @@
-// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 18) sur
+// SOUTRAMOTOR — Simulation de la chaîne SQL complète (1 -> 19) sur
 // PostgreSQL embarqué (PGlite), avec scénarios comportementaux de
 // l'audit final : preuve SasPay exacte, sessions terminales, crédit
 // différé, refus admin non contournable, nom modifié, dispatch par
@@ -10,6 +10,10 @@
 // Rang 17 : pgcrypto pré-installé dans le schéma `extensions` comme sur
 // Supabase (voir bootstrap) + insert commande EXACT de l'app et toutes
 // les écritures directes de l'app en authenticated.
+// Rang 19 : réconciliation des colonnes (divergence production
+// cancelled_at du 15 déc. 00h27 : trigger hors chaîne référençant
+// new.cancelled_at, colonne absente) — reproduction de l'erreur
+// exacte en fin de simulation, réparation par réapplication.
 // Rang 18 : default privileges Supabase posés AVANT la chaîne (GRANT
 // ALL tables/fonctions/séquences à anon/authenticated/service_role) —
 // sans eux, la simulation masquait le TRUNCATE résiduel d'authenticated
@@ -50,6 +54,7 @@ const CHAIN = [
   'migration_rang16_2026-12-14.sql',
   'migration_rang17_2026-12-15.sql',
   'migration_rang18_2026-12-15.sql',
+  'migration_rang19_2026-12-15.sql',
 ];
 const db = new PGlite({ extensions: { pgcrypto } });
 await db.exec(`
@@ -108,10 +113,10 @@ await db.exec(`
 // l'exécution — c'est exactement l'écart qui a cassé la production.
 await db.exec(`set search_path = public, extensions`);
 for (const name of CHAIN) await db.exec(readFileSync(ROOT + name, 'utf8'));
-// réapplication rang 18 (idempotence à sa place)
-await db.exec(readFileSync(ROOT + CHAIN[17], 'utf8'));
+// réapplication rang 19 (idempotence à sa place)
+await db.exec(readFileSync(ROOT + CHAIN[18], 'utf8'));
 await db.exec(`set search_path = public`);
-console.log('OK chaîne 1-18 + réapplication 18 (pgcrypto dans extensions, default privileges Supabase)');
+console.log('OK chaîne 1-19 + réapplication 19 (pgcrypto dans extensions, default privileges Supabase)');
 // Le drapeau trusted posé en session par les migrations ne doit pas
 // fuiter dans les scénarios (en prod, chaque requête PostgREST est neuve ;
 // depuis le rang 15 il est de toute façon ignoré par soutra_is_trusted).
@@ -636,7 +641,7 @@ catch (e) { orderErr = e.message; }
 check('réapplication rang 14 après rang 15 refusée',
   /déjà dépassée/.test(orderErr), orderErr.slice(0, 160));
 r = await one(`select max(rank) m from public.schema_migrations`);
-check('registre au rang 18', r.m === 18, JSON.stringify(r));
+check('registre au rang 19', r.m === 19, JSON.stringify(r));
 
 // ─── Sondes rang 16 (audit post-GPS) ───────────────────────────────────────
 // Avancement avec preuve : delAbj est acceptee par P_COURIER, sans GPS.
@@ -1296,6 +1301,102 @@ await asOwner();
 r = await one(`select status::text status from public.deliveries
   where id='${eDel3.id}'`);
 check('parcours demande expirée annulee', r.status === 'annulee', r.status);
+
+
+// ─── Sondes rang 19 : divergence production cancelled_at ──────────────────
+// Erreur prod 15 déc. 00h27-00h34 : record "new" has no field
+// "cancelled_at" à l'INSERT deliveries. Reproduction fidèle : un
+// trigger hors chaîne (comme en production) référence
+// new.cancelled_at, la colonne est retirée, l'insert commande échoue
+// avec l'erreur exacte ; la réapplication du rang 19 (idempotent à
+// sa place) restaure cancelled_at + d'autres colonnes retirées et
+// l'insert repasse. Les colonnes retirées sont aussi des *_at et une
+// colonne non-*_at pour prouver la réconciliation complète.
+await asOwner();
+await db.exec(`
+  create or replace function public.probe_prod_cancelled_at()
+  returns trigger language plpgsql as $$
+  begin
+    if new.status = 'annulee' and new.cancelled_at is null then
+      new.cancelled_at := now();
+    end if;
+    return new;
+  end;
+  $$;
+  create trigger probe_prod_cancelled_at_trg
+    before insert or update on public.deliveries
+    for each row execute function public.probe_prod_cancelled_at();
+  alter table public.deliveries drop column cancelled_at;`);
+await asRole(E_CLIENT);
+let r19Err = '';
+try {
+  await one(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${E_CLIENT}','abidjan','Plateau',5.35,-4.01,'Cocody',
+            5.38,-3.98,'colis rang19 avant',1200,'Dest','0707070707')
+    returning id`);
+} catch (e) { r19Err = e.message; }
+check('rang19 reproduction erreur prod exacte (cancelled_at absent)',
+  /record "new" has no field "cancelled_at"/.test(r19Err),
+  r19Err.slice(0, 200));
+// Autres colonnes retirées ensuite (dont une non-*_at) : la
+// réconciliation doit toutes les restaurer, pas seulement cancelled_at.
+await asOwner();
+await db.exec(`
+  alter table public.deliveries drop column dispatch_wave_at;
+  alter table public.couriers drop column verification_checked_at;
+  alter table public.saspay_sessions drop column reconcile_checked_at;
+  alter table public.deliveries drop column restitution_reason;`);
+// Réapplication du rang 19 : réparation.
+await db.exec(readFileSync(ROOT + CHAIN[18], 'utf8'));
+r = await one(`select
+  (select count(*)::int from information_schema.columns
+    where table_schema = 'public' and (
+      (table_name = 'deliveries' and column_name in
+        ('cancelled_at', 'dispatch_wave_at', 'restitution_reason')) or
+      (table_name = 'couriers' and column_name = 'verification_checked_at') or
+      (table_name = 'saspay_sessions' and column_name = 'reconcile_checked_at')))
+    as restored,
+  has_column_privilege('authenticated', 'public.deliveries',
+    'cancelled_at', 'select') as cancelled_at_readable,
+  has_column_privilege('authenticated', 'public.deliveries',
+    'confirmation_code', 'select') as code_readable,
+  has_column_privilege('authenticated', 'public.couriers',
+    'verification_checked_at', 'select') as checked_at_readable`);
+check('rang19 colonnes restaurées (5/5), lisibles, sensible toujours fermée',
+  r.restored === 5 && r.cancelled_at_readable === true &&
+  r.checked_at_readable === true && r.code_readable === false,
+  JSON.stringify(r));
+await asRole(E_CLIENT);
+let r19Del = null; r19Err = '';
+try {
+  r19Del = await one(`insert into public.deliveries
+    (client_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label,
+     dropoff_lat, dropoff_lng, parcel_description, price, recipient_name,
+     recipient_phone)
+    values ('${E_CLIENT}','abidjan','Plateau',5.35,-4.01,'Cocody',
+            5.38,-3.98,'colis rang19 après',1200,'Dest','0707070707')
+    returning id, status, cancelled_at`);
+} catch (e) { r19Err = e.message; }
+check('rang19 commande client repasse après réparation',
+  !!r19Del?.id && r19Del.status === 'en_attente' &&
+  r19Del.cancelled_at === null, r19Err || JSON.stringify(r19Del));
+// Le trigger de production pose cancelled_at à l'annulation.
+await asOwner();
+await db.exec(`update public.deliveries set status = 'annulee'
+  where id = '${r19Del.id}'`);
+r = await one(`select cancelled_at is not null posed
+  from public.deliveries where id = '${r19Del.id}'`);
+check('rang19 trigger prod pose cancelled_at à l\'annulation',
+  r.posed === true, JSON.stringify(r));
+await db.exec(`
+  drop trigger probe_prod_cancelled_at_trg on public.deliveries;
+  drop function public.probe_prod_cancelled_at();`);
+r = await one(`select max(rank) m from public.schema_migrations`);
+check('rang19 registre final au rang 19', r.m === 19, JSON.stringify(r));
+
 
 console.log(`\n${pass} ok, ${fail} échecs`);
 await db.close();
