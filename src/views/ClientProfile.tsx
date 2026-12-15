@@ -7,6 +7,7 @@ import {
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
 import { enablePushNotifications, unregisterPushToken } from '../lib/push';
 import type { AddressLabel, Delivery } from '../types';
+import AssistantChat from '../components/AssistantChat';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { geocodeAddressDetailed } from '../lib/geo';
 import { GeminiDisclosure, fileToDataUrl } from './CourierHome';
@@ -626,6 +627,10 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
 
   return (
     <div>
+      {/* Assistant : dialogue guidé qui prépare le rapport pour WhatsApp */}
+      <div className="mb-4">
+        <AssistantChat deliveryId={deliveryId} />
+      </div>
       <a
         href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`}
         target="_blank"
