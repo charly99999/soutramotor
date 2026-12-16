@@ -27,9 +27,9 @@ interface Props {
   center: LatLng;
   zoom?: number;
   markers: MapMarker[];
-  route?: [LatLng, LatLng] | null;
+  route?: [LatLng, LatLng] | null; // ligne droite retrait → destination (pas un itinéraire routier)
   /** Tracé routier réel (liste de points) : l'itinéraire suivi par le livreur. */
-  path?: LatLng[] | null; // ligne droite retrait → destination (pas un itinéraire routier)
+  path?: LatLng[] | null;
   onClick?: (pos: LatLng) => void;
   onMarkerDragEnd?: (id: string, pos: LatLng) => void;
   /** Point vers lequel recentrer la carte (géocodage, géolocalisation…).
@@ -159,6 +159,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       window.removeEventListener('offline', onOffline);
       markerRefs.current.clear();
       routeRef.current = null;
+      pathRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -248,12 +249,12 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       group.removeLayer(routeRef.current);
       routeRef.current = null;
     }
-    // Itineraire routier reel du livreur (trace continu)
+    // Itinéraire routier réel du livreur (tracé continu, pas la ligne droite)
     const validPath = Array.isArray(path) ? path.filter(validPoint) : [];
     if (validPath.length >= 2) {
-      const pts = validPath.map((p) => [p.lat, p.lng] as L.LatLngExpression);
-      if (pathRef.current) pathRef.current.setLatLngs(pts);
-      else pathRef.current = L.polyline(pts, { color: '#FF6B00', weight: 5, opacity: 0.85, lineJoin: 'round' }).addTo(group);
+      const pathLatLngs = validPath.map((p) => [p.lat, p.lng] as L.LatLngExpression);
+      if (pathRef.current) pathRef.current.setLatLngs(pathLatLngs);
+      else pathRef.current = L.polyline(pathLatLngs, { color: '#FF6B00', weight: 5, opacity: 0.85, lineJoin: 'round' }).addTo(group);
     } else if (pathRef.current) {
       group.removeLayer(pathRef.current);
       pathRef.current = null;
@@ -275,10 +276,10 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       <div
         ref={containerRef}
         style={{ height: '100%', width: '100%' }}
-        className="rounded-2xl overflow-hidden border border-neutral-200 z-0 bg-neutral-100"
+        className="rounded-3xl overflow-hidden border border-neutral-200/80 z-0 bg-canvas shadow-card"
       />
       {(offline || (tilesFailed && !tilesLoaded)) && (
-        <div className="absolute inset-x-3 bottom-3 z-[500] bg-white/95 border border-amber-300 rounded-xl px-3 py-2 text-[11px] font-semibold text-amber-800 shadow">
+        <div className="absolute inset-x-3 bottom-3 z-[500] bg-white/95 border border-peach-border rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold text-amber-900 shadow-lg">
           {offline
             ? 'Hors ligne : le fond de carte peut ne pas charger. Les marqueurs déjà placés, les adresses et les boutons restent utilisables.'
             : 'La carte n’a pas pu charger (connexion faible ou service de cartes indisponible). Les marqueurs, les adresses et les boutons de cette page restent utilisables ; réessaie quand ta connexion revient.'}
