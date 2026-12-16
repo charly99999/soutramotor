@@ -44,8 +44,6 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-        globIgnores: ['**/assets/aistudio/**'],
-        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
   ],
@@ -64,5 +62,5 @@ export default defineConfig({
       },
     },
   },
-  server: { host: '0.0.0.0', port: 3000 },
+  server: { host: true, port: 5173 },
 });
