@@ -14,6 +14,7 @@ import { FALLBACK_URBAN_SPEED_KMH, haversineKm, isPickupInCourierZone, nearestAr
 import { routeOrder as dispatchRouteOrder } from '../lib/dispatch';
 import type { DispatchStop } from '../lib/dispatch';
 import MapView from '../components/MapView';
+import AssistantChat from '../components/AssistantChat';
 import {
   AccountSecurity, AddressLine, CourierVerificationBadge, EmptyState, RefreshButton,
   SpeedBadge, Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
@@ -26,6 +27,7 @@ import { formatAccuracy } from '../lib/geolocation';
 import {
   currentPushPermission, enablePushNotifications, type PushStatus,
 } from '../lib/push';
+import { arreterSonnerieOffre, demarrerSonnerieOffre, installerReveilAudio, reveillerAudio } from '../lib/notifSonore';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -124,11 +126,11 @@ export function CourierRegister() {
   };
 
   const inputCls =
-    'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm';
 
   return (
-    <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
-      <h2 className="font-display text-xl font-extrabold text-ink">Devenir livreur SOUTRAMOTOR</h2>
+    <div>
+      <h2 className="text-xl font-black text-neutral-900">Devenir livreur SOUTRAMOTOR</h2>
       <p className="text-sm text-neutral-500 mt-1">
         Abonnement unique : <b className="text-brand">{formatPrice(SUBSCRIPTION_PRICE)} / mois</b> — 0 % de commission,
         tu gardes 100 % du prix de tes livraisons.
@@ -155,7 +157,7 @@ export function CourierRegister() {
         <div className="grid grid-cols-2 gap-3">
           <button
             onClick={() => photoRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
+            className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500"
           >
             {photoUrl ? (
               <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" />
@@ -166,10 +168,10 @@ export function CourierRegister() {
           </button>
           <button
             onClick={() => idRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
+            className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500"
           >
             {idCardUrl ? (
-              <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+              <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" />
             ) : (
               <FileBadge className="w-6 h-6" />
             )}
@@ -177,10 +179,10 @@ export function CourierRegister() {
           </button>
           <button
             onClick={() => idBackRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition"
+            className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2"
           >
             {idCardBackUrl ? (
-              <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+              <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-lg object-cover" />
             ) : (
               <FileBadge className="w-6 h-6" />
             )}
@@ -206,9 +208,9 @@ export function CourierRegister() {
         </p>
       </div>
 
-      {notice && <p className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-3">{notice}</p>}
+      {notice && <p className="text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm font-semibold mt-3">{notice}</p>}
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
-      <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition">
+      <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl transition">
         {saving ? 'Enregistrement et vérification automatique en cours…' : 'Créer mon compte livreur'}
       </button>
     </div>
@@ -262,39 +264,39 @@ function CompleteCourierDocs() {
   };
 
   return (
-    <div className="mt-3 rounded-3xl p-4 bg-red-50 border border-red-200 shadow-card">
-      <p className="font-display font-extrabold text-red-800 text-sm">🪪 Dossier incomplet — {currentCourier.plate ? 'photo et pièce d’identité recto + verso obligatoires' : 'plaque, photo et pièce d’identité recto + verso obligatoires'}</p>
+    <div className="mt-3 rounded-2xl p-4 bg-red-50 border-2 border-red-300">
+      <p className="font-black text-red-800 text-sm">🪪 Dossier incomplet — {currentCourier.plate ? 'photo et pièce d’identité recto + verso obligatoires' : 'plaque, photo et pièce d’identité recto + verso obligatoires'}</p>
       <div className="space-y-2 mt-3">
         <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Nom complet (comme sur ta pièce)"
-          className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white" />
+          className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white" />
         <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="Immatriculation moto (obligatoire)"
-          className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white" />
+          className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white" />
         <div className="grid grid-cols-2 gap-2">
           <select value={city} onChange={(e) => { setCity(e.target.value); setZone(e.target.value === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville'); }}
-            className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white">
+            className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white">
             {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
           </select>
           <select value={zone} onChange={(e) => setZone(e.target.value)}
-            className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white">
+            className="w-full border-2 border-red-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 text-sm bg-white">
             {(city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie']).map((z) => <option key={z} value={z}>{z}</option>)}
           </select>
         </div>
       </div>
-      <p className="text-xs text-red-700 mt-1.5 leading-relaxed">
+      <p className="text-xs text-red-700 mt-1 leading-relaxed">
         Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
         Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
       </p>
       <div className="grid grid-cols-2 gap-3 mt-3">
-        <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+        <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
           {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
           <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
         </button>
-        <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
-          {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+        <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+          {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
           <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
         </button>
-        <button onClick={() => idBackRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
-          {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+        <button onClick={() => idBackRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
+          {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
           <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
         </button>
         <input ref={photoRef} type="file" accept="image/*" className="hidden"
@@ -305,9 +307,9 @@ function CompleteCourierDocs() {
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
       </div>
       <div className="mt-3"><GeminiDisclosure /></div>
-      {notice && <p className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-3">{notice}</p>}
+      {notice && <p className="text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 text-sm font-semibold mt-3">{notice}</p>}
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
-      <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition">
+      <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
         {saving ? 'Enregistrement et vérification automatique en cours…' : 'Valider mon dossier'}
       </button>
     </div>
@@ -329,35 +331,9 @@ function formatKm(km: number): string {
 
 /** Bip court WebAudio (aucun fichier) + vibration, à l'arrivée d'une offre. */
 function playOfferAlert() {
-  try {
-    navigator.vibrate?.([200, 100, 200]);
-  } catch {
-    /* vibration non supportée : le bip suffit */
-  }
-  try {
-    const Ctx = window.AudioContext
-      || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    const beep = (startAt: number, freq: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, startAt);
-      gain.gain.exponentialRampToValueAtTime(0.25, startAt + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.22);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(startAt);
-      osc.stop(startAt + 0.25);
-    };
-    const t = ctx.currentTime;
-    beep(t, 880);
-    beep(t + 0.28, 1174);
-    window.setTimeout(() => void ctx.close().catch(() => undefined), 900);
-  } catch {
-    /* audio bloqué par le navigateur : l'écran d'offre reste visible */
-  }
+  // Sonnerie longue et forte, en boucle, comme Yango / inDrive : un seul bip
+  // était inaudible sur une moto. Elle s'arrête dès que l'offre n'est plus là.
+  demarrerSonnerieOffre();
 }
 
 interface RouteStop {
@@ -439,11 +415,11 @@ function OfferCard({
     ? orderedStops([...activeRuns, delivery], courierPosition)
     : [];
   return (
-    <div className="bg-ink border-2 border-brand rounded-3xl p-5 shadow-dock">
+    <div className="bg-neutral-950 border-2 border-brand rounded-3xl p-4 shadow-lg">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-white font-display font-extrabold text-sm">🏍️ Nouvelle course pour toi</span>
+        <span className="text-white font-black text-sm">🏍️ Nouvelle course pour toi</span>
         {delivery ? <SpeedBadge speed={delivery.speed} /> : (
-          <span className="text-[11px] font-black bg-brand text-white px-2.5 py-0.5 rounded-full">OFFRE</span>
+          <span className="text-[11px] font-black bg-brand text-white px-2 py-0.5 rounded-full">OFFRE</span>
         )}
       </div>
 
@@ -451,7 +427,7 @@ function OfferCard({
       <div className="mt-3">
         <div className="flex items-center justify-between text-xs font-bold">
           <span className="text-neutral-300">Temps pour répondre</span>
-          <span className={`tabular-nums ${secondsLeft <= 10 ? 'text-red-400 font-black text-base' : 'text-white font-black text-base'}`}>
+          <span className={secondsLeft <= 10 ? 'text-red-400 font-black text-base' : 'text-white font-black text-base'}>
             {secondsLeft} s
           </span>
         </div>
@@ -467,8 +443,8 @@ function OfferCard({
         <>
           <div className="mt-3 flex items-end justify-between gap-2">
             <div>
-              <div className="font-display text-3xl font-extrabold text-white tabular-nums">{formatPrice(delivery.price)}</div>
-              <div className="text-xs font-bold text-emerald-400">100 % pour toi — 0 % de commission</div>
+              <div className="text-3xl font-black text-white">{formatPrice(delivery.price)}</div>
+              <div className="text-xs font-bold text-green-400">100 % pour toi — 0 % de commission</div>
             </div>
             {delivery.speed === 'urgent' && (
               <span className="text-[11px] font-bold text-red-300 text-right leading-tight">
@@ -476,34 +452,34 @@ function OfferCard({
               </span>
             )}
           </div>
-          <div className="bg-white rounded-2xl p-3.5 mt-3 space-y-2">
+          <div className="bg-white rounded-2xl p-3 mt-3 space-y-1.5">
             <AddressLine icon="pickup" label={delivery.pickupLabel} />
             <AddressLine icon="dropoff" label={delivery.dropoffLabel} />
-            <p className="text-xs text-neutral-500 pt-1 border-t border-neutral-100">📦 {delivery.parcelDescription}</p>
+            <p className="text-xs text-neutral-500 pt-1">📦 {delivery.parcelDescription}</p>
           </div>
           <div className="flex flex-wrap gap-1.5 mt-3">
-            <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+            <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
               {offer.distanceKm !== null
                 ? `📍 Retrait à ~${formatKm(offer.distanceKm)} de toi`
                 : '📍 Distance jusqu’au retrait : inconnue — GPS'}
             </span>
             {tripKm !== null && (
-              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
                 🛣️ Livraison : ~{formatKm(tripKm)} à vol d’oiseau
               </span>
             )}
             {toPickupMin !== null && (
-              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
                 ⏱️ Jusqu’au retrait : ~{toPickupMin} min (estimation)
               </span>
             )}
             {etaMin !== null && (
-              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2 py-1 rounded-full">
                 ⏱️ Puis livraison : ~{etaMin} min (estimation)
               </span>
             )}
             {totalEtaMin !== null && (
-              <span className="text-[11px] font-bold bg-brand text-white px-2.5 py-1 rounded-full">
+              <span className="text-[11px] font-bold bg-brand text-white px-2 py-1 rounded-full">
                 Total estimé : ~{totalEtaMin} min
               </span>
             )}
@@ -536,18 +512,18 @@ function OfferCard({
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5 mt-4">
+      <div className="grid grid-cols-2 gap-2 mt-4">
         <button
           onClick={onRefuse}
           disabled={busy}
-          className="py-3.5 rounded-full bg-neutral-800 disabled:opacity-50 text-white font-bold text-sm"
+          className="py-3.5 rounded-2xl bg-neutral-800 disabled:opacity-50 text-white font-black text-sm"
         >
           Refuser
         </button>
         <button
           onClick={onAccept}
           disabled={busy || secondsLeft === 0 || !delivery}
-          className="py-3.5 rounded-full bg-brand disabled:bg-neutral-600 text-white font-bold text-sm"
+          className="py-3.5 rounded-2xl bg-brand disabled:bg-neutral-600 text-white font-black text-sm"
         >
           {busy ? 'Patiente…' : '✅ Accepter'}
         </button>
@@ -577,43 +553,84 @@ type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 function PushAlertBanner({ online }: { online: boolean }) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [testEnCours, setTestEnCours] = useState(false);
   const permission = status?.permission ?? currentPushPermission();
-  if (permission === 'granted' && status?.registered !== false && !status?.message) {
-    return null;
-  }
+  const ok = permission === 'granted' && status?.registered !== false && !status?.message;
+
   const enable = async () => {
     setBusy(true);
     try { setStatus(await enablePushNotifications()); }
     finally { setBusy(false); }
   };
+
+  // Sonnerie d'essai : exactement celle qui sonne à l'arrivée d'une course.
+  // Elle dure 4 secondes puis s'arrête, pour que le livreur entende tout de
+  // suite si le son sort du téléphone.
+  const testerSonnerie = () => {
+    reveillerAudio();
+    setTestEnCours(true);
+    demarrerSonnerieOffre();
+    window.setTimeout(() => {
+      arreterSonnerieOffre();
+      setTestEnCours(false);
+    }, 4000);
+  };
+
   return (
-    <div className={`rounded-3xl px-4 py-3.5 mt-3 border shadow-sm ${
+    <div className={`rounded-2xl px-3 py-3 mt-3 border-2 ${
       permission === 'denied'
-        ? 'bg-red-50 border-red-200 text-red-900'
-        : 'bg-peach border-peach-border text-ink'}`}>
-      <p className="text-sm font-extrabold">
-        {permission === 'denied'
-          ? '🔕 Alertes de courses désactivées sur ce téléphone'
-          : permission === 'not_configured'
-            ? '🔔 Alertes push en cours de configuration'
-            : '🔔 Active les alertes de nouvelles courses'}
-      </p>
+        ? 'bg-red-50 border-red-300 text-red-900'
+        : ok
+          ? 'bg-white border-neutral-200 text-neutral-900'
+          : 'bg-orange-50 border-brand text-neutral-900'}`}>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-black">
+          {permission === 'denied'
+            ? '🔕 Alertes désactivées sur ce téléphone'
+            : ok
+              ? '🔔 Alertes de courses activées'
+              : permission === 'not_configured'
+                ? '🔔 Alertes en cours de configuration'
+                : '🔔 Active les alertes de courses'}
+        </p>
+        <span className={`text-[10px] font-black px-2 py-1 rounded-lg ${
+          ok ? 'bg-green-100 text-green-800' : 'bg-neutral-200 text-neutral-700'}`}>
+          {ok ? 'PRÊTES' : 'À RÉGLER'}
+        </span>
+      </div>
+
       <p className="text-xs leading-relaxed mt-1">
         {status?.message ?? (permission === 'denied'
-          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé ou application fermée : tu risques de manquer les courses. Active les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
+          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé : tu risques de manquer les courses. Autorise les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
           : permission === 'not_configured'
-            ? 'Le serveur d’alertes Firebase n’est pas encore branché : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
-            : `Nouvelle course proche de toi = sonnerie + vibration + fenêtre d’acceptation 30 secondes, même écran verrouillé${online ? '' : ' (quand tu seras en ligne)'}.`)}
+            ? 'Le serveur d’alertes n’est pas encore joignable : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
+            : ok
+              ? 'Nouvelle course = sonnerie, vibration et 30 secondes pour accepter, même écran verrouillé.'
+              : `Nouvelle course proche de toi = sonnerie + vibration + 30 secondes pour accepter${online ? '' : ' (quand tu seras en ligne)'}.`)}
       </p>
-      {permission !== 'not_configured' && permission !== 'unsupported' && (
+
+      <div className="flex flex-wrap gap-2 mt-2.5">
+        {!ok && permission !== 'not_configured' && permission !== 'unsupported' && (
+          <button
+            onClick={() => void enable()}
+            disabled={busy}
+            className="bg-brand text-white text-xs font-black px-3 py-2.5 rounded-xl disabled:opacity-50"
+          >
+            {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+          </button>
+        )}
         <button
-          onClick={() => void enable()}
-          disabled={busy}
-          className="mt-2.5 bg-brand hover:bg-brand-dark text-white text-xs font-bold px-4 py-2 rounded-full disabled:opacity-50 transition"
+          onClick={testerSonnerie}
+          className="border-2 border-neutral-900 text-neutral-900 text-xs font-black px-3 py-2.5 rounded-xl active:bg-neutral-900 active:text-white"
         >
-          {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+          {testEnCours ? '🔊 La sonnerie joue…' : '🔊 Tester la sonnerie'}
         </button>
-      )}
+      </div>
+
+      <p className="text-[11px] leading-relaxed mt-2 text-neutral-600">
+        Réglage du téléphone si le son ne sort pas : Paramètres ▸ Applications ▸ SOUTRAMOTOR
+        ▸ Notifications ▸ « Nouvelles courses SOUTRAMOTOR » ▸ Son.
+      </p>
     </div>
   );
 }
@@ -742,6 +759,20 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courierOnline, courierIdForOffers]);
 
+  // Réveil du son dès le premier toucher de l'écran : sans cela Chrome
+  // garde l'audio en pause et la sonnerie reste muette.
+  useEffect(() => {
+    installerReveilAudio();
+  }, []);
+
+  // Sonnerie en boucle tant qu'une offre est vivante (Yango / inDrive) ;
+  // elle s'arrête à l'acceptation, au refus, à l'expiration ou hors ligne.
+  useEffect(() => {
+    if (offers.length > 0) demarrerSonnerieOffre();
+    else arreterSonnerieOffre();
+    return () => arreterSonnerieOffre();
+  }, [offers.length]);
+
   // Horloge 1 s pour le compte à rebours, seulement quand une offre vit.
   useEffect(() => {
     if (!offers.length) return;
@@ -831,10 +862,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
       } else {
         // Refus NON confirmé : l'offre reste affichée jusqu'à son expiration.
-        setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+        setAcceptError('Refus non confirmé (internet instable). L’offre expirera d’elle-même dans quelques secondes : aucun impact sur ton compte.');
       }
     } catch {
-      setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+      setAcceptError('Refus non confirmé (internet instable). L’offre expirera d’elle-même dans quelques secondes : aucun impact sur ton compte.');
     } finally {
       setOfferBusyId(null);
     }
@@ -1043,9 +1074,9 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   };
 
   return (
-    <div className="pb-4">
+    <div>
       {/* Carte + statut */}
-      <div className="relative rounded-3xl overflow-hidden shadow-card border border-neutral-200/80 bg-white">
+      <div className="relative" style={{ borderRadius: 24, overflow: 'hidden', boxShadow: '0 12px 26px rgba(30,18,6,0.08)' }}>
         <MapView
           center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
           zoom={city.zoom}
@@ -1069,9 +1100,9 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           height={210}
           focus={mapFocus}
         />
-        <div className="absolute top-3 left-3 bg-white/95 backdrop-blur rounded-full px-3.5 py-1.5 shadow-md border border-neutral-200/70 flex items-center gap-2 z-[500]">
-          <span className={`w-2.5 h-2.5 rounded-full ${currentCourier.online && gpsReal ? 'bg-emerald-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
-          <span className="text-xs font-extrabold text-ink">
+        <div className="absolute top-3 left-3 bg-white/95 backdrop-blur rounded-2xl px-3 py-2 shadow flex items-center gap-2 z-[500]">
+          <span className={`w-2.5 h-2.5 rounded-full ${currentCourier.online && gpsReal ? 'bg-green-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
+          <span className="text-xs font-black text-neutral-800">
             {currentCourier.online
               ? gpsReal
                 ? 'EN LIGNE'
@@ -1083,27 +1114,27 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
       {!docsComplete && <CompleteCourierDocs />}
 
-      <div className="flex items-center justify-between gap-2 mt-3.5">
+      <div className="flex items-center justify-between gap-2 mt-3">
         <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
         <RefreshButton />
       </div>
       <PushAlertBanner online={currentCourier.online} />
       {docsComplete && !currentCourier.verified && !currentCourier.suspended && (
         currentCourier.verificationRefusedAt ? (
-          <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+          <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
             <p>
               Ton dossier a été <b>refusé</b> par l’administration. Seul l’admin peut lever ce refus : corriger ta photo ou ta pièce ne suffit pas et la vérification automatique ne le re-contrôlera pas. Contacte le support. Aucun paiement ne t’a été demandé
               et aucun paiement n’est possible tant que ton dossier n’est pas validé.
             </p>
             <button
               onClick={() => setTab('profil')}
-              className="mt-2.5 bg-red-600 text-white text-xs font-bold px-4 py-2 rounded-full"
+              className="mt-2.5 bg-red-600 text-white text-xs font-black px-3 py-2 rounded-xl"
             >
               Ouvrir mon profil / corriger mes documents
             </button>
           </div>
         ) : (
-          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
             {currentCourier.verificationStatus === 'a_renvoyer' ? (
               <>🤖 Tes documents ne sont pas lisibles : renvoie une <b>photo nette de ton visage</b> et
               de ta <b>pièce d’identité</b> dans ton profil, la vérification repartira automatiquement dès l’envoi.</>
@@ -1119,7 +1150,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             {aiBusy && !aiMsg && <p className="mt-1.5 font-semibold">🤖 Vérification automatique en cours…</p>}
             <button
               onClick={() => setTab('profil')}
-              className="mt-2.5 bg-ink text-white text-xs font-bold px-4 py-2 rounded-full"
+              className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
             >
               {currentCourier.verificationStatus === 'a_renvoyer'
                 ? 'Ouvrir mon profil / renvoyer mes documents'
@@ -1129,14 +1160,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         )
       )}
       {currentCourier.suspended && (
-        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
           <p>
             Ton compte livreur est <b>suspendu</b>. Contacte l’administration SOUTRAMOTOR :
             aucun paiement n’est possible pendant la suspension.
           </p>
           <button
             onClick={() => setTab('profil')}
-            className="mt-2.5 bg-red-600 text-white text-xs font-bold px-4 py-2 rounded-full"
+            className="mt-2.5 bg-red-600 text-white text-xs font-black px-3 py-2 rounded-xl"
           >
             Ouvrir mon profil / assistance
           </button>
@@ -1144,13 +1175,13 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       )}
 
       {/* Badge abonnement */}
-      <div className={`mt-3 rounded-3xl p-4 flex items-center gap-3 shadow-card ${subActive ? 'bg-emerald-50 border border-emerald-200' : 'bg-peach border border-peach-border'}`}>
-        <BadgeCheck className={`w-7 h-7 shrink-0 ${subActive ? 'text-emerald-600' : 'text-brand'}`} />
-        <div className="flex-1 min-w-0">
+      <div className={`mt-3 rounded-2xl p-3.5 flex items-center gap-3 ${subActive ? 'bg-green-50 border border-green-200' : 'bg-amber-50 border border-amber-200'}`}>
+        <BadgeCheck className={`w-7 h-7 ${subActive ? 'text-green-600' : 'text-amber-500'}`} />
+        <div className="flex-1">
           {subActive ? (
             <>
-              <div className="font-display font-extrabold text-emerald-800 text-sm">Abonnement actif</div>
-              <div className="text-xs text-emerald-700">
+              <div className="font-black text-green-800 text-sm">Abonnement actif</div>
+              <div className="text-xs text-green-700">
                 Jusqu'au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}
                 {sub?.daysRemaining !== undefined ? ` (${sub.daysRemaining} jour(s) restant(s))` : ''}
                 {sub?.deferredDays ? `, dont ${sub.deferredDays} jour(s) en crédit différé` : ''}
@@ -1159,7 +1190,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </>
           ) : sub?.frozen ? (
             <>
-              <div className="font-display font-extrabold text-amber-800 text-sm">Abonnement gelé</div>
+              <div className="font-black text-amber-800 text-sm">Abonnement gelé</div>
               <div className="text-xs text-amber-700">
                 Tes jours payés sont conservés
                 {sub.effectiveEndsAt ? ` jusqu’au ${formatDate(sub.effectiveEndsAt)}` : ''}
@@ -1169,20 +1200,20 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </>
           ) : sub?.status === 'en_attente_validation' ? (
             <>
-              <div className="font-display font-extrabold text-amber-800 text-sm">Paiement en cours de confirmation</div>
+              <div className="font-black text-amber-800 text-sm">Paiement en cours de confirmation</div>
               <div className="text-xs text-amber-700">Ton paiement est en cours de confirmation par l’opérateur : l’activation est automatique, aucune validation manuelle. Ne paie pas une deuxième fois.</div>
             </>
           ) : sub?.status === 'suspendu' ? (
             <>
-              <div className="font-display font-extrabold text-red-700 text-sm">Compte suspendu</div>
+              <div className="font-black text-red-700 text-sm">Compte suspendu</div>
               <div className="text-xs text-red-600">Contactez l'administration SOUTRAMOTOR.</div>
             </>
           ) : !currentCourier.verified ? (
             <>
-              <div className="font-display font-extrabold text-amber-900 text-sm">
+              <div className="font-black text-amber-800 text-sm">
                 {currentCourier.verificationRefusedAt ? 'Dossier refusé' : 'Dossier en vérification'}
               </div>
-              <div className="text-xs text-amber-800">
+              <div className="text-xs text-amber-700">
                 {currentCourier.verificationRefusedAt
                   ? 'Corrige tes documents : aucun paiement possible pour le moment.'
                   : 'Tu pourras payer ton abonnement dès validation de ton dossier.'}
@@ -1190,29 +1221,29 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             </>
           ) : (
             <>
-              <div className="font-display font-extrabold text-ink text-sm">Abonnement inactif</div>
-              <div className="text-xs text-neutral-600">Payez {formatPrice(SUBSCRIPTION_PRICE)} pour accepter des courses.</div>
+              <div className="font-black text-amber-800 text-sm">Abonnement inactif</div>
+              <div className="text-xs text-amber-700">Payez {formatPrice(SUBSCRIPTION_PRICE)} pour accepter des courses.</div>
             </>
           )}
         </div>
         {!subActive && sub?.status !== 'en_attente_validation' && currentCourier.verified && !currentCourier.suspended && (
-          <button onClick={() => setTab('abonnement')} className="bg-brand hover:bg-brand-dark text-white text-xs font-bold px-3.5 py-2 rounded-full shrink-0 transition">
+          <button onClick={() => setTab('abonnement')} className="bg-brand text-white text-xs font-black px-3 py-2 rounded-xl">
             S'abonner
           </button>
         )}
         {!currentCourier.verified && !currentCourier.suspended && (
-          <button onClick={() => setTab('profil')} className="bg-ink text-white text-xs font-bold px-3.5 py-2 rounded-full shrink-0">
+          <button onClick={() => setTab('profil')} className="bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl shrink-0">
             Mon dossier
           </button>
         )}
       </div>
 
-      {/* Interrupteurs : en ligne + « Ma position GPS » */}
-      <div className="grid grid-cols-2 gap-2.5 mt-3">
+      {/* Interrupteurs : en ligne + « Ma position GPS » (panneau explicatif) */}
+      <div className="grid grid-cols-2 gap-2 mt-3">
         <button
           onClick={() => void toggleOnline()}
           disabled={onlineBusy}
-          className={`py-3 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-60 text-center leading-tight shadow-sm transition ${currentCourier.online ? 'bg-ink text-white' : 'bg-white border border-neutral-200 text-neutral-700'}`}
+          className={`py-3 px-2 rounded-2xl font-black text-sm flex items-center justify-center gap-2 disabled:opacity-60 text-center leading-tight ${currentCourier.online ? 'bg-neutral-900 text-white' : 'bg-neutral-100 text-neutral-600'}`}
         >
           {currentCourier.online ? <Pause className="w-4 h-4 shrink-0" /> : <Play className="w-4 h-4 shrink-0" />}
           {onlineBusy ? 'Patiente…' : onlineLabel}
@@ -1220,7 +1251,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         <button
           onClick={onGpsButton}
           aria-expanded={gpsPanelOpen}
-          className={`py-3 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-2 text-center leading-tight shadow-sm transition ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-white border border-neutral-200 text-neutral-700'}`}
+          className={`py-3 px-2 rounded-2xl font-black text-sm flex items-center justify-center gap-2 text-center leading-tight ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border-2 border-red-200' : 'bg-neutral-100 text-neutral-600'}`}
         >
           <Navigation className="w-4 h-4 shrink-0" />
           {gpsReal
@@ -1239,17 +1270,17 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         et relancer ou partager ta localisation.
       </p>
       {gpsError && !gpsReal && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">{gpsError}</p>
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">{gpsError}</p>
       )}
       {currentCourier.online && !gpsReal && (
-        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">
           Tu es marqué en ligne, mais ta position GPS n’est pas transmise en ce moment :
           tu ne reçois pas les offres des clients proches et les clients ne voient pas ta position.
           Vérifie la localisation de ton téléphone, puis touche « Ma position GPS » pour relancer.
         </p>
       )}
       {onlineError && (
-        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">{onlineError}</p>
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2 leading-relaxed">{onlineError}</p>
       )}
       {currentCourier.position ? (
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
@@ -1261,8 +1292,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
       )}
       {gpsPanelOpen && (
-        <div className="mt-2.5 rounded-3xl border border-blue-200 bg-blue-50 px-4 py-3.5 text-sm shadow-sm">
-          <div className="font-display font-extrabold text-blue-900">
+        <div className="mt-2 rounded-2xl border-2 border-blue-200 bg-blue-50 px-3.5 py-3 text-sm">
+          <div className="font-black text-blue-900">
             📍 Ma position GPS {gpsReal ? '— en direct ✓' : gpsStatus === 'requesting' ? '— recherche en cours…' : '— pas en direct'}
           </div>
           <p className="mt-1.5 text-xs text-blue-900 leading-relaxed">
@@ -1305,14 +1336,14 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <button
               onClick={() => currentCourier.position && setMapFocus({ pos: currentCourier.position, nonce: Date.now() })}
               disabled={!currentCourier.position}
-              className="py-2.5 px-3 rounded-full bg-blue-600 text-white font-bold text-xs disabled:opacity-40 leading-tight"
+              className="py-2.5 px-2 rounded-xl bg-blue-600 text-white font-black text-xs disabled:opacity-40 leading-tight"
             >
               🎯 Recentrer la carte sur moi
             </button>
             <button
               onClick={() => void retryGps()}
               disabled={onlineBusy}
-              className="py-2.5 px-3 rounded-full bg-white border border-blue-200 text-blue-800 font-bold text-xs disabled:opacity-60 leading-tight"
+              className="py-2.5 px-2 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-60 leading-tight"
             >
               {onlineBusy
                 ? 'Patiente…'
@@ -1323,7 +1354,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <button
               onClick={() => void shareMyPosition()}
               disabled={!currentCourier.position}
-              className="col-span-2 py-2.5 px-3 rounded-full bg-white border border-blue-200 text-blue-800 font-bold text-xs disabled:opacity-40 leading-tight"
+              className="col-span-2 py-2.5 px-2 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-black text-xs disabled:opacity-40 leading-tight"
             >
               🔗 Partager ma localisation (WhatsApp…)
             </button>
@@ -1332,11 +1363,12 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         </div>
       )}
 
-      {/* Offre(s) de dispatch prioritaire(s) */}
+      {/* Offre(s) de dispatch prioritaire(s) : proposées aux livreurs en
+          ligne les plus proches, 30 s pour répondre, refus gratuit. */}
       {currentCourier.online && offers.length > 0 && (
         <div className="space-y-3 mt-4">
           {acceptError && (
-            <p className="text-red-600 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-xs font-semibold">
+            <p className="text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs font-semibold">
               {acceptError}
             </p>
           )}
@@ -1356,7 +1388,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         </div>
       )}
 
-      {/* Fenêtre d'alerte plein écran */}
+
+      {/* Fenêtre d'alerte plein écran (style Yango) : première offre en
+          cours, compte à rebours réel, accepter/refuser atomiques serveur.
+          « Plus tard » referme la fenêtre, l'offre reste dans la liste. */}
       {currentCourier.online && offers.length > 0
         && dismissedOfferKey !== `${offers[0].deliveryId}-${offers[0].expiresAt}` && (
         <div className="fixed inset-0 z-[1000] bg-black/70 flex items-end sm:items-center justify-center p-3">
@@ -1373,7 +1408,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             />
             <button
               onClick={() => setDismissedOfferKey(`${offers[0].deliveryId}-${offers[0].expiresAt}`)}
-              className="w-full mt-2 bg-white text-ink font-bold py-3 rounded-full text-sm shadow"
+              className="w-full mt-2 bg-white text-neutral-800 font-black py-3 rounded-2xl text-sm"
             >
               Voir plus tard (l’offre reste affichée ci-dessous)
             </button>
@@ -1381,368 +1416,355 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         </div>
       )}
 
-      {/* Contenu de l'onglet actif */}
-      <div className="mt-4">
-        {tab === 'demandes' && (
-          <div className="space-y-3">
-            {acceptError && offers.length === 0 && (
-              <p className="text-red-600 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-xs font-semibold">
-                {acceptError}
+      {/* Onglets */}
+      <div ref={tabsRef} className="flex gap-1 p-1 bg-neutral-100 rounded-2xl mt-4 mb-4 overflow-x-auto soutra-no-scrollbar" role="tablist" aria-label="Sections livreur">
+        {(
+          [
+            { key: 'demandes', label: offers.length ? `⚡ Offre (${offers.length})` : `Demandes${available.length ? ` (${available.length})` : ''}` },
+            { key: 'courses', label: `Courses${activeRuns.length ? ` (${activeRuns.length})` : ''}` },
+            { key: 'gains', label: 'Gains' },
+            { key: 'stats', label: 'Statistiques' },
+            { key: 'abonnement', label: 'Abonnement' },
+            { key: 'profil', label: 'Profil' },
+          ] as { key: Tab; label: string }[]
+        ).map((t) => (
+          <button
+            key={t.key}
+            data-active={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`shrink-0 whitespace-nowrap px-3.5 py-2.5 rounded-xl font-bold text-xs ${tab === t.key ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'demandes' && (
+        <div className="space-y-3">
+          {acceptError && offers.length === 0 && (
+            <p className="text-red-600 bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 text-xs font-semibold">
+              {acceptError}
+            </p>
+          )}
+          {/* Demande express (v10) : les demandes ne sont visibles qu'en
+              ligne ET avec un abonnement actif (la base l'impose déjà par
+              RLS pour l'abonnement ; l'écran aligne l'affichage). */}
+          {!subActive ? (
+            <div className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-3">
+              <p>🔒 Les demandes des clients sont réservées aux livreurs avec un abonnement actif.</p>
+              <button
+                onClick={() => setTab('abonnement')}
+                className="mt-2.5 bg-brand text-white text-xs font-black px-3 py-2 rounded-xl"
+              >
+                Voir mon abonnement
+              </button>
+            </div>
+          ) : !currentCourier.online ? (
+            <div className="text-sm text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-3">
+              <p>Tu es hors ligne : les demandes des clients sont proposées aux livreurs <b>en ligne</b> de ta ville. Passe en ligne pour les recevoir.</p>
+              <button
+                onClick={goOnline}
+                className="mt-2.5 bg-neutral-900 text-white text-xs font-black px-3 py-2 rounded-xl"
+              >
+                {onlineLabel}
+              </button>
+            </div>
+          ) : available.length === 0 ? (
+            <>
+              <p className="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 leading-relaxed">
+                Les nouvelles demandes sont d’abord <b>proposées en priorité aux livreurs en ligne
+                les plus proches</b> (offre de 30 s, refus gratuit). Cette liste ne contient que les
+                demandes <b>ouvertes à tous</b> après ces vagues.
               </p>
-            )}
-            {!subActive ? (
-              <div className="text-sm text-amber-900 bg-peach border border-peach-border rounded-3xl px-4 py-4">
-                <p>🔒 Les demandes des clients sont réservées aux livreurs avec un abonnement actif.</p>
-                <button
-                  onClick={() => setTab('abonnement')}
-                  className="mt-2.5 bg-brand text-white text-xs font-bold px-4 py-2 rounded-full"
-                >
-                  Voir mon abonnement
-                </button>
-              </div>
-            ) : !currentCourier.online ? (
-              <div className="text-sm text-neutral-600 bg-white border border-neutral-200/80 rounded-3xl px-4 py-4 shadow-card">
-                <p>Tu es hors ligne : les demandes des clients sont proposées aux livreurs <b>en ligne</b> de ta ville. Passe en ligne pour les recevoir.</p>
-                <button
-                  onClick={goOnline}
-                  className="mt-2.5 bg-ink text-white text-xs font-bold px-4 py-2 rounded-full"
-                >
-                  {onlineLabel}
-                </button>
-              </div>
-            ) : available.length === 0 ? (
-              <>
-                <p className="text-xs text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 leading-relaxed">
-                  Les nouvelles demandes sont d’abord <b>proposées en priorité aux livreurs en ligne
-                  les plus proches</b> (offre de 30 s, refus gratuit). Cette liste ne contient que les
-                  demandes <b>ouvertes à tous</b> après ces vagues.
-                </p>
-                <EmptyState text={`Aucune demande ouverte à tous à ${currentCourier.city} pour le moment. Reste en ligne : dès qu’une demande proche de toi arrivera, elle te sera proposée en offre prioritaire.`} />
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 leading-relaxed">
-                  📋 <b>Demandes ouvertes à tous les livreurs en ligne</b> (après les vagues d’offres
-                  aux plus proches). Le premier qui accepte remporte la course.
-                </p>
-                {available.map(({ delivery: d, zoneMatch, distKm }) => (
-                <div key={d.id} className={`bg-white border rounded-3xl p-4 shadow-card ${d.priority ? 'border-brand ring-1 ring-brand/30' : 'border-neutral-200/80'}`}>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="flex items-center gap-2">
-                      <span className="font-display font-extrabold text-lg text-ink tabular-nums">{formatPrice(d.price)}</span>
-                      <SpeedBadge speed={d.speed} />
-                    </span>
-                    {d.priority ? (
-                      <span className="text-[11px] font-black bg-brand text-white px-2.5 py-0.5 rounded-full">⚡ PRIORITAIRE</span>
-                    ) : (
-                      <span className="text-xs text-neutral-500">{formatDateTime(d.createdAt)}</span>
+              <EmptyState text={`Aucune demande ouverte à tous à ${currentCourier.city} pour le moment. Reste en ligne : dès qu’une demande proche de toi arrivera, elle te sera proposée en offre prioritaire.`} />
+            </>
+          ) : (
+            <>
+              <p className="text-xs text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 leading-relaxed">
+                📋 <b>Demandes ouvertes à tous les livreurs en ligne</b> (après les vagues d’offres
+                aux plus proches). Le premier qui accepte remporte la course.
+              </p>
+              {available.map(({ delivery: d, zoneMatch, distKm }) => (
+              <div key={d.id} className={`bg-white border-2 rounded-2xl p-4 shadow-sm ${d.priority ? 'border-brand' : 'border-neutral-200'}`}>
+                <div className="flex items-center justify-between mb-2">
+                  <span className="flex items-center gap-2">
+                    <span className="font-black text-lg text-neutral-900">{formatPrice(d.price)}</span>
+                    <SpeedBadge speed={d.speed} />
+                  </span>
+                  {d.priority ? (
+                    <span className="text-[11px] font-black bg-brand text-white px-2 py-0.5 rounded-full">⚡ PRIORITAIRE</span>
+                  ) : (
+                    <span className="text-xs text-neutral-500">{formatDateTime(d.createdAt)}</span>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <AddressLine icon="pickup" label={d.pickupLabel} />
+                  <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                </div>
+                <p className="text-xs text-neutral-500 mt-2">{d.parcelDescription}</p>
+                {(zoneMatch || distKm !== null) && (
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {zoneMatch && (
+                      <span className="text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full">📍 Ta zone</span>
+                    )}
+                    {distKm !== null && (
+                      <span className="text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">
+                        Retrait à ~{distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1).replace('.', ',')} km`} de toi
+                      </span>
                     )}
                   </div>
-                  <div className="space-y-1.5">
-                    <AddressLine icon="pickup" label={d.pickupLabel} />
-                    <AddressLine icon="dropoff" label={d.dropoffLabel} />
-                  </div>
-                  <p className="text-xs text-neutral-500 mt-2">{d.parcelDescription}</p>
-                  {(zoneMatch || distKm !== null) && (
-                    <div className="flex flex-wrap gap-1.5 mt-2">
-                      {zoneMatch && (
-                        <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">📍 Ta zone</span>
-                      )}
-                      {distKm !== null && (
-                        <span className="text-[11px] font-bold bg-canvas text-neutral-600 px-2.5 py-0.5 rounded-full">
-                          Retrait à ~{distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1).replace('.', ',')} km`} de toi
-                        </span>
-                      )}
-                    </div>
-                  )}
-                  <button
-                    disabled={acceptingId !== null}
-                    onClick={() => void handleAccept(d.id)}
-                    className="w-full mt-3 bg-brand hover:bg-brand-dark text-white font-bold py-3 rounded-full disabled:bg-neutral-300 transition shadow-sm"
-                  >
-                    {acceptingId === d.id ? 'Acceptation…' : 'Accepter cette course'}
-                  </button>
-                </div>
-                ))}
-              </>
-            )}
-          </div>
-        )}
-
-        {tab === 'courses' && (
-          <div className="space-y-3">
-            {activeRuns.length >= 2 && (
-              <div className="bg-ink rounded-3xl p-4 shadow-card">
-                <p className="text-white font-display font-extrabold text-sm">
-                  🧭 Ordre des points — {activeRuns.length} courses regroupées
-                </p>
-                <p className="text-neutral-400 text-[11px] mt-0.5">
-                  Ordre conseillé depuis ta position (retrait avant livraison pour chaque colis).
-                  Touche un point pour ouvrir la course.
-                </p>
-                <div className="space-y-2 mt-3">
-                  {orderedStops(activeRuns, isPositionStale(currentCourier.positionUpdatedAt) ? null : currentCourier.position).map((stop, i) => (
-                    <button
-                      key={`${stop.delivery.id}-${stop.kind}`}
-                      onClick={() => openDelivery(stop.delivery)}
-                      className="w-full text-left bg-neutral-900 hover:bg-neutral-800 rounded-2xl px-3.5 py-2.5 flex items-center gap-3 transition"
-                    >
-                      <span className="w-7 h-7 shrink-0 rounded-full bg-brand text-white font-black text-sm flex items-center justify-center">
-                        {i + 1}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-white text-sm font-bold truncate">
-                          {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
-                        </span>
-                        <span className="block text-neutral-400 text-[11px]">
-                          {formatPrice(stop.delivery.price)} · {stop.delivery.parcelDescription}
-                        </span>
-                      </span>
-                      <SpeedBadge speed={stop.delivery.speed} />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-            {myRuns.length === 0 ? (
-              <EmptyState text="Tu n’as pas encore de course. Accepte une demande pour commencer !" />
-            ) : (
-              myRuns.map((d) => (
+                )}
                 <button
-                  key={d.id}
-                  onClick={() => openDelivery(d)}
-                  className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition"
+                  disabled={acceptingId !== null}
+                  onClick={() => void handleAccept(d.id)}
+                  className="w-full mt-3 bg-brand text-white font-black py-2.5 rounded-xl disabled:bg-neutral-300"
                 >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="flex items-center gap-2">
-                      <span className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</span>
-                      <SpeedBadge speed={d.speed} />
-                    </span>
-                    <StatusBadge status={d.status} />
-                  </div>
-                  <div className="space-y-1.5">
-                    <AddressLine icon="pickup" label={d.pickupLabel} />
-                    <AddressLine icon="dropoff" label={d.dropoffLabel} />
-                  </div>
-                  <div className="flex items-center justify-between mt-2.5 text-xs text-neutral-500">
-                    <span className="flex items-center gap-1"><MapIcon className="w-3.5 h-3.5" /> {d.city}</span>
-                    <span className="flex items-center gap-1 font-bold text-ink">Détail <ChevronRight className="w-3.5 h-3.5" /></span>
-                  </div>
+                  {acceptingId === d.id ? 'Acceptation…' : 'Accepter cette course'}
                 </button>
-              ))
-            )}
-          </div>
-        )}
+              </div>
+              ))}
+            </>
+          )}
+        </div>
+      )}
 
-        {tab === 'gains' && (
-          <div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-ink rounded-3xl p-4 shadow-card">
-                <Wallet className="w-5 h-5 text-brand" />
-                <div className="font-display text-white font-extrabold text-xl mt-2 tabular-nums">{formatPrice(gainsToday)}</div>
-                <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui (100 dernières courses chargées)</div>
-              </div>
-              <div className="bg-brand rounded-3xl p-4 shadow-card">
-                <Banknote className="w-5 h-5 text-white" />
-                <div className="font-display text-white font-extrabold text-xl mt-2 tabular-nums">{formatPrice(gainsWeek)}</div>
-                <div className="text-white/85 text-xs">Montant des courses terminées, 7 jours (100 dernières courses chargées)</div>
-              </div>
-            </div>
-            <p className="text-xs text-neutral-600 mt-3 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5">
-              ✅ SOUTRAMOTOR prend <b>0 % de commission</b> : le client te paie directement.
-              Les montants ci-dessus sont ceux des courses terminées dans l’application :
-              SOUTRAMOTOR ne constate pas le paiement, vérifie donc que tu as bien été payé à chaque remise.
-              Seul l’abonnement de {formatPrice(SUBSCRIPTION_PRICE)}/mois te donne accès aux demandes.
-            </p>
-
-            {/* Statistiques du livreur */}
-            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5 flex items-center gap-2">
-              Mes statistiques
-              <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
-            </h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{delivered.length}</div>
-                <div className="text-xs text-neutral-500">Livraisons terminées (100 dernières courses chargées)</div>
-                <div className="text-xs font-semibold text-neutral-600 mt-1">{deliveredThisMonth.length} ce mois-ci</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{formatPrice(gainsTotal)}</div>
-                <div className="text-xs text-neutral-500">Montant des courses terminées (100 dernières chargées, pas un total depuis l’inscription)</div>
-                <div className="text-xs font-semibold text-neutral-600 mt-1">{formatPrice(gainsMonth)} ce mois-ci</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{currentCourier.ratingCount > 0 ? `${currentCourier.ratingAvg.toFixed(1)}/5` : '—'}</div>
-                <div className="text-xs text-neutral-500">Note moyenne ({currentCourier.ratingCount} avis)</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className={`font-display font-extrabold text-lg tabular-nums ${cancelRatePct >= 20 ? 'text-red-600' : 'text-ink'}`}>{cancelRatePct} %</div>
-                <div className="text-xs text-neutral-500">
-                  Taux d’annulation ({currentCourier.cancellationsCount} annulation{currentCourier.cancellationsCount > 1 ? 's' : ''} au total du compte, livrées des 100 dernières chargées)
-                </div>
-              </div>
-            </div>
-            <p className="text-[11px] text-neutral-400 mt-2">
-              Un taux d’annulation bas inspire confiance aux clients et à l’administration : n’annulez une course acceptée qu’en cas d’empêchement réel.
-              Les montants et compteurs ci-dessus portent sur les 100 dernières courses chargées dans l’application, pas sur tout l’historique depuis l’inscription.
-            </p>
-            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Historique des courses terminées</h3>
-            {delivered.length === 0 ? (
-              <EmptyState text="Aucune livraison terminée pour le moment." />
-            ) : (
-              <div className="space-y-2">
-                {delivered.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 shadow-sm">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-ink truncate">{d.dropoffLabel}</div>
-                      <div className="text-xs text-neutral-500">{formatDateTime(d.deliveredAt)}</div>
-                    </div>
-                    <span className="font-display font-extrabold text-emerald-700 shrink-0 ml-2 tabular-nums">+{formatPrice(d.price)}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-            <div className="flex items-center gap-2 mt-4 justify-center">
-              <Stars value={currentCourier.ratingAvg} size={15} />
-              <span className="text-xs text-neutral-500">Note moyenne : {currentCourier.ratingAvg.toFixed(1)}/5 ({currentCourier.ratingCount} avis)</span>
-            </div>
-          </div>
-        )}
-
-        {tab === 'stats' && (
-          <div>
-            <p className="text-[11px] text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5 mb-3 leading-relaxed">
-              Périmètre honnête : les livrées, le mois et les communes portent sur les <b>100 dernières courses chargées</b> ;
-              les annulations sont le <b>compteur total du compte</b>. Le taux mélange donc ces deux périmètres : il est indicatif, pas un total depuis l’inscription.
-            </p>
-            {/* Taux de livraison */}
-            <div className="bg-brand rounded-3xl p-5 flex items-center justify-between shadow-card">
-              <div>
-                <div className="text-white/85 text-sm font-semibold">Taux de livraison</div>
-                <div className="font-display text-white font-extrabold text-5xl mt-1 tabular-nums">
-                  {(Math.round(deliveryRatePct * 10) / 10).toFixed(1).replace('.', ',')} %
-                </div>
-                <div className="text-white/85 text-sm mt-1.5">
-                  {delivered.length} livrée{delivered.length > 1 ? 's' : ''} sur {finishedTotal} au total
-                </div>
-              </div>
-              <svg width="86" height="86" viewBox="0 0 86 86" className="shrink-0" aria-hidden="true">
-                <circle cx="43" cy="43" r="34" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="8" />
-                <circle
-                  cx="43" cy="43" r="34" fill="none" stroke="#ffffff" strokeWidth="8" strokeLinecap="round"
-                  strokeDasharray={2 * Math.PI * 34}
-                  strokeDashoffset={2 * Math.PI * 34 * (1 - deliveryRatePct / 100)}
-                  transform="rotate(-90 43 43)"
-                />
-                <text x="43" y="48" textAnchor="middle" fill="#ffffff" fontSize="15" fontWeight="800">
-                  {Math.round(deliveryRatePct)} %
-                </text>
-              </svg>
-            </div>
-
-            {/* Répartition des livraisons */}
-            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Répartition des livraisons</h3>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="w-9 h-9 rounded-2xl bg-violet-100 flex items-center justify-center">
-                  <Truck className="w-5 h-5 text-violet-600" />
-                </div>
-                <div className="font-display font-extrabold text-2xl text-ink mt-2 tabular-nums">{activeRuns.length}</div>
-                <div className="text-xs text-neutral-500">En cours</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="w-9 h-9 rounded-2xl bg-emerald-100 flex items-center justify-center">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-                </div>
-                <div className="font-display font-extrabold text-2xl text-emerald-600 mt-2 tabular-nums">{delivered.length}</div>
-                <div className="text-xs text-neutral-500">Livrées (100 dernières courses chargées)</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="w-9 h-9 rounded-2xl bg-amber-100 flex items-center justify-center">
-                  <Clock className="w-5 h-5 text-amber-600" />
-                </div>
-                <div className="font-display font-extrabold text-2xl text-ink mt-2 tabular-nums">{deliveredThisMonth.length}</div>
-                <div className="text-xs text-neutral-500">Livrées ce mois-ci (100 dernières chargées)</div>
-              </div>
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-                <div className="w-9 h-9 rounded-2xl bg-red-100 flex items-center justify-center">
-                  <XCircle className="w-5 h-5 text-red-500" />
-                </div>
-                <div className="font-display font-extrabold text-2xl text-red-500 mt-2 tabular-nums">{cancelledCount}</div>
-                <div className="text-xs text-neutral-500">Annulées (compteur total du compte)</div>
-              </div>
-            </div>
-
-            {/* Top communes de livraison */}
-            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Top communes de livraison (100 dernières courses chargées)</h3>
-            {topAreas.length === 0 ? (
-              <EmptyState text="Aucune livraison terminée pour le moment : tes communes apparaîtront ici après tes premières livraisons." />
-            ) : (
-              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3.5">
-                {topAreas.map((a) => (
-                  <div key={a.name}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-bold text-ink">{a.name}</span>
-                      <span className="text-neutral-500 tabular-nums">
-                        {a.count} ({delivered.length > 0 ? Math.round((a.count / delivered.length) * 100) : 0} %)
+      {tab === 'courses' && (
+        <div className="space-y-3">
+          {activeRuns.length >= 2 && (
+            <div className="bg-neutral-950 rounded-2xl p-4">
+              <p className="text-white font-black text-sm">
+                🧭 Ordre des points — {activeRuns.length} courses regroupées
+              </p>
+              <p className="text-neutral-400 text-[11px] mt-0.5">
+                Ordre conseillé depuis ta position (retrait avant livraison pour chaque colis).
+                Touche un point pour ouvrir la course.
+              </p>
+              <div className="space-y-2 mt-3">
+                {orderedStops(activeRuns, isPositionStale(currentCourier.positionUpdatedAt) ? null : currentCourier.position).map((stop, i) => (
+                  <button
+                    key={`${stop.delivery.id}-${stop.kind}`}
+                    onClick={() => openDelivery(stop.delivery)}
+                    className="w-full text-left bg-neutral-900 hover:bg-neutral-800 rounded-xl px-3 py-2.5 flex items-center gap-3 transition"
+                  >
+                    <span className="w-7 h-7 shrink-0 rounded-full bg-brand text-white font-black text-sm flex items-center justify-center">
+                      {i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-white text-sm font-bold truncate">
+                        {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
                       </span>
-                    </div>
-                    <div className="h-2 bg-neutral-100 rounded-full mt-1.5 overflow-hidden">
-                      <div
-                        className="h-full bg-brand rounded-full"
-                        style={{ width: `${topAreas[0].count > 0 ? (a.count / topAreas[0].count) * 100 : 0}%` }}
-                      />
-                    </div>
-                  </div>
+                      <span className="block text-neutral-400 text-[11px]">
+                        {formatPrice(stop.delivery.price)} · {stop.delivery.parcelDescription}
+                      </span>
+                    </span>
+                    <SpeedBadge speed={stop.delivery.speed} />
+                  </button>
                 ))}
               </div>
-            )}
-            <p className="text-[11px] text-neutral-400 mt-3">
-              Le taux de livraison = livrées (100 dernières chargées) ÷ (livrées chargées + annulations totales du compte) : périmètres différents, taux indicatif.
-              Les communes sont déduites du point de livraison GPS de chaque course terminée chargée.
-            </p>
-          </div>
-        )}
-
-        {tab === 'abonnement' && <SubscriptionPanel saspayReturn={saspayReturn} />}
-        {tab === 'profil' && <CourierProfilePanel />}
-      </div>
-
-      {/* Dock flottant sombre façon Screen 2 */}
-      <div className="fixed bottom-3 inset-x-0 z-40 pointer-events-none">
-        <div className="max-w-md mx-auto px-3">
-          <div
-            ref={tabsRef}
-            className="bg-ink rounded-full p-1.5 shadow-dock flex items-center gap-1 overflow-x-auto soutra-no-scrollbar pointer-events-auto border border-white/10"
-            role="tablist"
-            aria-label="Sections livreur"
-          >
-            {(
-              [
-                { key: 'demandes', label: offers.length ? `⚡ Offre (${offers.length})` : `Demandes${available.length ? ` (${available.length})` : ''}` },
-                { key: 'courses', label: `Courses${activeRuns.length ? ` (${activeRuns.length})` : ''}` },
-                { key: 'gains', label: 'Gains' },
-                { key: 'stats', label: 'Statistiques' },
-                { key: 'abonnement', label: 'Abonnement' },
-                { key: 'profil', label: 'Profil' },
-              ] as { key: Tab; label: string }[]
-            ).map((t) => (
+            </div>
+          )}
+          {myRuns.length === 0 ? (
+            <EmptyState text="Tu n’as pas encore de course. Accepte une demande pour commencer !" />
+          ) : (
+            myRuns.map((d) => (
               <button
-                key={t.key}
-                data-active={tab === t.key}
-                onClick={() => setTab(t.key)}
-                className={`shrink-0 whitespace-nowrap px-4 py-2.5 rounded-full font-bold text-xs transition ${
-                  tab === t.key
-                    ? 'bg-brand text-white shadow-sm'
-                    : 'text-neutral-400 hover:text-white'
-                }`}
+                key={d.id}
+                onClick={() => openDelivery(d)}
+                className="w-full text-left bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm hover:border-brand transition"
               >
-                {t.label}
+                <div className="flex items-center justify-between mb-2">
+                  <span className="flex items-center gap-2">
+                    <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+                    <SpeedBadge speed={d.speed} />
+                  </span>
+                  <StatusBadge status={d.status} />
+                </div>
+                <div className="space-y-1.5">
+                  <AddressLine icon="pickup" label={d.pickupLabel} />
+                  <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                </div>
+                <div className="flex items-center justify-between mt-2 text-xs text-neutral-500">
+                  <span className="flex items-center gap-1"><MapIcon className="w-3.5 h-3.5" /> {d.city}</span>
+                  <span className="flex items-center gap-1">Détail <ChevronRight className="w-3.5 h-3.5" /></span>
+                </div>
               </button>
-            ))}
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'gains' && (
+        <div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-neutral-950 rounded-2xl p-4">
+              <Wallet className="w-5 h-5 text-brand" />
+              <div className="text-white font-black text-xl mt-2">{formatPrice(gainsToday)}</div>
+              <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui (100 dernières courses chargées)</div>
+            </div>
+            <div className="bg-brand rounded-2xl p-4">
+              <Banknote className="w-5 h-5 text-white" />
+              <div className="text-white font-black text-xl mt-2">{formatPrice(gainsWeek)}</div>
+              <div className="text-white/80 text-xs">Montant des courses terminées, 7 jours (100 dernières courses chargées)</div>
+            </div>
+          </div>
+          <p className="text-xs text-neutral-500 mt-3 bg-green-50 border border-green-200 rounded-xl px-3 py-2.5">
+            ✅ SOUTRAMOTOR prend <b>0 % de commission</b> : le client te paie directement.
+            Les montants ci-dessus sont ceux des courses terminées dans l’application :
+            SOUTRAMOTOR ne constate pas le paiement, vérifie donc que tu as bien été payé à chaque remise.
+            Seul l’abonnement de {formatPrice(SUBSCRIPTION_PRICE)}/mois te donne accès aux demandes.
+          </p>
+
+          {/* Statistiques du livreur (lot V4) */}
+          <h3 className="font-black text-neutral-900 mt-5 mb-2 flex items-center gap-2">
+            Mes statistiques
+            <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
+              <div className="font-black text-lg text-neutral-900">{delivered.length}</div>
+              <div className="text-xs text-neutral-500">Livraisons terminées (100 dernières courses chargées)</div>
+              <div className="text-xs font-semibold text-neutral-600 mt-1">{deliveredThisMonth.length} ce mois-ci</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
+              <div className="font-black text-lg text-neutral-900">{formatPrice(gainsTotal)}</div>
+              <div className="text-xs text-neutral-500">Montant des courses terminées (100 dernières chargées, pas un total depuis l’inscription)</div>
+              <div className="text-xs font-semibold text-neutral-600 mt-1">{formatPrice(gainsMonth)} ce mois-ci</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
+              <div className="font-black text-lg text-neutral-900">{currentCourier.ratingCount > 0 ? `${currentCourier.ratingAvg.toFixed(1)}/5` : '—'}</div>
+              <div className="text-xs text-neutral-500">Note moyenne ({currentCourier.ratingCount} avis)</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm">
+              <div className={`font-black text-lg ${cancelRatePct >= 20 ? 'text-red-600' : 'text-neutral-900'}`}>{cancelRatePct} %</div>
+              <div className="text-xs text-neutral-500">
+                Taux d’annulation ({currentCourier.cancellationsCount} annulation{currentCourier.cancellationsCount > 1 ? 's' : ''} au total du compte, livrées des 100 dernières chargées)
+              </div>
+            </div>
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-2">
+            Un taux d’annulation bas inspire confiance aux clients et à l’administration : n’annulez une course acceptée qu’en cas d’empêchement réel.
+            Les montants et compteurs ci-dessus portent sur les 100 dernières courses chargées dans l’application, pas sur tout l’historique depuis l’inscription.
+          </p>
+          <h3 className="font-black text-neutral-900 mt-5 mb-2">Historique des courses terminées</h3>
+          {delivered.length === 0 ? (
+            <EmptyState text="Aucune livraison terminée pour le moment." />
+          ) : (
+            <div className="space-y-2">
+              {delivered.map((d) => (
+                <div key={d.id} className="flex items-center justify-between bg-white border border-neutral-200 rounded-xl px-3.5 py-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-neutral-800 truncate">{d.dropoffLabel}</div>
+                    <div className="text-xs text-neutral-500">{formatDateTime(d.deliveredAt)}</div>
+                  </div>
+                  <span className="font-black text-green-700 shrink-0 ml-2">+{formatPrice(d.price)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center gap-2 mt-4 justify-center">
+            <Stars value={currentCourier.ratingAvg} size={15} />
+            <span className="text-xs text-neutral-500">Note moyenne : {currentCourier.ratingAvg.toFixed(1)}/5 ({currentCourier.ratingCount} avis)</span>
           </div>
         </div>
-      </div>
+      )}
+
+      {tab === 'stats' && (
+        <div>
+          <p className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2.5 mb-3 leading-relaxed">
+            Périmètre honnête : les livrées, le mois et les communes portent sur les <b>100 dernières courses chargées</b> ;
+            les annulations sont le <b>compteur total du compte</b>. Le taux mélange donc ces deux périmètres : il est indicatif, pas un total depuis l’inscription.
+          </p>
+          {/* Taux de livraison */}
+          <div className="bg-brand rounded-3xl p-5 flex items-center justify-between shadow-sm">
+            <div>
+              <div className="text-white/80 text-sm font-semibold">Taux de livraison</div>
+              <div className="text-white font-black text-5xl mt-1">
+                {(Math.round(deliveryRatePct * 10) / 10).toFixed(1).replace('.', ',')} %
+              </div>
+              <div className="text-white/80 text-sm mt-1.5">
+                {delivered.length} livrée{delivered.length > 1 ? 's' : ''} sur {finishedTotal} au total
+              </div>
+            </div>
+            <svg width="86" height="86" viewBox="0 0 86 86" className="shrink-0" aria-hidden="true">
+              <circle cx="43" cy="43" r="34" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="8" />
+              <circle
+                cx="43" cy="43" r="34" fill="none" stroke="#ffffff" strokeWidth="8" strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 34}
+                strokeDashoffset={2 * Math.PI * 34 * (1 - deliveryRatePct / 100)}
+                transform="rotate(-90 43 43)"
+              />
+              <text x="43" y="48" textAnchor="middle" fill="#ffffff" fontSize="15" fontWeight="800">
+                {Math.round(deliveryRatePct)} %
+              </text>
+            </svg>
+          </div>
+
+          {/* Répartition des livraisons */}
+          <h3 className="font-black text-neutral-900 mt-5 mb-2">Répartition des livraisons</h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div className="w-9 h-9 rounded-xl bg-violet-100 flex items-center justify-center">
+                <Truck className="w-5 h-5 text-violet-600" />
+              </div>
+              <div className="font-black text-2xl text-neutral-900 mt-2">{activeRuns.length}</div>
+              <div className="text-xs text-neutral-500">En cours</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div className="w-9 h-9 rounded-xl bg-green-100 flex items-center justify-center">
+                <CheckCircle2 className="w-5 h-5 text-green-600" />
+              </div>
+              <div className="font-black text-2xl text-green-600 mt-2">{delivered.length}</div>
+              <div className="text-xs text-neutral-500">Livrées (100 dernières courses chargées)</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div className="w-9 h-9 rounded-xl bg-amber-100 flex items-center justify-center">
+                <Clock className="w-5 h-5 text-amber-600" />
+              </div>
+              <div className="font-black text-2xl text-neutral-900 mt-2">{deliveredThisMonth.length}</div>
+              <div className="text-xs text-neutral-500">Livrées ce mois-ci (100 dernières chargées)</div>
+            </div>
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div className="w-9 h-9 rounded-xl bg-red-100 flex items-center justify-center">
+                <XCircle className="w-5 h-5 text-red-500" />
+              </div>
+              <div className="font-black text-2xl text-red-500 mt-2">{cancelledCount}</div>
+              <div className="text-xs text-neutral-500">Annulées (compteur total du compte)</div>
+            </div>
+          </div>
+
+          {/* Top communes de livraison */}
+          <h3 className="font-black text-neutral-900 mt-5 mb-2">Top communes de livraison (100 dernières courses chargées)</h3>
+          {topAreas.length === 0 ? (
+            <EmptyState text="Aucune livraison terminée pour le moment : tes communes apparaîtront ici après tes premières livraisons." />
+          ) : (
+            <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3.5">
+              {topAreas.map((a) => (
+                <div key={a.name}>
+                  <div className="flex items-center justify-between text-sm">
+                    <span className="font-bold text-neutral-800">{a.name}</span>
+                    <span className="text-neutral-500">
+                      {a.count} ({delivered.length > 0 ? Math.round((a.count / delivered.length) * 100) : 0} %)
+                    </span>
+                  </div>
+                  <div className="h-2 bg-neutral-100 rounded-full mt-1.5 overflow-hidden">
+                    <div
+                      className="h-full bg-brand rounded-full"
+                      style={{ width: `${topAreas[0].count > 0 ? (a.count / topAreas[0].count) * 100 : 0}%` }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <p className="text-[11px] text-neutral-400 mt-3">
+            Le taux de livraison = livrées (100 dernières chargées) ÷ (livrées chargées + annulations totales du compte) : périmètres différents, taux indicatif.
+            Les communes sont déduites du point de livraison GPS de chaque course terminée chargée.
+          </p>
+        </div>
+      )}
+
+      {tab === 'abonnement' && <SubscriptionPanel saspayReturn={saspayReturn} />}
+      {tab === 'profil' && <CourierProfilePanel />}
     </div>
   );
 }
@@ -1851,9 +1873,9 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
 
   return (
     <div>
-      <div className="bg-ink rounded-3xl p-5 text-center shadow-card">
+      <div className="bg-neutral-950 rounded-3xl p-5 text-center">
         <div className="text-neutral-400 text-xs font-bold uppercase tracking-widest">Abonnement livreur</div>
-        <div className="font-display text-white font-extrabold text-4xl mt-2 tabular-nums">{formatPrice(SUBSCRIPTION_PRICE)}<span className="text-base text-neutral-400"> / mois</span></div>
+        <div className="text-white font-black text-4xl mt-2">{formatPrice(SUBSCRIPTION_PRICE)}<span className="text-base text-neutral-400"> / mois</span></div>
         <ul className="text-left text-sm text-neutral-300 mt-4 space-y-1.5">
           <li>✅ Accès illimité aux demandes des clients</li>
           <li>✅ 0 % de commission — 100 % du prix pour toi</li>
@@ -1862,16 +1884,16 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
       </div>
 
       {active && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 mt-4 text-center">
-          <BadgeCheck className="w-8 h-8 mx-auto text-emerald-600" />
-          <p className="font-extrabold text-emerald-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}</p>
+        <div className="bg-green-50 border border-green-200 rounded-2xl p-4 mt-4 text-center">
+          <BadgeCheck className="w-8 h-8 mx-auto text-green-600" />
+          <p className="font-black text-green-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}</p>
           {(sub?.daysRemaining !== undefined || Boolean(sub?.deferredDays)) && (
-            <p className="text-xs text-emerald-700 mt-1">
+            <p className="text-xs text-green-700 mt-1">
               {sub?.daysRemaining !== undefined ? `${sub.daysRemaining} jour(s) restant(s). ` : ''}
               {sub?.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé sont inclus dans cette date.` : ''}
             </p>
           )}
-          <p className="text-xs text-emerald-700 mt-1">
+          <p className="text-xs text-green-700 mt-1">
             {canPay
               ? 'Tu peux renouveler à tout moment : le renouvellement ajoutera 30 jours après confirmation du paiement.'
               : 'Tes jours déjà payés sont conservés : le décompte est gelé jusqu’à la validation de ton dossier.'}
@@ -1880,8 +1902,8 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
       )}
 
       {!active && sub?.frozen && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-4 text-center">
-          <p className="font-extrabold text-amber-900">Abonnement gelé — jours conservés</p>
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-4 text-center">
+          <p className="font-black text-amber-900">Abonnement gelé — jours conservés</p>
           <p className="text-xs text-amber-800 mt-1 leading-relaxed">
             {sub.effectiveEndsAt ? `Fin effective : ${formatDate(sub.effectiveEndsAt)}. ` : ''}
             {sub.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé. ` : ''}
@@ -1890,11 +1912,13 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </div>
       )}
 
-      {/* Retour de la page de paiement SasPay (?saspay=retour) */}
+      {/* Retour de la page de paiement SasPay (?saspay=retour) : le
+          webhook active l'abonnement quelques secondes après le retour ;
+          CourierHome relit l'état toutes les ~5 s pendant ~1 minute. */}
       {returnVerifying && (
-        <div className="bg-blue-50 border border-blue-200 rounded-3xl p-4 mt-4 text-center">
+        <div className="bg-blue-50 border border-blue-200 rounded-2xl p-4 mt-4 text-center">
           <Loader2 className="w-7 h-7 mx-auto text-blue-600 animate-spin" />
-          <p className="font-extrabold text-blue-800 mt-1">Retour du paiement : vérification en cours…</p>
+          <p className="font-black text-blue-800 mt-1">Retour du paiement : vérification en cours…</p>
           <p className="text-xs text-blue-700 mt-1 leading-relaxed">
             Ton paiement n’est pas encore confirmé par l’opérateur. Si tu as validé le paiement,
             l’activation est automatique dès la confirmation (vérification pendant 90 secondes maximum).
@@ -1903,8 +1927,8 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </div>
       )}
       {returnUnconfirmed && !returnVerifying && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-4 text-center">
-          <p className="font-extrabold text-amber-900">Activation non confirmée après 90 secondes</p>
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-4 text-center">
+          <p className="font-black text-amber-900">Activation non confirmée après 90 secondes</p>
           <p className="text-xs text-amber-800 mt-1 leading-relaxed">
             Le paiement a pu être refusé, abandonné, ou la confirmation peut encore arriver.
             Vérifie d’abord si ton compte Mobile Money a été débité : si oui, ne repayes pas et
@@ -1913,7 +1937,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
           <button
             onClick={() => void recheckPayment()}
             disabled={rechecking}
-            className="mt-3 bg-ink disabled:bg-neutral-400 text-white font-bold px-5 py-2.5 rounded-full text-sm"
+            className="mt-3 bg-neutral-900 disabled:bg-neutral-400 text-white font-black px-4 py-2.5 rounded-xl text-sm"
           >
             {rechecking ? 'Vérification…' : 'Réessayer la vérification'}
           </button>
@@ -1924,17 +1948,17 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </div>
       )}
       {returnConfirmed && (
-        <div className="bg-emerald-50 border border-emerald-300 rounded-3xl p-4 mt-4 text-center">
-          <p className="font-extrabold text-emerald-800">✅ Paiement confirmé — abonnement activé !</p>
-          <p className="text-xs text-emerald-700 mt-1">
+        <div className="bg-green-50 border border-green-300 rounded-2xl p-4 mt-4 text-center">
+          <p className="font-black text-green-800">✅ Paiement confirmé — abonnement activé !</p>
+          <p className="text-xs text-green-700 mt-1">
             Ton paiement en ligne a bien été confirmé par l’opérateur et ton abonnement est actif.
           </p>
         </div>
       )}
 
       {!canPay && (
-        <div className={`rounded-3xl p-4 mt-4 text-center border ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'bg-red-50 border-red-200' : 'bg-peach border-peach-border'}`}>
-          <p className={`font-extrabold ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'text-red-800' : 'text-ink'}`}>
+        <div className={`rounded-2xl p-4 mt-4 text-center border ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'bg-red-50 border-red-200' : 'bg-amber-50 border-amber-200'}`}>
+          <p className={`font-black ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'text-red-800' : 'text-amber-900'}`}>
             {currentCourier.suspended
               ? 'Compte suspendu — paiement impossible'
               : currentCourier.verificationRefusedAt
@@ -1955,10 +1979,10 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
         </div>
       )}
       {canPay && (<>
-          {/* Paiement en ligne (SasPay) */}
-          <div className="bg-white border-2 border-emerald-500/40 rounded-3xl p-4 mt-4 shadow-card">
-            <p className="font-display font-extrabold text-ink flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-emerald-600" />
+          {/* ── Paiement en ligne (SasPay) : activation après confirmation de l’opérateur ──────── */}
+          <div className="bg-white border-2 border-green-500/50 rounded-2xl p-4 mt-4">
+            <p className="font-black text-neutral-900 flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-green-600" />
               {active ? 'Renouveler — paiement en ligne' : 'Paiement en ligne — activation automatique'}
             </p>
             <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
@@ -1968,7 +1992,7 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
             <button
               onClick={startSaspay}
               disabled={paying}
-              className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-3.5 rounded-full transition flex items-center justify-center gap-2 shadow-sm"
+              className="w-full mt-3 bg-green-600 hover:bg-green-700 disabled:opacity-60 text-white font-black py-3.5 rounded-2xl transition flex items-center justify-center gap-2"
             >
               {paying && <Loader2 className="w-5 h-5 animate-spin" />}
               {paying ? 'Redirection vers le paiement…' : `Payer ${formatPrice(SUBSCRIPTION_PRICE)} avec Mobile Money`}
@@ -1976,19 +2000,24 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
             {payError && <p className="text-xs font-bold text-red-600 mt-2">{payError}</p>}
           </div>
 
+          {/* Paiement 100 % automatique (v9) : le transfert direct et la
+              déclaration manuelle « J'ai payé » ont été supprimés — seul le
+              paiement en ligne SasPay ci-dessus active l'abonnement,
+              automatiquement après confirmation de l’opérateur, sans validation manuelle. */}
           {!active && (
-            <div className="bg-peach border border-peach-border rounded-3xl p-4 mt-3 text-center">
-              <p className="text-sm font-bold text-brand-dark leading-relaxed">
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-3 text-center">
+              <p className="text-sm font-bold text-amber-800 leading-relaxed">
                 Sans abonnement actif, tu ne peux pas recevoir de livraisons. Paie en ligne : l’activation est automatique après confirmation du paiement par l’opérateur.
               </p>
             </div>
           )}
       </>)}
 
-      {/* Code promo */}
+      {/* Code promo (lot V4) — aussi après validation : les jours gratuits
+          ne doivent pas se décompter avant de pouvoir travailler. */}
       {canPay && (
-      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-4 shadow-card">
-        <p className="font-display font-extrabold text-ink flex items-center gap-1.5">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
+        <p className="font-black text-neutral-900 flex items-center gap-1.5">
           🎟️ Un code promo ?
         </p>
         <p className="text-xs text-neutral-500 mt-1">
@@ -1999,40 +2028,41 @@ function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean })
             value={promoInput} maxLength={40}
             onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
             placeholder="Ex. BIENVENUE7 (8 à 40 caractères)"
-            className="flex-1 min-w-0 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-bold text-ink placeholder:font-normal focus:border-brand text-sm uppercase"
+            className="flex-1 min-w-0 border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-bold text-neutral-900 placeholder:font-normal focus:border-brand text-sm uppercase"
           />
           <button
             onClick={() => void submitPromo()}
             disabled={promoBusy || !promoInput.trim()}
-            className="bg-ink disabled:bg-neutral-300 text-white font-bold px-4 rounded-2xl text-sm shrink-0"
+            className="bg-neutral-900 disabled:bg-neutral-300 text-white font-black px-4 rounded-xl text-sm shrink-0"
           >
             {promoBusy ? '…' : 'Utiliser'}
           </button>
         </div>
         {promoMsg && (
-          <p className={`text-xs font-semibold mt-2 ${promoMsg.startsWith('✅') ? 'text-emerald-700' : 'text-red-600'}`}>
+          <p className={`text-xs font-semibold mt-2 ${promoMsg.startsWith('✅') ? 'text-green-700' : 'text-red-600'}`}>
             {promoMsg}
           </p>
         )}
       </div>
+
       )}
 
-      {/* Parrainage */}
-      <div className="bg-ink rounded-3xl p-5 mt-4 shadow-card">
-        <p className="font-display font-extrabold text-white flex items-center gap-1.5">🤝 Parrainez un livreur</p>
+      {/* Parrainage (lot V4) : +7 jours par filleul qui active son abonnement */}
+      <div className="bg-neutral-950 rounded-2xl p-4 mt-4">
+        <p className="font-black text-white flex items-center gap-1.5">🤝 Parrainez un livreur</p>
         <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
           Pour chaque livreur qui s’inscrit avec ton code et active son premier abonnement,
           tu reçois <b className="text-white">+7 jours d’abonnement offerts</b>.
         </p>
         {currentCourier.referralCode ? (
           <>
-            <div className="bg-neutral-900 border border-neutral-700 rounded-2xl py-3 mt-3 text-center">
+            <div className="bg-neutral-900 border border-neutral-700 rounded-xl py-3 mt-3 text-center">
               <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Ton code parrain</div>
-              <div className="font-display text-2xl font-extrabold tracking-widest text-brand mt-0.5 tabular-nums">{currentCourier.referralCode}</div>
+              <div className="text-2xl font-black tracking-widest text-brand mt-0.5">{currentCourier.referralCode}</div>
             </div>
             <button
               onClick={shareReferral}
-              className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-full transition"
+              className="w-full mt-3 bg-green-600 hover:bg-green-700 text-white font-black py-3 rounded-xl transition"
             >
               💬 Partager sur WhatsApp
             </button>
@@ -2204,24 +2234,24 @@ function CourierProfilePanel() {
   };
 
   const inputCls =
-    'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
+    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
   const reportLabel = (st: string) => st === 'resolu' ? 'Résolu' : st === 'en_cours' ? 'En cours' : 'Nouveau';
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display font-extrabold text-ink">Mon profil livreur</h3>
+          <h3 className="font-black text-neutral-900">Mon profil livreur</h3>
           <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
         </div>
-        <p className="text-xs text-neutral-500 mt-1.5 leading-relaxed">
+        <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
           Téléphone du compte : {currentCourier.phone} (identifiant de connexion, non modifiable ici).
           Tu peux corriger ton nom, ta plaque, ta ville, ta zone, ta photo et ta pièce d’identité
           (recto + verso). <b>Attention :</b> changer le nom, la plaque ou les documents relance
           automatiquement la vérification IA (administration en cas de doute).
           Ouvrir ce profil sans rien changer ne retire pas ton badge.
         </p>
-        <div className="space-y-3 mt-3.5">
+        <div className="space-y-3 mt-3">
           <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)}
             placeholder="Nom complet (comme sur ta pièce, 80 caractères max)" className={inputCls} />
           <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
@@ -2240,18 +2270,18 @@ function CourierProfilePanel() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <button onClick={() => photoRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
+              className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500">
               {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
               <span className="text-xs font-bold">{photoUrl ? 'Changer ma photo' : 'Ajouter ma photo (obligatoire)'}</span>
             </button>
             <button onClick={() => idRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
-              {idCardUrl ? <img src={idCardUrl} alt="Recto de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+              className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500">
+              {idCardUrl ? <img src={idCardUrl} alt="Recto de ta pièce" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
               <span className="text-xs font-bold">{idCardUrl ? 'Remplacer le RECTO' : 'Pièce RECTO (obligatoire)'}</span>
             </button>
             <button onClick={() => idBackRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition">
-              {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+              className="border-2 border-dashed border-neutral-300 rounded-xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2">
+              {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de ta pièce" className="w-14 h-14 rounded-lg object-cover" /> : <FileBadge className="w-6 h-6" />}
               <span className="text-xs font-bold">{idCardBackUrl ? 'Remplacer le VERSO' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
             </button>
           </div>
@@ -2268,23 +2298,25 @@ function CourierProfilePanel() {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError); }} />
         </div>
         {identityChanged && (
-          <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-3">
+          <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-3">
             Tu as modifié ton nom, ta plaque ou tes documents : après l’enregistrement, la vérification
             automatique IA repart toute seule (administration en cas de doute).
           </p>
         )}
         {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
-        {saved && <p className="text-emerald-700 text-sm font-semibold mt-3">{saved}</p>}
+        {saved && <p className="text-green-700 text-sm font-semibold mt-3">{saved}</p>}
         <button onClick={() => void save()} disabled={saving}
-          className="w-full mt-3.5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition">
+          className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
           {saving ? 'Enregistrement…' : 'Enregistrer mon profil'}
         </button>
       </div>
 
       <AccountSecurity />
 
-      <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
-        <h3 className="font-display font-extrabold text-ink">Assistance livreur</h3>
+      <AssistantChat role="livreur" />
+
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+        <h3 className="font-black text-neutral-900">Assistance livreur</h3>
         <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
           Un problème de course, de paiement d’abonnement, de code ou de compte ?
           Signale-le ici : l’équipe SOUTRAMOTOR le verra dans son espace d’administration.
@@ -2297,24 +2329,24 @@ function CourierProfilePanel() {
           <option value="autre">Autre problème</option>
         </select>
         <textarea value={helpMessage} maxLength={1000} onChange={(e) => setHelpMessage(e.target.value)} rows={3}
-          placeholder="Décris ton problème (que s’est-il passé ?)" className={`${inputCls} mt-2.5`} />
+          placeholder="Décris ton problème (que s’est-il passé ?)" className={`${inputCls} mt-2`} />
         <p className="text-[11px] text-neutral-400 mt-1">Message : 1 000 caractères maximum ({helpMessage.length}/1000).</p>
         {helpMsg && <p className="text-xs font-semibold text-neutral-700 mt-2">{helpMsg}</p>}
         <button onClick={() => void sendHelp()} disabled={helpBusy}
-          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition">
+          className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-3 rounded-2xl transition">
           {helpBusy ? 'Envoi…' : 'Envoyer mon signalement'}
         </button>
         <SupportWhatsAppButton className="mt-2" message="Bonjour SOUTRAMOTOR, je suis livreur et j’ai besoin d’aide." />
         {myReports.length > 0 && (
           <div className="mt-4 space-y-2">
-            <h4 className="font-bold text-sm text-ink">Mes signalements ({myReports.length} affichés, plafond 10 plus récents)</h4>
+            <h4 className="font-black text-sm text-neutral-900">Mes signalements ({myReports.length} affichés, plafond 10 plus récents)</h4>
             {myReports.map((r) => (
-              <div key={r.id} className="flex items-start justify-between gap-2 bg-canvas border border-neutral-200/60 rounded-2xl px-3.5 py-2.5">
+              <div key={r.id} className="flex items-start justify-between gap-2 bg-neutral-50 border border-neutral-100 rounded-xl px-3 py-2.5">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-ink truncate">{r.message}</div>
+                  <div className="text-sm font-semibold text-neutral-800 truncate">{r.message}</div>
                   <div className="text-[11px] text-neutral-500">{formatDateTime(r.createdAt)} — {r.category}</div>
                 </div>
-                <span className="text-[11px] font-bold bg-peach text-brand-dark px-2.5 py-1 rounded-full shrink-0">{reportLabel(r.status)}</span>
+                <span className="text-[11px] font-black bg-brand-light text-brand-dark px-2 py-1 rounded-full shrink-0">{reportLabel(r.status)}</span>
               </div>
             ))}
           </div>
