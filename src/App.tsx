@@ -378,7 +378,7 @@ function Shell() {
             </p>
             {currentProfile.role === 'courier' && currentCourier ? (
               <p className="text-[12px] text-neutral-500 truncate flex items-center gap-1">
-                <MapPin className="w-3 h-3" />{currentCourier.zone}, {currentCourier.city}
+                <MapPinOff className="w-3 h-3" />{currentCourier.zone}, {currentCourier.city}
               </p>
             ) : null}
           </div>
