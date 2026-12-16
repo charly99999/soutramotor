@@ -26,6 +26,9 @@ import { formatAccuracy } from '../lib/geolocation';
 import {
   currentPushPermission, enablePushNotifications, type PushStatus,
 } from '../lib/push';
+import {
+  arreterSonnerieOffre, demarrerSonnerieOffre, installerReveilAudio, reveillerAudio,
+} from '../lib/notifSonore';
 
 // ─── Inscription livreur ──────────────────────────────────────────────────────
 
@@ -327,37 +330,17 @@ function formatKm(km: number): string {
     : `${km.toFixed(1).replace('.', ',')} km`;
 }
 
-/** Bip court WebAudio (aucun fichier) + vibration, à l'arrivée d'une offre. */
+/** Sonnerie de course (Yango / inDrive) + vibration, à l'arrivée d'une offre. */
 function playOfferAlert() {
   try {
     navigator.vibrate?.([200, 100, 200]);
   } catch {
-    /* vibration non supportée : le bip suffit */
+    /* vibration non supportée : la sonnerie suffit */
   }
-  try {
-    const Ctx = window.AudioContext
-      || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
-    const ctx = new Ctx();
-    const beep = (startAt: number, freq: number) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      gain.gain.setValueAtTime(0.0001, startAt);
-      gain.gain.exponentialRampToValueAtTime(0.25, startAt + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.22);
-      osc.connect(gain).connect(ctx.destination);
-      osc.start(startAt);
-      osc.stop(startAt + 0.25);
-    };
-    const t = ctx.currentTime;
-    beep(t, 880);
-    beep(t + 0.28, 1174);
-    window.setTimeout(() => void ctx.close().catch(() => undefined), 900);
-  } catch {
-    /* audio bloqué par le navigateur : l'écran d'offre reste visible */
-  }
+  // Sonnerie longue et forte, en boucle, jusqu'à acceptation, refus ou
+  // expiration : un simple bip restait inaudible sur une moto.
+  reveillerAudio();
+  demarrerSonnerieOffre();
 }
 
 interface RouteStop {
@@ -741,6 +724,20 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [courierOnline, courierIdForOffers]);
+
+  // Réveil du son dès le premier toucher de l'écran : sans cela Chrome
+  // garde l'audio en pause et la sonnerie reste muette.
+  useEffect(() => {
+    installerReveilAudio();
+  }, []);
+
+  // Sonnerie en boucle tant qu'une offre est vivante ; elle s'arrête à
+  // l'acceptation, au refus, à l'expiration ou hors ligne.
+  useEffect(() => {
+    if (offers.length > 0) demarrerSonnerieOffre();
+    else arreterSonnerieOffre();
+    return () => arreterSonnerieOffre();
+  }, [offers.length]);
 
   // Horloge 1 s pour le compte à rebours, seulement quand une offre vit.
   useEffect(() => {
