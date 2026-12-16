@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
   appName: 'SOUTRAMOTOR',
   webDir: 'dist',
   server: {
-    url: 'https://www.soutramotor.com/?shell=1.4.5',
+    url: 'https://www.soutramotor.com/?shell=1.5.0',
   },
 };
 
