@@ -46,8 +46,8 @@ export const ACTIVE_STATUSES: DeliveryStatus[] = ['acceptee', 'recuperee', 'en_r
 const CONTACT_TTL_MS = 60_000;
 const PAYMENT_VERIFY_MS = 90_000;
 const PAYMENT_POLL_MS = 5_000;
-const HEARTBEAT_MS = 30_000;
-const POSITION_SEND_MS = 9_000;
+const HEARTBEAT_MS = 20_000;
+const POSITION_SEND_MS = 4_000;
 
 /**
  * Code de confirmation à 6 chiffres (audit C2 : le serveur impose
@@ -1353,6 +1353,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (gpsNeeded) startGps();
     else stopGps();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gpsNeeded]);
+
+  // Ecran maintenu allume pendant le service : sur Android, la mise en veille
+  // du telephone suspend la page et le GPS s'arrete. Ce verrou garde l'app
+  // active, donc la position continue de partir toute seule, sans aucune
+  // action du livreur.
+  useEffect(() => {
+    if (!gpsNeeded || typeof navigator === 'undefined') return;
+    type WakeSentinel = { release?: () => Promise<void>; addEventListener?: (t: string, f: () => void) => void };
+    const api = (navigator as unknown as { wakeLock?: { request: (t: string) => Promise<WakeSentinel> } }).wakeLock;
+    if (!api?.request) return;
+    let sentinel: WakeSentinel | null = null;
+    let cancelled = false;
+    const acquire = async () => {
+      try {
+        const lock = await api.request('screen');
+        if (cancelled) { void lock.release?.(); return; }
+        sentinel = lock;
+        lock.addEventListener?.('release', () => { sentinel = null; });
+      } catch {
+        // Refuse (economie de batterie) : aucune consequence bloquante.
+      }
+    };
+    void acquire();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !sentinel) void acquire();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisible);
+      void sentinel?.release?.();
+      sentinel = null;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gpsNeeded]);
 
