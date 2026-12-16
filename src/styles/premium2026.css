@@ -1,0 +1,56 @@
+/* SOUTRAMOTOR — peau premium 2026 (couche globale, sans toucher aux fonctions) */
+:root{
+  --s-radius:22px;
+  --s-line:#F2E7DA;
+  --s-ink:#15120F;
+  --s-orange:#FF6B00;
+}
+
+html,body{background:#FFFCF7;}
+body{
+  background-image:radial-gradient(1200px 820px at 50% -12%, #FFE7CC 0%, #FFFCF7 56%, #FFF6EE 100%);
+  background-attachment:fixed;
+  color:var(--s-ink);
+  -webkit-font-smoothing:antialiased;
+}
+
+body .bg-white{background:#FFFFFF !important;}
+body .bg-neutral-50{background:#FFFCF8 !important;}
+body .bg-neutral-100{background:#FBF3E9 !important;}
+
+body .rounded-2xl{border-radius:var(--s-radius) !important;}
+body .rounded-xl{border-radius:16px !important;}
+body .rounded-3xl{border-radius:28px !important;}
+
+body .shadow-sm,body .shadow,body .shadow-md,body .shadow-lg,body .shadow-xl{
+  box-shadow:0 12px 30px rgba(30,18,6,.08) !important;
+}
+body .border,body .border-neutral-200{border-color:var(--s-line) !important;}
+
+body .bg-\[\#FF6B00\]{
+  background-image:linear-gradient(135deg,#FF8A2B 0%,#FF5A00 100%) !important;
+  border-radius:999px !important;
+  box-shadow:0 12px 24px rgba(255,107,0,.26) !important;
+  font-weight:700 !important;
+}
+
+body input,body textarea,body select{
+  border-radius:14px !important;
+  background:#FFFDFA !important;
+  border-color:#EFE4D6 !important;
+}
+body input:focus,body textarea:focus,body select:focus{
+  box-shadow:0 0 0 4px rgba(255,107,0,.14) !important;
+  border-color:#FFB27A !important;
+  outline:none !important;
+}
+
+body h1,body h2,body h3{letter-spacing:-.02em;}
+
+/* barre d'onglets : effet barre flottante */
+body nav,body [role="tablist"]{
+  border-radius:24px;
+  background:rgba(255,255,255,.92) !important;
+  backdrop-filter:blur(14px) saturate(140%);
+  box-shadow:0 14px 34px rgba(30,18,6,.10);
+}
