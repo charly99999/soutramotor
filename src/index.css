@@ -4,49 +4,190 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ══════════════════════════════════════════════════════════════════════════
+   SOUTRAMOTOR · couche visuelle premium
+   Même identité (orange #FF6B00, noir), mais matière, profondeur et mouvement.
+   Aucune couleur de marque modifiée : tout est finition.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --s-brand: #ff6b00;
+  --s-ink: #101010;
+  --s-line: #f0e2d6;
+  --s-line-soft: rgba(240, 226, 214, 0.75);
+  --s-shadow-sm: 0 2px 10px rgba(40, 18, 0, 0.05);
+  --s-shadow: 0 16px 36px -20px rgba(60, 25, 0, 0.32);
+  --s-shadow-hover: 0 26px 52px -26px rgba(60, 25, 0, 0.38);
+}
+
 html {
   -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
 }
 
 body {
-  font-family: 'DM Sans', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  background: #f6f7f9;
-  color: #111113;
-  /* Aucun défilement horizontal parasite (longs libellés, liens collés)
-     sur mobile 360 px ; clip ne casse pas les en-têtes collants. */
+  font-family: Inter, system-ui, -apple-system, sans-serif;
+  color: var(--s-ink);
+  background-color: #f8f5f2;
+  background-image:
+    radial-gradient(105rem 46rem at 108% -12%, #ffdcbf 0%, rgba(255, 220, 191, 0) 55%),
+    radial-gradient(78rem 38rem at -18% -6%, #fff1e3 0%, rgba(255, 241, 227, 0) 60%),
+    linear-gradient(180deg, #fbf8f5 0%, #f6f2ee 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Aucun défilement horizontal parasite sur mobile 360 px. */
   overflow-x: clip;
 }
 
-h1, h2, h3, h4, .font-display {
-  font-family: 'Plus Jakarta Sans', 'DM Sans', system-ui, sans-serif;
-}
+::selection { background: rgba(255, 107, 0, 0.2); }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+h1, h2, h3 { letter-spacing: -0.014em; }
 
-/* iOS zoome automatiquement sur les champs < 16 px au toucher : la page
-   saute et les boutons se décalent. 16 px minimum sur mobile. */
+/* Chiffres alignés (prix, compteurs, minutes) */
+.tabular-nums, strong, b { font-variant-numeric: tabular-nums; }
+
+/* iOS zoome sur les champs < 16 px : 16 px minimum sur mobile. */
 @media (max-width: 640px) {
-  input, select, textarea {
-    font-size: 16px !important;
-  }
+  input, select, textarea { font-size: 16px !important; }
+}
+
+/* ── Cartes : relief à deux couches, filet chaud, apparition en douceur ── */
+.rounded-2xl.bg-white,
+.rounded-3xl.bg-white {
+  border-color: var(--s-line);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9) inset,
+    var(--s-shadow);
+}
+
+.rounded-2xl.bg-white { transition: transform 0.2s ease, box-shadow 0.24s ease; }
+
+@media (hover: hover) {
+  .rounded-2xl.bg-white:hover { transform: translateY(-2px); box-shadow: var(--s-shadow-hover); }
+}
+
+/* ── Boutons principaux : dégradé, reflet, enfoncement net ────────────── */
+.bg-brand {
+  background-image: linear-gradient(135deg, #ff9a3c 0%, #ff6b00 52%, #ef5400 100%);
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.bg-brand::after {
+  content: '';
+  position: absolute;
+  inset: -40% -10%;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, 0.38) 50%, transparent 62%);
+  transform: translateX(-130%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .bg-brand::after { animation: s-sheen 2.4s cubic-bezier(0.3, 0.7, 0.4, 1) 0.5s 1 both; }
+}
+
+@keyframes s-sheen {
+  0%   { transform: translateX(-130%); }
+  100% { transform: translateX(130%); }
+}
+
+button.bg-brand, a.bg-brand {
+  box-shadow: 0 12px 26px -12px rgba(255, 107, 0, 0.8);
+  transition: transform 0.14s ease, box-shadow 0.22s ease, filter 0.2s ease;
+}
+
+button.bg-brand:active, a.bg-brand:active {
+  transform: scale(0.975);
+  filter: brightness(0.97);
+}
+
+button:disabled { filter: grayscale(0.12); opacity: 0.92; }
+
+/* ── Champs : arrondis, contour, halo orange au focus ─────────────────── */
+input:not([type='checkbox']):not([type='radio']),
+select, textarea { border-radius: 14px; }
+
+input:not([type='checkbox']):not([type='radio']):focus,
+select:focus, textarea:focus {
+  outline: none;
+  border-color: #ffb27a !important;
+  box-shadow: 0 0 0 3px rgba(255, 107, 0, 0.16);
+}
+
+/* ── Panneaux sombres : dégradé chaud, profondeur, halo ───────────────── */
+.bg-neutral-950.rounded-2xl,
+.bg-neutral-950.rounded-3xl,
+.bg-neutral-900.rounded-2xl,
+.bg-neutral-900.rounded-3xl {
+  background-image:
+    radial-gradient(120% 140% at 102% -10%, rgba(255, 107, 0, 0.28) 0%, rgba(255, 107, 0, 0) 56%),
+    radial-gradient(90% 100% at -10% 110%, rgba(255, 163, 82, 0.12) 0%, rgba(255, 163, 82, 0) 60%),
+    linear-gradient(135deg, #0b0b0b 0%, #17110a 52%, #0b0b0b 100%);
+  box-shadow: 0 26px 54px -30px rgba(0, 0, 0, 0.62);
+}
+
+/* ── En-têtes collants : verre dépoli ─────────────────────────────────── */
+.sticky.backdrop-blur,
+.sticky.backdrop-blur-md,
+.sticky.backdrop-blur-xl {
+  background-color: rgba(255, 255, 255, 0.84);
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 253, 250, 0.78));
+  border-bottom: 1px solid var(--s-line-soft);
+  box-shadow: 0 10px 24px -22px rgba(40, 18, 0, 0.8);
+}
+
+/* ── Apparitions ──────────────────────────────────────────────────────── */
+@keyframes s-rise {
+  from { opacity: 0; transform: translateY(14px) scale(0.988); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes s-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rounded-2xl.bg-white { animation: s-rise 0.46s cubic-bezier(0.2, 0.85, 0.25, 1) both; }
+  .rounded-3xl.bg-white { animation: s-rise 0.54s cubic-bezier(0.2, 0.85, 0.25, 1) both; }
+  main, #root > div { animation: s-fade 0.3s ease both; }
+}
+
+/* ── Défilement discret ───────────────────────────────────────────────── */
+* { scrollbar-width: thin; scrollbar-color: rgba(255, 107, 0, 0.35) transparent; }
+*::-webkit-scrollbar { width: 6px; height: 6px; }
+*::-webkit-scrollbar-thumb { background: rgba(255, 107, 0, 0.3); border-radius: 999px; }
+*::-webkit-scrollbar-track { background: transparent; }
+
+
+/* ── Barres d'onglets segmentées : verre + onglet actif orange ─────────── */
+.bg-neutral-100.rounded-2xl {
+  background-color: rgba(255, 255, 255, 0.66);
+  border: 1px solid var(--s-line-soft);
+  box-shadow: var(--s-shadow-sm);
+  -webkit-backdrop-filter: blur(12px) saturate(130%);
+  backdrop-filter: blur(12px) saturate(130%);
+}
+
+.bg-neutral-100.rounded-2xl button {
+  transition: color 0.18s ease, background-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.bg-neutral-100.rounded-2xl button.bg-neutral-900 {
+  background-image: linear-gradient(135deg, #ff9a3c 0%, #ff6b00 100%);
+  box-shadow: 0 10px 20px -12px rgba(255, 107, 0, 0.9);
 }
 
 /* Marqueurs Leaflet personnalisés (divIcon) */
-.soutra-marker {
-  background: transparent;
-  border: none;
-}
+.soutra-marker { background: transparent; border: none; }
 
 /* La carte doit rester sous les en-têtes collants */
-.leaflet-pane {
-  z-index: 10;
-}
+.leaflet-pane { z-index: 10; }
 .leaflet-top,
-.leaflet-bottom {
-  z-index: 20;
-}
+.leaflet-bottom { z-index: 20; }
 
 /* Barre d'onglets défilante sans barre de défilement visible */
 .soutra-no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
