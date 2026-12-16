@@ -1,26 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, User, X } from 'lucide-react';
+import {
+  ArrowRight, Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, User, X,
+} from 'lucide-react';
 import { useStore, formatPrice, formatDateTime } from '../store';
 import type { Delivery, DeliverySpeed, DispatchStatus, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
 import { deliveryDistanceError, finalPriceForRoute, geocodeAddressDetailed, haversineKm, isSamePoint, labelForPoint, normalizeText, roadDistanceKm, type GeocodeResult } from '../lib/geo';
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
-import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
+import { AddressLine, DeliveryProgressStepper, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile from './ClientProfile';
-import ClientDashboard from './ClientDashboard';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
 import { formatAccuracy, getCurrentPositionWithFallback } from '../lib/geolocation';
 
-type Tab = 'accueil' | 'nouvelle' | 'mes-livraisons' | 'profil';
+type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
 
 /** Départ et destination confondus (même point à 50 m près ou même libellé). */
 function samePlace(a: LatLng | null, b: LatLng | null, labelA: string, labelB: string): boolean {
-  // Deux points placés : seule la distance tranche (200 m, aligné serveur).
-  // Avant, deux libellés identiques (« Point indiqué sur la carte » des
-  // deux côtés, « Ma position actuelle »…) bloquaient une course valide
-  // entre deux points éloignés.
   if (a && b) return isSamePoint(a, b);
   const la = normalizeText(labelA); const lb = normalizeText(labelB);
   return la.length >= 3 && la === lb;
@@ -59,26 +56,26 @@ function RecipientChoice({
       <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Qui reçoit le colis ?</span>
       <div className="grid grid-cols-2 gap-2 mt-1.5">
         <button type="button" onClick={() => onMode('me')} aria-pressed={mode === 'me'}
-          className={`py-2.5 rounded-xl text-sm font-black border-2 ${mode === 'me' ? 'border-brand bg-orange-50 text-neutral-900' : 'border-neutral-200 text-neutral-600'}`}>
+          className={`py-2.5 rounded-full text-sm font-bold border transition ${mode === 'me' ? 'border-brand bg-peach text-ink shadow-sm' : 'border-neutral-200 bg-white text-neutral-600'}`}>
           🙋 Pour moi
         </button>
         <button type="button" onClick={() => onMode('other')} aria-pressed={mode === 'other'}
-          className={`py-2.5 rounded-xl text-sm font-black border-2 ${mode === 'other' ? 'border-brand bg-orange-50 text-neutral-900' : 'border-neutral-200 text-neutral-600'}`}>
+          className={`py-2.5 rounded-full text-sm font-bold border transition ${mode === 'other' ? 'border-brand bg-peach text-ink shadow-sm' : 'border-neutral-200 bg-white text-neutral-600'}`}>
           👤 Autre personne
         </button>
       </div>
       {mode === null && (
-        <p className="text-[11px] text-neutral-400 mt-1">Choisis : le livreur appellera ce numéro et lui demandera le code à 6 chiffres.</p>
+        <p className="text-[11px] text-neutral-400 mt-1.5">Choisis : le livreur appellera ce numéro et lui demandera le code à 6 chiffres.</p>
       )}
       {mode !== null && (
         <>
-          <div className="grid grid-cols-2 gap-3 mt-2">
+          <div className="grid grid-cols-2 gap-2.5 mt-2.5">
             <input value={name} onChange={(e) => onName(e.target.value)} maxLength={80}
               placeholder="Nom du destinataire" className={inputCls} />
             <input value={phone} onChange={(e) => onPhone(e.target.value)} maxLength={20}
               placeholder="Tél. destinataire" inputMode="tel" className={inputCls} />
           </div>
-          <p className="text-[11px] text-neutral-400 mt-1">
+          <p className="text-[11px] text-neutral-400 mt-1.5">
             {mode === 'me'
               ? `Tes coordonnées (${myName} — ${myPhone}) : vérifie-les, tu peux les corriger.`
               : 'Coordonnées de la personne qui recevra le colis : le livreur l’appellera.'}
@@ -138,29 +135,36 @@ function CreatedConfirmation({ delivery, dispatchStatus, statusLoading, statusEr
   }
 
   return (
-    <div className="bg-white border-2 border-neutral-200 rounded-2xl p-4 space-y-3">
-      <p className="font-black text-neutral-900">{title}</p>
-      <p className="text-sm text-neutral-700 leading-relaxed">
-        {delivery.pickupLabel} → {delivery.dropoffLabel} · {formatPrice(delivery.price)}.
+    <div className="bg-peach border border-peach-border rounded-3xl p-5 space-y-3 shadow-card">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-display font-extrabold text-ink text-base">{title}</p>
+        <StatusBadge status={delivery.status} />
+      </div>
+      <DeliveryProgressStepper status={delivery.status} />
+      <p className="text-sm text-neutral-700 leading-relaxed tabular-nums">
+        {delivery.pickupLabel} → {delivery.dropoffLabel} · <b>{formatPrice(delivery.price)}</b>.
       </p>
       <p className="text-sm text-neutral-700 leading-relaxed">{message}</p>
-      {statusError && <p className="text-xs text-amber-700">Le statut du dispatch n’a pas pu être vérifié. La demande reste enregistrée ; actualisez ou ouvrez le suivi.</p>}
+      {statusError && <p className="text-xs text-amber-800">Le statut du dispatch n’a pas pu être vérifié. La demande reste enregistrée ; actualisez ou ouvrez le suivi.</p>}
       {statusLoading && <p className="text-xs text-neutral-500">Vérification du statut réel…</p>}
       {dispatchStatus && delivery.status === 'en_attente' && (
-        <p className="text-xs text-neutral-500">Vague {dispatchStatus.wave} · {dispatchStatus.offeredCount} livreur(s) sollicités au total.</p>
+        <p className="text-xs text-neutral-500 tabular-nums">Vague {dispatchStatus.wave} · {dispatchStatus.offeredCount} livreur(s) sollicités au total.</p>
       )}
-      <button onClick={onOpen} className="w-full bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm">
+      <button onClick={onOpen} className="w-full bg-ink hover:bg-neutral-800 text-white font-bold py-3 rounded-full text-sm transition">
         Voir ma livraison et le suivi
       </button>
-      <button onClick={onRefresh} disabled={statusLoading} className="w-full bg-neutral-100 text-neutral-800 font-bold py-2.5 rounded-xl text-sm disabled:opacity-50">
-        Actualiser le statut
-      </button>
-      <button onClick={onNew} className="w-full border border-neutral-200 text-neutral-700 font-bold py-2.5 rounded-xl text-sm">
-        Nouvelle livraison
-      </button>
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={onRefresh} disabled={statusLoading} className="bg-white text-ink font-bold py-2.5 rounded-full text-xs border border-neutral-200 disabled:opacity-50">
+          Actualiser le statut
+        </button>
+        <button onClick={onNew} className="bg-white text-neutral-700 font-bold py-2.5 rounded-full text-xs border border-neutral-200">
+          Nouvelle livraison
+        </button>
+      </div>
     </div>
   );
 }
+
 /** Vérifie les offres réellement créées côté serveur, sans afficher de succès fictif. */
 function useCreatedDispatchStatus(created: Delivery | null) {
   const { getDispatchStatus } = useStore();
@@ -209,10 +213,55 @@ function useCreatedDispatchStatus(created: Delivery | null) {
   return { dispatchStatus, dispatchStatusLoading, dispatchStatusError, refreshDispatchStatus };
 }
 
+/** Carte vedette pêche inspirée de l’écran 2 du mockup pour une livraison en cours. */
+function FeaturedActiveCard({ delivery, onOpen }: { delivery: Delivery; onOpen: () => void }) {
+  return (
+    <button
+      onClick={onOpen}
+      className="w-full text-left bg-peach border border-peach-border rounded-3xl p-4 shadow-card hover:shadow-md transition"
+    >
+      <div className="flex items-start justify-between gap-2.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-11 h-11 rounded-2xl bg-white border border-peach-border flex items-center justify-center shrink-0 shadow-sm">
+            <Package className="w-5 h-5 text-brand" />
+          </div>
+          <div className="min-w-0">
+            <div className="font-display font-extrabold text-ink text-sm truncate tabular-nums">
+              {formatPrice(delivery.price)} · {delivery.city}
+            </div>
+            <div className="text-xs text-neutral-600 truncate mt-0.5">
+              {delivery.parcelDescription}
+            </div>
+          </div>
+        </div>
+        <StatusBadge status={delivery.status} />
+      </div>
+
+      <div className="mt-4">
+        <DeliveryProgressStepper status={delivery.status} />
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 mt-3.5 pt-3 border-t border-peach-border/70 text-[11px]">
+        <div className="min-w-0">
+          <span className="block text-neutral-500">Retrait</span>
+          <span className="block font-bold text-ink truncate mt-0.5">{delivery.pickupLabel}</span>
+        </div>
+        <div className="min-w-0 text-center">
+          <span className="block text-brand-dark font-semibold">En cours</span>
+          <span className="block font-bold text-ink truncate mt-0.5 tabular-nums">{formatDateTime(delivery.createdAt)}</span>
+        </div>
+        <div className="min-w-0 text-right">
+          <span className="block text-neutral-500">Livraison</span>
+          <span className="block font-bold text-ink truncate mt-0.5">{delivery.dropoffLabel}</span>
+        </div>
+      </div>
+    </button>
+  );
+}
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile } = useStore();
-  const [tab, setTab] = useState<Tab>('accueil');
+  const [tab, setTab] = useState<Tab>('nouvelle');
   // Demande express (v10) par défaut : « Je cherche un livreur » — position,
   // destination, prix affiché, envoi. Le formulaire détaillé reste disponible.
   const [mode, setMode] = useState<'express' | 'detaillee'>('express');
@@ -223,31 +272,18 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     [state.deliveries, currentProfile?.id],
   );
-  const activeCount = mine.filter((d) => !['livree', 'annulee'].includes(d.status)).length;
+  const activeDeliveries = mine.filter((d) => !['livree', 'annulee'].includes(d.status));
+  const activeCount = activeDeliveries.length;
+  const featured = activeDeliveries[0] ?? null;
 
   return (
-    <div className="pb-28">
-      {tab === 'accueil' ? (
-        <ClientDashboard
-          mine={mine}
-          name={currentProfile?.name ?? ''}
-          activeCount={activeCount}
-          onNew={() => setTab('nouvelle')}
-          onOpen={openDelivery}
-          onSeeAll={() => setTab('mes-livraisons')}
-        />
-      ) : (
-        <div className="flex items-center justify-between mb-3">
-          <button onClick={() => setTab('accueil')} className="s-back">← Accueil</button>
-          <RefreshButton />
-        </div>
-      )}
-      <nav className="s-tabbar">
-        <button onClick={() => setTab('accueil')} className={tab === 'accueil' ? 'active' : ''}><Home className="w-4 h-4" />Accueil</button>
-        <button onClick={() => setTab('nouvelle')} className={tab === 'nouvelle' ? 'active' : ''}><Plus className="w-4 h-4" />Envoi</button>
-        <button onClick={() => setTab('mes-livraisons')} className={tab === 'mes-livraisons' ? 'active' : ''}><Package className="w-4 h-4" />Courses</button>
-        <button onClick={() => setTab('profil')} className={tab === 'profil' ? 'active' : ''}><User className="w-4 h-4" />Profil</button>
-      </nav>
+    <div>
+      <div className="flex items-center justify-between mb-3.5">
+        <p className="text-xs text-neutral-500 font-semibold tabular-nums">
+          {activeCount > 0 ? `${activeCount} livraison(s) en cours` : 'Aucune livraison en cours'}
+        </p>
+        <RefreshButton />
+      </div>
 
       {/* Formulaire conservé au changement d'onglet : monté en permanence,
           simplement masqué — plus de saisie perdue en allant voir ses
@@ -255,18 +291,23 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
           Profil → Sécurité (ClientProfile), avec mot de passe actuel. */}
       <div className={tab === 'nouvelle' ? '' : 'hidden'}>
         <div>
-          <div className="grid grid-cols-2 gap-2 mb-4">
+          {featured && (
+            <div className="mb-4">
+              <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2 p-1.5 bg-white border border-neutral-200/80 rounded-full mb-4 shadow-card">
             <button
               onClick={() => setMode('express')}
-              className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition ${mode === 'express' ? 'bg-brand text-white shadow' : 'bg-white border-2 border-neutral-200 text-neutral-600'}`}
+              className={`py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${mode === 'express' ? 'bg-brand text-white shadow-sm' : 'text-neutral-600 hover:text-ink'}`}
             >
-              <Rocket className="w-4 h-4" /> Je cherche un livreur
+              <Rocket className="w-3.5 h-3.5 shrink-0" /> Je cherche un livreur
             </button>
             <button
               onClick={() => setMode('detaillee')}
-              className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition ${mode === 'detaillee' ? 'bg-brand text-white shadow' : 'bg-white border-2 border-neutral-200 text-neutral-600'}`}
+              className={`py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${mode === 'detaillee' ? 'bg-ink text-white shadow-sm' : 'text-neutral-600 hover:text-ink'}`}
             >
-              <Package className="w-4 h-4" /> Demande détaillée
+              <Package className="w-3.5 h-3.5 shrink-0" /> Demande détaillée
             </button>
           </div>
           <div className={mode === 'express' ? '' : 'hidden'}>
@@ -277,56 +318,102 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
           </div>
         </div>
       </div>
+
       {tab === 'profil' ? (
         <ClientProfile openDelivery={openDelivery} />
       ) : tab === 'mes-livraisons' ? (
         <div className="space-y-3">
+          {featured && <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />}
           <BusinessRequestsFollow />
           {mine.length === 0 ? (
             <EmptyState text="Tu n’as pas encore de livraison. Crée ta première demande !" />
-          ) : (<>
-          {mine.map((d) => (
-            <button
-              key={d.id}
-              onClick={() => openDelivery(d)}
-              className="w-full text-left bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm hover:border-brand transition"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <span className="flex items-center gap-2">
-                  <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
-                  <SpeedBadge speed={d.speed} />
-                </span>
-                <StatusBadge status={d.status} />
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between px-1 pt-1">
+                <h2 className="font-display font-extrabold text-ink text-sm">Toutes mes livraisons</h2>
+                <span className="text-xs font-semibold text-neutral-400 tabular-nums">{mine.length}</span>
               </div>
-              <div className="space-y-1.5">
-                <AddressLine icon="pickup" label={d.pickupLabel} />
-                <AddressLine icon="dropoff" label={d.dropoffLabel} />
-              </div>
-              {d.priority && d.status === 'en_attente' && (
-                <p className="text-[11px] font-bold text-brand-dark bg-brand-light border border-brand/30 rounded-lg px-2 py-1.5 mt-2.5">
-                  ⚡ Livraison prioritaire — proposée en premier aux livreurs
-                  {d.cancelledByCourierAt ? ' (un livreur avait annulé : ta demande a été relancée automatiquement)' : ''}
-                </p>
-              )}
-              <div className="flex items-center justify-between mt-3 text-xs text-neutral-500">
-                <span>{d.parcelDescription}</span>
-                <span className="flex items-center gap-1">
-                  {formatDateTime(d.createdAt)} <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </button>
-          ))}
-          </>)}
+              {mine.map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => openDelivery(d)}
+                  className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2.5">
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-8 h-8 rounded-2xl bg-canvas flex items-center justify-center shrink-0">
+                        <Package className="w-4 h-4 text-brand" />
+                      </span>
+                      <span className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</span>
+                      <SpeedBadge speed={d.speed} />
+                    </span>
+                    <StatusBadge status={d.status} />
+                  </div>
+                  <div className="space-y-2">
+                    <AddressLine icon="pickup" label={d.pickupLabel} />
+                    <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                  </div>
+                  {d.priority && d.status === 'en_attente' && (
+                    <p className="text-[11px] font-bold text-brand-dark bg-peach border border-peach-border rounded-2xl px-3 py-2 mt-2.5">
+                      ⚡ Livraison prioritaire — proposée en premier aux livreurs
+                      {d.cancelledByCourierAt ? ' (un livreur avait annulé : ta demande a été relancée automatiquement)' : ''}
+                    </p>
+                  )}
+                  <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-neutral-100 text-xs text-neutral-500">
+                    <span className="truncate">{d.parcelDescription}</span>
+                    <span className="flex items-center gap-1 shrink-0 tabular-nums">
+                      {formatDateTime(d.createdAt)} <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
+
+      {/* Dock de navigation sombre flottant inspiré de l’écran 2 du mockup */}
+      <nav aria-label="Navigation client" className="fixed bottom-3 inset-x-0 z-40 pointer-events-none">
+        <div className="max-w-md mx-auto px-4">
+          <div className="bg-ink rounded-full p-1.5 shadow-dock flex items-center justify-between gap-1 pointer-events-auto border border-white/10">
+            <button
+              type="button"
+              onClick={() => setTab('nouvelle')}
+              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                tab === 'nouvelle' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Home className="w-4 h-4 shrink-0" />
+              <span>Nouvelle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('mes-livraisons')}
+              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                tab === 'mes-livraisons' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              <Package className="w-4 h-4 shrink-0" />
+              <span className="truncate">Livraisons{activeCount > 0 ? ` (${activeCount})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('profil')}
+              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
+                tab === 'profil' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
+              }`}
+            >
+              <User className="w-4 h-4 shrink-0" />
+              <span>Profil</span>
+            </button>
+          </div>
+        </div>
+      </nav>
     </div>
   );
 }
 
 // ─── Suivi des demandes entreprise du client ─────────────────────────────────
-// Chargées directement (lecture de ses propres demandes) : l’écran montre
-// leur vrai statut au lieu d’un suivi toujours vide. Aucune promesse de
-// priorité n’est faite ici : l’équipe traite la demande et recontacte le client.
 
 function BusinessRequestsFollow() {
   const { state, currentProfile } = useStore();
@@ -369,12 +456,12 @@ function BusinessRequestsFollow() {
   if (!failed && list.length === 0) return null;
   const label = (st: string) => st === 'resolu' ? 'Traitée' : st === 'en_cours' ? 'En cours de traitement' : 'Reçue, en attente de traitement';
   return (
-    <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+    <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
       <div className="flex items-center justify-between">
-        <h3 className="font-black text-neutral-900 flex items-center gap-2">
+        <h3 className="font-display font-extrabold text-ink text-sm flex items-center gap-2">
           <Briefcase className="w-4 h-4 text-brand" /> Tes demandes entreprise
         </h3>
-        <button onClick={() => setNonce((n) => n + 1)} className="text-xs font-black text-brand-dark inline-flex items-center gap-1">
+        <button onClick={() => setNonce((n) => n + 1)} className="text-xs font-bold text-brand-dark inline-flex items-center gap-1">
           <RefreshCw className="w-3.5 h-3.5" /> Actualiser
         </button>
       </div>
@@ -385,12 +472,12 @@ function BusinessRequestsFollow() {
       ) : (
         <div className="space-y-2 mt-3">
           {list.map((b) => (
-            <div key={b.id} className="flex items-center justify-between gap-2 bg-neutral-50 border border-neutral-100 rounded-xl px-3 py-2.5">
+            <div key={b.id} className="flex items-center justify-between gap-2 bg-canvas border border-neutral-200/60 rounded-2xl px-3.5 py-2.5">
               <div className="min-w-0">
-                <div className="text-sm font-bold text-neutral-800 truncate">{b.companyName}</div>
+                <div className="text-sm font-bold text-ink truncate">{b.companyName}</div>
                 <div className="text-[11px] text-neutral-500">Demande du {formatDateTime(b.createdAt)}</div>
               </div>
-              <span className="text-[11px] font-black bg-brand-light text-brand-dark px-2 py-1 rounded-full shrink-0">{label(b.status)}</span>
+              <span className="text-[11px] font-bold bg-peach text-brand-dark px-2.5 py-1 rounded-full shrink-0">{label(b.status)}</span>
             </div>
           ))}
           <p className="text-[11px] text-neutral-400">
@@ -403,21 +490,8 @@ function BusinessRequestsFollow() {
   );
 }
 
-// ─── Demande express (v10) : « Je cherche un livreur » ───────────────────────
-// Parcours court voulu par Marc : la personne indique SA POSITION (départ,
-// posée par le GPS) et LA DESTINATION, voit le prix automatique AVANT
-// l'envoi, et publie. La demande part aux livreurs en ligne abonnés de son
-// secteur (table deliveries, statut 'en_attente' — même moteur que la
-// demande détaillée) ; le premier qui accepte vient à elle et l'appelle.
-// Destinataire : choix explicite « Pour moi / Autre personne » (M19),
-// aucun préremplissage silencieux.
+// ─── Choix Standard / Urgent ──────────────────────────────────────────────────
 
-/**
- * Choix Standard / Urgent avec les DEUX prix affichés avant confirmation.
- * Explications honnêtes : Standard peut être regroupé avec un autre colis
- * dans la même direction ; Urgent = livreur dédié, jamais regroupé,
- * priorité d'attribution. Le prix envoyé est celui du choix.
- */
 function SpeedChoice({
   distanceKm,
   pickup,
@@ -450,7 +524,7 @@ function SpeedChoice({
       <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
         Vitesse de livraison
       </span>
-      <div className="grid grid-cols-2 gap-2 mt-1.5">
+      <div className="grid grid-cols-2 gap-2.5 mt-1.5">
         {options.map((o) => {
           const selected = speed === o.key;
           const price = distanceKm !== null && pickup && dropoff && !calculating
@@ -462,19 +536,19 @@ function SpeedChoice({
               type="button"
               onClick={() => onChange(o.key)}
               aria-pressed={selected}
-              className={`text-left rounded-2xl border-2 p-3 transition ${
+              className={`text-left rounded-3xl border p-3.5 transition ${
                 selected
                   ? o.key === 'urgent'
-                    ? 'border-red-600 bg-red-50'
-                    : 'border-brand bg-orange-50'
-                  : 'border-neutral-200 bg-white'
+                    ? 'border-red-500 bg-red-50/90 shadow-sm'
+                    : 'border-brand bg-peach shadow-sm'
+                  : 'border-neutral-200/90 bg-white'
               }`}
             >
               <span className="flex items-center justify-between gap-1">
-                <span className="font-black text-sm text-neutral-900">{o.title}</span>
-                {selected && <span className="text-[11px] font-black text-brand-dark">✓ Choisi</span>}
+                <span className="font-display font-extrabold text-sm text-ink">{o.title}</span>
+                {selected && <span className="text-[11px] font-bold text-brand-dark">✓ Choisi</span>}
               </span>
-              <span className="block text-xl font-black text-neutral-900 mt-1">
+              <span className="block font-display text-xl font-extrabold text-ink mt-1 tabular-nums">
                 {price !== null ? formatPrice(price) : calculating ? 'Calcul…' : '—'}
               </span>
               <span className="block text-[11px] text-neutral-500 leading-snug mt-1">{o.desc}</span>
@@ -482,7 +556,7 @@ function SpeedChoice({
           );
         })}
       </div>
-      <p className="text-[11px] text-neutral-400 mt-1.5">
+      <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
         {distanceKm !== null && !calculating
           ? `Distance estimée : ${distanceKm.toFixed(1).replace('.', ',')} km — prix final affiché avant confirmation, c’est celui qui sera enregistré. 100 % pour le livreur, aucune commission.`
           : 'Les deux prix s’afficheront dès que le départ et la destination seront placés. Envoi bloqué tant que le prix du choix n’est pas affiché.'}
@@ -490,6 +564,8 @@ function SpeedChoice({
     </div>
   );
 }
+
+// ─── Demande express (v10) : « Je cherche un livreur » ───────────────────────
 
 function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
   const { createDelivery, state, currentProfile, resetCreateDeliveryFingerprint } = useStore();
@@ -517,15 +593,12 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [geoError, setGeoError] = useState<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const [locating, setLocating] = useState(false);
   const [locatingText, setLocatingText] = useState('Localisation en cours…');
-  // Repli si le GPS échoue : focus + défilement vers la saisie du quartier.
   const pickupInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const submitLock = useRef(false);
 
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
-  // Génération anti-course : un libellé async (labelForPoint) ne s'applique
-  // que si rien n'a changé entre-temps (saisie, autre point, ville…).
   const labelGen = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const autoLocated = useRef(false);
 
@@ -537,7 +610,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setGeoError((e) => ({ ...e, [loc.target]: '' }));
     setGeoNote((n) => ({ ...n, [loc.target]: '📍 Localisation partagée appliquée : point exact placé, prix calculé automatiquement.' }));
   };
-  // Ouverture via lien partagé (WhatsApp/Maps/lien SOUTRAMOTOR) : point prérempli.
   useEffect(() => {
     const loc = sharedLocationFromUrl() ?? takeSharedLocation();
     if (loc) {
@@ -561,24 +633,18 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
       if (navigator.share) await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
       else { await navigator.clipboard.writeText(text); setGeoNote((n) => ({ ...n, pickup: '🔗 Lien de ta localisation copié : colle-le dans WhatsApp.' })); }
     } catch (e) {
-      // Annulation par l'utilisateur : rien à dire. Échec réel (copie
-      // refusée, partage indisponible) : le dire, avec le lien à copier.
       if ((e as { name?: string })?.name !== 'AbortError') {
         setGeoNote((n) => ({ ...n, pickup: `Partage impossible sur cet appareil : copie ce lien manuellement — ${link}` }));
       }
     }
   };
 
-  // Hors ville / trop loin : aucun prix affiché avant le refus (avant, le
-  // prix s'affichait puis l'envoi était refusé).
   const distErr = pickup && dropoff ? deliveryDistanceError(cityName, pickup, dropoff) : null;
   const price = distanceKm !== null && pickup && dropoff && !distanceLoading && !distErr
     ? finalPriceForRoute(pickup, dropoff, distanceKm, speed)
     : null;
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
 
-  // Tout changement d’adresse invalide immédiatement le point ET le prix :
-  // jamais d’ancien prix envoyé avec une nouvelle adresse.
   const onLabelChange = (kind: 'pickup' | 'dropoff', value: string) => {
     setPicking(kind);
     labelGen.current[kind] += 1;
@@ -601,11 +667,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setPicking('pickup');
   };
 
-  // « Me localiser » : GPS précis, puis position approximative (Wi-Fi/réseau,
-  // utile sur ordinateur sans GPS) si la cause le permet. En cas d'échec,
-  // message VRAI selon la cause (refus / introuvable / trop lent) affiché
-  // sous le champ de départ, et repli automatique : focus sur la saisie du
-  // quartier (suggestions) — jamais d'impasse.
   const locateMe = async () => {
     if (locating) return;
     setLocating(true);
@@ -619,7 +680,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     if ('failure' in result) {
       setPicking('pickup');
       setGeoError((e) => ({ ...e, pickup: result.failure.message }));
-      // Repli immédiat : curseur dans le champ quartier, suggestions prêtes.
       requestAnimationFrame(() => {
         pickupInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         pickupInputRef.current?.focus({ preventScroll: true });
@@ -640,19 +700,15 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     programmaticLabel.current.pickup = 'Ma position actuelle';
     setPickupLabel('Ma position actuelle');
     void labelForPoint(pos, 'Ma position actuelle').then((label) => {
-      if (labelGen.current.pickup !== gen) return; // saisie/point changé entre-temps
+      if (labelGen.current.pickup !== gen) return;
       programmaticLabel.current.pickup = label;
       setPickupLabel(label);
     });
     setPicking('dropoff');
   };
 
-  // GPS demandé uniquement sur toucher de « Me localiser », avec
-  // l'explication affichée à côté du bouton (pas de demande surprise
-  // à l'ouverture de l'écran).
   void autoLocated;
 
-  // Géocodage des adresses tapées : échec VISIBLE, point effacé, prix bloqué.
   useEffect(() => {
     const value = pickupLabel.trim();
     if (!value || programmaticLabel.current.pickup === pickupLabel) return;
@@ -704,8 +760,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     return () => { cancelled = true; clearTimeout(t); };
   }, [dropoffLabel, cityName]);
 
-  // Distance routière + prix automatique : l’ancien prix disparaît dès que
-  // les points changent, et l’envoi reste bloqué pendant le calcul.
   useEffect(() => {
     if (!pickup || !dropoff) {
       setDistanceKm(null);
@@ -729,7 +783,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
     const kind = picking;
     if (kind === 'pickup') { setPickup(pos); setPicking('dropoff'); }
     else setDropoff(pos);
-    // Libellé toujours aligné sur le point touché (anti-course par génération).
     const gen = ++labelGen.current[kind];
     programmaticLabel.current[kind] = 'Point indiqué sur la carte';
     if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
@@ -781,7 +834,6 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
         recipientName: recipientName.trim(),
         recipientPhone: normalizeCiPhone(recipientPhone) ?? recipientPhone,
       });
-      // C-2 : formulaire effacé + confirmation, jamais de renvoi doublon.
       setPickup(null); setDropoff(null); setPickupLabel(''); setDropoffLabel('');
       setParcel(''); setRecipientMode(null); setRecipientName(''); setRecipientPhone('');
       setDistanceKm(null); setSpeed('standard'); setGeoNote({ pickup: '', dropoff: '' });
@@ -799,7 +851,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   const markers = [
     ...(pickup ? [{ id: 'p', pos: pickup, kind: 'pickup' as const, label: 'Ta position (départ)', draggable: true }] : []),
@@ -819,180 +871,187 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   }
   return (
     <div className="space-y-4">
-      <div className="bg-neutral-950 rounded-2xl p-4">
-        <p className="text-white font-black flex items-center gap-2">
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <p className="font-display text-white font-extrabold flex items-center gap-2">
           <Rocket className="w-5 h-5 text-brand" /> Je cherche un livreur
         </p>
-        <p className="text-neutral-400 text-xs mt-1 leading-relaxed">
+        <p className="text-neutral-400 text-xs mt-1.5 leading-relaxed">
           Indique où tu es et où la livraison doit arriver : ta demande est proposée
           d’abord aux livreurs abonnés en ligne les plus proches de toi, puis élargie
           si besoin. Le livreur qui accepte vient vers toi et t’appelle.
         </p>
       </div>
 
-      <div>
-        <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ville</label>
-        <div className="flex flex-wrap gap-1.5 mt-1.5">
-          {CITIES.map((c) => (
-            <button
-              key={c.name}
-              onClick={() => onCityChange(c.name)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold ${cityName === c.name ? 'bg-brand text-white' : 'bg-neutral-100 text-neutral-600'}`}
-            >
-              {c.name}
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-4">
+        <div>
+          <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ville</label>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {CITIES.map((c) => (
+              <button
+                key={c.name}
+                onClick={() => onCityChange(c.name)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${cityName === c.name ? 'bg-brand text-white shadow-sm' : 'bg-canvas text-neutral-600 hover:text-ink'}`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-1.5">Changer de ville efface les points placés : replace-les dans la nouvelle ville.</p>
+        </div>
+
+        <div>
+          <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">1. Ta position (départ)</span>
+          <button
+            onClick={() => void locateMe()}
+            disabled={locating}
+            className="w-full mt-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-bold py-3 px-4 rounded-full flex items-center justify-center gap-2 transition text-sm text-center leading-tight"
+          >
+            {locating ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <LocateFixed className="w-4 h-4 shrink-0 text-brand" />}
+            {locating ? locatingText : '📍 Me localiser'}
+          </button>
+          <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+            « Me localiser » demande l’autorisation de localisation pour placer ton point de départ
+            automatiquement. Sur ordinateur (souvent sans GPS), la position peut être approximative
+            ou introuvable : dans ce cas, tape ton quartier ci-dessous ou touche la carte, sans GPS.
+          </p>
+          <div className="mt-2.5">
+            <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
+              onChange={(v) => onLabelChange('pickup', v)} onSelect={selectPlace('pickup')}
+              onSharedLocation={applyShared}
+              placeholder="Tape ta rue / ton quartier (ex. Yopougon…) ou colle un lien de localisation"
+              className={inputCls} />
+          </div>
+          {pickup && (
+            <button type="button" onClick={() => void shareMyLocation()}
+              className="mt-2 w-full bg-canvas border border-neutral-200 text-ink font-bold py-2.5 rounded-full text-xs">
+              🔗 Partager ma localisation (WhatsApp…)
             </button>
-          ))}
+          )}
+          <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({pickupLabel.length}/200).</p>
+          {geocoding === 'pickup' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
+          {geoNote.pickup && <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2 mt-1">{geoNote.pickup}</p>}
+          {geoError.pickup && <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2 mt-1 leading-relaxed">{geoError.pickup}</p>}
         </div>
-        <p className="text-[11px] text-neutral-400 mt-1">Changer de ville efface les points placés : replace-les dans la nouvelle ville.</p>
-      </div>
 
-      <div>
-        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">1. Ta position (départ)</span>
-        <button
-          onClick={() => void locateMe()}
-          disabled={locating}
-          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 px-2 rounded-2xl flex items-center justify-center gap-2 transition text-center leading-tight"
-        >
-          {locating ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <LocateFixed className="w-5 h-5 shrink-0" />}
-          {locating ? locatingText : '📍 Me localiser'}
-        </button>
-        <p className="text-[11px] text-neutral-400 mt-1">
-          « Me localiser » demande l’autorisation de localisation pour placer ton point de départ
-          automatiquement. Sur ordinateur (souvent sans GPS), la position peut être approximative
-          ou introuvable : dans ce cas, tape ton quartier ci-dessous ou touche la carte, sans GPS.
-        </p>
-        <div className="mt-2">
-          <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
-            onChange={(v) => onLabelChange('pickup', v)} onSelect={selectPlace('pickup')}
-            onSharedLocation={applyShared}
-            placeholder="Tape ta rue / ton quartier (ex. Yopougon…) ou colle un lien de localisation"
-            className={inputCls} />
+        <div>
+          <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">2. Où la livraison doit arriver</span>
+          <div className="mt-1.5">
+            <AddressAutocomplete value={dropoffLabel} city={cityName}
+              onChange={(v) => onLabelChange('dropoff', v)} onSelect={selectPlace('dropoff')}
+              onSharedLocation={(loc) => applyShared({ ...loc, target: 'dropoff' })}
+              placeholder="Tape la rue / le quartier de destination, ou colle un lien de localisation"
+              className={inputCls} />
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({dropoffLabel.length}/200).</p>
+          {geocoding === 'dropoff' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
+          {geoNote.dropoff && <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2 mt-1">{geoNote.dropoff}</p>}
+          {geoError.dropoff && <p className="text-xs font-semibold text-red-600 mt-1">{geoError.dropoff}</p>}
         </div>
-        {pickup && (
-          <button type="button" onClick={() => void shareMyLocation()}
-            className="mt-2 w-full bg-white border-2 border-neutral-200 text-neutral-800 font-black py-2.5 rounded-2xl text-sm">
-            🔗 Partager ma localisation (WhatsApp…)
-          </button>
-        )}
-        <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({pickupLabel.length}/200).</p>
-        {geocoding === 'pickup' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
-        {geoNote.pickup && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.pickup}</p>}
-        {geoError.pickup && <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-1 leading-relaxed">{geoError.pickup}</p>}
-      </div>
 
-      <div>
-        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">2. Où la livraison doit arriver</span>
-        <div className="mt-1.5">
-          <AddressAutocomplete value={dropoffLabel} city={cityName}
-            onChange={(v) => onLabelChange('dropoff', v)} onSelect={selectPlace('dropoff')}
-            onSharedLocation={(loc) => applyShared({ ...loc, target: 'dropoff' })}
-            placeholder="Tape la rue / le quartier de destination, ou colle un lien de localisation"
-            className={inputCls} />
+        <div>
+          <div className="grid grid-cols-2 gap-2 mb-2">
+            <button
+              onClick={() => setPicking('pickup')}
+              className={`py-2 rounded-full text-xs font-bold border transition ${picking === 'pickup' ? 'border-ink bg-ink text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
+            >
+              📦 Départ {pickup ? '✓' : ''}
+            </button>
+            <button
+              onClick={() => setPicking('dropoff')}
+              className={`py-2 rounded-full text-xs font-bold border transition ${picking === 'dropoff' ? 'border-brand bg-brand text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
+            >
+              📍 Destination {dropoff ? '✓' : ''}
+            </button>
+          </div>
+          <MapView
+            center={city.center}
+            zoom={city.zoom}
+            markers={markers}
+            route={pickup && dropoff ? [pickup, dropoff] : null}
+            onClick={placeByTap}
+            onMarkerDragEnd={(id, pos) => {
+              setDistanceKm(null);
+              const kind = id === 'p' ? 'pickup' : 'dropoff';
+              if (kind === 'pickup') setPickup(pos);
+              else setDropoff(pos);
+              const gen = ++labelGen.current[kind];
+              programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+              if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+              else setDropoffLabel('Point indiqué sur la carte');
+              void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+                if (labelGen.current[kind] !== gen) return;
+                programmaticLabel.current[kind] = label;
+                if (kind === 'pickup') setPickupLabel(label);
+                else setDropoffLabel(label);
+              });
+            }}
+            height={200}
+          />
+          <p className="text-[11px] text-neutral-400 mt-1.5">Touchez la carte pour placer un point, ou glissez les marqueurs pour les ajuster.</p>
         </div>
-        <p className="text-[11px] text-neutral-400 mt-1">Adresse : 200 caractères maximum ({dropoffLabel.length}/200).</p>
-        {geocoding === 'dropoff' && <p className="text-xs font-medium text-neutral-500 mt-1">Recherche du lieu sur la carte…</p>}
-        {geoNote.dropoff && <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-1">{geoNote.dropoff}</p>}
-        {geoError.dropoff && <p className="text-xs font-semibold text-red-600 mt-1">{geoError.dropoff}</p>}
-      </div>
 
-      <div>
-        <div className="grid grid-cols-2 gap-2 mb-2">
-          <button
-            onClick={() => setPicking('pickup')}
-            className={`py-2 rounded-xl text-sm font-bold border-2 ${picking === 'pickup' ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 text-neutral-600'}`}
-          >
-            📦 Départ {pickup ? '✓' : ''}
-          </button>
-          <button
-            onClick={() => setPicking('dropoff')}
-            className={`py-2 rounded-xl text-sm font-bold border-2 ${picking === 'dropoff' ? 'border-brand bg-brand text-white' : 'border-neutral-200 text-neutral-600'}`}
-          >
-            📍 Destination {dropoff ? '✓' : ''}
-          </button>
+        <div>
+          <input
+            value={parcel} maxLength={300}
+            onChange={(e) => setParcel(e.target.value)}
+            placeholder="Qu’est-ce qu’il faut livrer ? (ex. documents, repas, petit carton…)"
+            className={inputCls}
+          />
+          <p className="text-[11px] text-neutral-400 mt-1">Description : 300 caractères maximum ({parcel.length}/300).</p>
         </div>
-        <MapView
-          center={city.center}
-          zoom={city.zoom}
-          markers={markers}
-          route={pickup && dropoff ? [pickup, dropoff] : null}
-          onClick={placeByTap}
-          onMarkerDragEnd={(id, pos) => {
-            setDistanceKm(null);
-            const kind = id === 'p' ? 'pickup' : 'dropoff';
-            if (kind === 'pickup') setPickup(pos);
-            else setDropoff(pos);
-            // Libellé aligné sur le marqueur déplacé (pas de divergence
-            // silencieuse entre l'adresse écrite et le point envoyé).
-            const gen = ++labelGen.current[kind];
-            programmaticLabel.current[kind] = 'Point indiqué sur la carte';
-            if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
-            else setDropoffLabel('Point indiqué sur la carte');
-            void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
-              if (labelGen.current[kind] !== gen) return;
-              programmaticLabel.current[kind] = label;
-              if (kind === 'pickup') setPickupLabel(label);
-              else setDropoffLabel(label);
-            });
+
+        <RecipientChoice
+          mode={recipientMode}
+          onMode={(m) => {
+            setRecipientMode(m);
+            if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
+            else { setRecipientName(''); setRecipientPhone(''); }
           }}
-          height={200}
+          name={recipientName} phone={recipientPhone}
+          onName={setRecipientName} onPhone={setRecipientPhone}
+          myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
+          inputCls={inputCls}
         />
-        <p className="text-[11px] text-neutral-400 mt-1">Touchez la carte pour placer un point, ou glissez les marqueurs pour les ajuster.</p>
-      </div>
 
-      <div>
-        <input
-          value={parcel} maxLength={300}
-          onChange={(e) => setParcel(e.target.value)}
-          placeholder="Qu’est-ce qu’il faut livrer ? (ex. documents, repas, petit carton…)"
-          className={inputCls}
+        <SpeedChoice
+          distanceKm={distErr ? null : distanceKm}
+          pickup={pickup}
+          dropoff={dropoff}
+          speed={speed}
+          onChange={setSpeed}
+          calculating={distanceLoading || Boolean(geocoding)}
         />
-        <p className="text-[11px] text-neutral-400 mt-1">Description : 300 caractères maximum ({parcel.length}/300).</p>
       </div>
-      <RecipientChoice
-        mode={recipientMode}
-        onMode={(m) => {
-          setRecipientMode(m);
-          if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
-          else { setRecipientName(''); setRecipientPhone(''); }
-        }}
-        name={recipientName} phone={recipientPhone}
-        onName={setRecipientName} onPhone={setRecipientPhone}
-        myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
-        inputCls={inputCls}
-      />
-
-      <SpeedChoice
-        distanceKm={distErr ? null : distanceKm}
-        pickup={pickup}
-        dropoff={dropoff}
-        speed={speed}
-        onChange={setSpeed}
-        calculating={distanceLoading || Boolean(geocoding)}
-      />
 
       {distErr && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5">
           {distErr} Aucun prix n’est calculé tant que les points ne sont pas dans la ville choisie.
         </p>
       )}
       {identical && pickup && dropoff && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5">
           Le départ et la destination sont au même endroit : corrige l’une des deux adresses pour envoyer ta demande.
         </p>
       )}
       {missing.length > 0 && (
-        <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5">
           Pour envoyer, complétez : {missing.join(', ')}.
         </p>
       )}
-      {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
+      {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
 
       <button
         onClick={() => void submit()}
         disabled={!canSubmit}
-        className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl flex items-center justify-center gap-2 transition"
+        className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold p-1.5 pr-5 rounded-full flex items-center justify-between gap-2 transition shadow-lg"
       >
-        <Rocket className="w-5 h-5" /> {sending ? 'Envoi…' : price !== null ? `Envoyer ma demande — ${formatPrice(price)}` : 'Envoyer ma demande'}
+        <span className="w-10 h-10 rounded-full bg-white text-brand flex items-center justify-center shrink-0">
+          <Rocket className="w-5 h-5" />
+        </span>
+        <span className="font-display font-extrabold text-sm sm:text-base tabular-nums">
+          {sending ? 'Envoi…' : price !== null ? `Envoyer ma demande — ${formatPrice(price)}` : 'Envoyer ma demande'}
+        </span>
+        <ArrowRight className="w-5 h-5 shrink-0" />
       </button>
       <p className="text-[11px] text-neutral-400 text-center">
         Un code de confirmation à 6 chiffres sécurisera la remise du colis au destinataire.
@@ -1001,13 +1060,7 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   );
 }
 
-// ─── Formulaire de création : points automatiques + prix automatique ────────
-// - Bouton « Me localiser » : le GPS pose le point de retrait tout seul.
-// - Les adresses tapées sont géocodées (dictionnaire d'Abidjan + Nominatim) :
-//   l'application place les points elle-même sur la carte.
-// - Le toucher sur la carte et le glisser des marqueurs restent possibles.
-// - Le PRIX est calculé par l'application selon la distance routière
-//   (voir lib/geo.ts) — le client ne choisit plus le prix.
+// ─── Formulaire de création détaillée ────────────────────────────────────────
 
 type GeoHint = { kind: 'idle' | 'searching' | 'found' | 'notfound' | 'error'; text: string };
 const IDLE_HINT: GeoHint = { kind: 'idle', text: '' };
@@ -1035,7 +1088,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [distanceLoading, setDistanceLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locatingText, setLocatingText] = useState('Localisation en cours…');
-  // Repli si le GPS échoue : focus + défilement vers la saisie du quartier.
   const pickupInputRef = useRef<HTMLInputElement>(null);
   const [pickupHint, setPickupHint] = useState<GeoHint>(IDLE_HINT);
   const [dropoffHint, setDropoffHint] = useState<GeoHint>(IDLE_HINT);
@@ -1044,10 +1096,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [sending, setSending] = useState(false);
   const submitLock = useRef(false);
 
-  // Libellés posés par le code (GPS, carte) : à ne pas re-géocoder en boucle.
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
-  // Génération anti-course : un libellé async (labelForPoint) ne s'applique
-  // que si rien n'a changé entre-temps (saisie, autre point, ville…).
   const labelGen = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
   const autoLocated = useRef(false);
   const focusNonce = useRef(0);
@@ -1059,8 +1108,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const identical = samePlace(pickup, dropoff, pickupLabel, dropoffLabel);
   const searching = pickupHint.kind === 'searching' || dropoffHint.kind === 'searching';
 
-  // Tout changement d’adresse invalide point + prix ; changer de ville
-  // efface les points (ils appartenaient à l’ancienne ville).
   const onLabelChange = (kind: 'pickup' | 'dropoff', value: string) => {
     setPicking(kind);
     labelGen.current[kind] += 1;
@@ -1085,11 +1132,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setFocus({ pos, nonce: focusNonce.current });
   };
 
-  // ── Géolocalisation : pose le point de retrait automatiquement ────────────
-  // GPS précis, puis position approximative (Wi-Fi/réseau, utile sur
-  // ordinateur sans GPS) si la cause le permet. En cas d'échec, message
-  // VRAI selon la cause (refus / introuvable / trop lent) et repli
-  // automatique : focus sur la saisie du quartier — jamais d'impasse.
   const locateMe = async () => {
     if (locating) return;
     setLocating(true);
@@ -1130,13 +1172,8 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     setPicking('dropoff');
   };
 
-  // Tentative automatique à l'ouverture de l'écran (sans bloquer si refusée).
-  // GPS demandé uniquement sur toucher de « Me localiser », avec
-  // l'explication affichée à côté du bouton (pas de demande surprise
-  // à l'ouverture de l'écran).
   void autoLocated;
 
-  // ── Géocodage des adresses tapées (debounce 600 ms) ───────────────────────
   const geocodeField = (
     kind: 'pickup' | 'dropoff',
     label: string,
@@ -1149,7 +1186,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       setHint(IDLE_HINT);
       return;
     }
-    if (programmaticLabel.current[kind] === label) return; // posé par le code
+    if (programmaticLabel.current[kind] === label) return;
     setHint({ kind: 'searching', text: 'Recherche du lieu sur la carte…' });
     let cancelled = false;
     const t = setTimeout(() => {
@@ -1191,7 +1228,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     [dropoffLabel, cityName],
   );
 
-  // ── Distance routière + prix automatique ──────────────────────────────────
   useEffect(() => {
     if (!pickup || !dropoff) {
       setDistanceKm(null);
@@ -1211,9 +1247,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     };
   }, [pickup, dropoff]);
 
-  // Adresse favorite en un toucher (lot V4) : remplit le champ ; si elle a
-  // un point GPS, le point est posé directement, sinon le géocodage habituel
-  // prend le relais à partir du texte.
   const applySavedAddress = (kind: 'pickup' | 'dropoff', addr: SavedAddress) => {
     if (kind === 'pickup') setPicking('pickup');
     else setPicking('dropoff');
@@ -1225,8 +1258,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       return;
     }
     if (addr.city !== cityName) {
-      // Géocodage/point dans LA ville de l'adresse favorite (M10) :
-      // la course bascule dans cette ville, l'autre point est effacé.
       setCityName(addr.city);
       setDistanceKm(null);
       if (kind === 'pickup') { setDropoff(null); setDropoffLabel(''); programmaticLabel.current.dropoff = ''; setDropoffHint(IDLE_HINT); }
@@ -1258,7 +1289,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
           <button
             key={`${kind}-${a.id}`}
             onClick={() => applySavedAddress(kind, a)}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 hover:bg-brand-light text-neutral-600 text-[11px] font-bold transition"
+            className="flex items-center gap-1 px-3 py-1 rounded-full bg-canvas hover:bg-peach text-neutral-600 text-[11px] font-bold transition"
           >
             {a.label === 'Maison' ? <Home className="w-3 h-3" /> : a.label === 'Bureau' ? <Briefcase className="w-3 h-3" /> : <MapPin className="w-3 h-3" />}
             {a.label}{a.city ? ` · ${a.city}` : ' · ville à préciser'}
@@ -1272,13 +1303,9 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
     ...(dropoff ? [{ id: 'd', pos: dropoff, kind: 'dropoff' as const, label: 'Point de livraison (glissez pour ajuster)', draggable: true }] : []),
   ];
 
-  // Point posé au toucher sur la carte : on remplit le libellé si vide.
   const placeByTap = (kind: 'pickup' | 'dropoff', pos: LatLng) => {
     if (kind === 'pickup') setPickup(pos);
     else setDropoff(pos);
-    // Libellé TOUJOURS réaligné sur le point touché : avant, un ancien
-    // libellé non vide restait avec le nouveau point (divergence
-    // libellé/point envoyée au livreur).
     const gen = ++labelGen.current[kind];
     programmaticLabel.current[kind] = 'Point indiqué sur la carte';
     if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
@@ -1350,7 +1377,7 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   const hintCls = (h: GeoHint) =>
     h.kind === 'found'
@@ -1372,183 +1399,189 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
   }
   return (
     <div className="space-y-4">
-      <div>
-        <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ville</label>
-        <div className="flex flex-wrap gap-1.5 mt-1.5">
-          {CITIES.map((c) => (
-            <button
-              key={c.name}
-              onClick={() => onCityChange(c.name)}
-              className={`px-3 py-1.5 rounded-full text-xs font-bold ${cityName === c.name ? 'bg-brand text-white' : 'bg-neutral-100 text-neutral-600'}`}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-        <p className="text-[11px] text-neutral-400 mt-1">Changer de ville efface les points placés : replace-les dans la nouvelle ville.</p>
-      </div>
-
-      <div>
-        <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
-          1. Point de retrait : laisse l’application te localiser
-        </span>
-        <button
-          onClick={() => void locateMe()}
-          disabled={locating}
-          className="w-full mt-1.5 bg-neutral-900 hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-black py-3 px-2 rounded-2xl flex items-center justify-center gap-2 transition text-center leading-tight"
-        >
-          {locating ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <LocateFixed className="w-5 h-5 shrink-0" />}
-          {locating ? locatingText : '📍 Me localiser (point de retrait automatique)'}
-        </button>
-        <p className="text-[11px] text-neutral-400 mt-1">
-          Sur ordinateur (souvent sans GPS), la position peut être approximative ou introuvable :
-          tapez alors simplement le quartier de départ et de destination ci-dessous, les points se
-          placent tout seuls sur la carte — ou touchez la carte pour placer le point.
-        </p>
-
-        <div className="grid grid-cols-2 gap-2 mt-3 mb-2">
-          <button
-            onClick={() => setPicking('pickup')}
-            className={`py-2 rounded-xl text-sm font-bold border-2 ${picking === 'pickup' ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 text-neutral-600'}`}
-          >
-            📦 Retrait {pickup ? '✓' : ''}
-          </button>
-          <button
-            onClick={() => setPicking('dropoff')}
-            className={`py-2 rounded-xl text-sm font-bold border-2 ${picking === 'dropoff' ? 'border-brand bg-brand text-white' : 'border-neutral-200 text-neutral-600'}`}
-          >
-            📍 Livraison {dropoff ? '✓' : ''}
-          </button>
-        </div>
-        <MapView
-          center={city.center}
-          zoom={city.zoom}
-          markers={markers}
-          route={pickup && dropoff ? [pickup, dropoff] : null}
-          focus={focus}
-          onClick={(pos) => {
-            if (picking === 'pickup') {
-              placeByTap('pickup', pos);
-              setPicking('dropoff');
-            } else {
-              placeByTap('dropoff', pos);
-            }
-          }}
-          onMarkerDragEnd={(id, pos) => {
-            setDistanceKm(null);
-            const kind = id === 'p' ? 'pickup' : 'dropoff';
-            if (kind === 'pickup') setPickup(pos);
-            else setDropoff(pos);
-            // Libellé aligné sur le marqueur déplacé (pas de divergence
-            // silencieuse entre l'adresse écrite et le point envoyé).
-            const gen = ++labelGen.current[kind];
-            programmaticLabel.current[kind] = 'Point indiqué sur la carte';
-            if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
-            else setDropoffLabel('Point indiqué sur la carte');
-            void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
-              if (labelGen.current[kind] !== gen) return;
-              programmaticLabel.current[kind] = label;
-              if (kind === 'pickup') setPickupLabel(label);
-              else setDropoffLabel(label);
-            });
-          }}
-          height={280}
-        />
-        {(pickup || dropoff) && (
-          <button
-            onClick={() => {
-              setPickup(null);
-              setDropoff(null);
-              setDistanceKm(null);
-              setPickupHint(IDLE_HINT);
-              setDropoffHint(IDLE_HINT);
-              setPicking('pickup');
-              programmaticLabel.current = { pickup: '', dropoff: '' };
-            }}
-            className="mt-1.5 text-xs font-semibold text-neutral-500 flex items-center gap-1"
-          >
-            <X className="w-3.5 h-3.5" /> Effacer les points
-          </button>
-        )}
-      </div>
-
-      <div className="space-y-3">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-4">
         <div>
-          <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
-            onChange={(v) => onLabelChange('pickup', v)}
-            onSelect={(label, point) => { programmaticLabel.current.pickup = label; setPickup(point); setPickupLabel(label); focusOn(point); setPickupHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); setPicking('dropoff'); }}
-            onSharedLocation={(loc) => { programmaticLabel.current.pickup = loc.label ?? 'Localisation partagée'; setPickup(loc.point); setPickupLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
-            placeholder="Adresse de départ : tape ta rue (ex. Yopougon…) ou colle un lien"
-            className={inputCls} />
-          {savedChips('pickup')}
-          {pickupHint.text && (
-            <p className={pickupHint.kind === 'error'
-              ? 'text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-1 leading-relaxed'
-              : `text-xs font-medium mt-1 ${hintCls(pickupHint)}`}>
-              {pickupHint.text}
-            </p>
+          <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ville</label>
+          <div className="flex flex-wrap gap-1.5 mt-1.5">
+            {CITIES.map((c) => (
+              <button
+                key={c.name}
+                onClick={() => onCityChange(c.name)}
+                className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition ${cityName === c.name ? 'bg-brand text-white shadow-sm' : 'bg-canvas text-neutral-600 hover:text-ink'}`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-1.5">Changer de ville efface les points placés : replace-les dans la nouvelle ville.</p>
+        </div>
+
+        <div>
+          <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
+            1. Point de retrait : laisse l’application te localiser
+          </span>
+          <button
+            onClick={() => void locateMe()}
+            disabled={locating}
+            className="w-full mt-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-bold py-3 px-4 rounded-full flex items-center justify-center gap-2 transition text-sm text-center leading-tight"
+          >
+            {locating ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <LocateFixed className="w-4 h-4 shrink-0 text-brand" />}
+            {locating ? locatingText : '📍 Me localiser (point de retrait automatique)'}
+          </button>
+          <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+            Sur ordinateur (souvent sans GPS), la position peut être approximative ou introuvable :
+            tapez alors simplement le quartier de départ et de destination ci-dessous, les points se
+            placent tout seuls sur la carte — ou touchez la carte pour placer le point.
+          </p>
+
+          <div className="grid grid-cols-2 gap-2 mt-3 mb-2">
+            <button
+              onClick={() => setPicking('pickup')}
+              className={`py-2 rounded-full text-xs font-bold border transition ${picking === 'pickup' ? 'border-ink bg-ink text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
+            >
+              📦 Retrait {pickup ? '✓' : ''}
+            </button>
+            <button
+              onClick={() => setPicking('dropoff')}
+              className={`py-2 rounded-full text-xs font-bold border transition ${picking === 'dropoff' ? 'border-brand bg-brand text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
+            >
+              📍 Livraison {dropoff ? '✓' : ''}
+            </button>
+          </div>
+          <MapView
+            center={city.center}
+            zoom={city.zoom}
+            markers={markers}
+            route={pickup && dropoff ? [pickup, dropoff] : null}
+            focus={focus}
+            onClick={(pos) => {
+              if (picking === 'pickup') {
+                placeByTap('pickup', pos);
+                setPicking('dropoff');
+              } else {
+                placeByTap('dropoff', pos);
+              }
+            }}
+            onMarkerDragEnd={(id, pos) => {
+              setDistanceKm(null);
+              const kind = id === 'p' ? 'pickup' : 'dropoff';
+              if (kind === 'pickup') setPickup(pos);
+              else setDropoff(pos);
+              const gen = ++labelGen.current[kind];
+              programmaticLabel.current[kind] = 'Point indiqué sur la carte';
+              if (kind === 'pickup') setPickupLabel('Point indiqué sur la carte');
+              else setDropoffLabel('Point indiqué sur la carte');
+              void labelForPoint(pos, 'Point indiqué sur la carte').then((label) => {
+                if (labelGen.current[kind] !== gen) return;
+                programmaticLabel.current[kind] = label;
+                if (kind === 'pickup') setPickupLabel(label);
+                else setDropoffLabel(label);
+              });
+            }}
+            height={280}
+          />
+          {(pickup || dropoff) && (
+            <button
+              onClick={() => {
+                setPickup(null);
+                setDropoff(null);
+                setDistanceKm(null);
+                setPickupHint(IDLE_HINT);
+                setDropoffHint(IDLE_HINT);
+                setPicking('pickup');
+                programmaticLabel.current = { pickup: '', dropoff: '' };
+              }}
+              className="mt-2 text-xs font-semibold text-neutral-500 flex items-center gap-1"
+            >
+              <X className="w-3.5 h-3.5" /> Effacer les points
+            </button>
           )}
         </div>
-        <div>
-          <AddressAutocomplete value={dropoffLabel} city={cityName}
-            onChange={(v) => onLabelChange('dropoff', v)}
-            onSelect={(label, point) => { programmaticLabel.current.dropoff = label; setDropoff(point); setDropoffLabel(label); focusOn(point); setDropoffHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); }}
-            onSharedLocation={(loc) => { programmaticLabel.current.dropoff = loc.label ?? 'Localisation partagée'; setDropoff(loc.point); setDropoffLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
-            placeholder="Adresse de destination : tape la rue ou colle un lien de localisation"
-            className={inputCls} />
-          {savedChips('dropoff')}
-          {dropoffHint.text && <p className={`text-xs font-medium mt-1 ${hintCls(dropoffHint)}`}>{dropoffHint.text}</p>}
+
+        <div className="space-y-3">
+          <div>
+            <AddressAutocomplete value={pickupLabel} city={cityName} inputRef={pickupInputRef}
+              onChange={(v) => onLabelChange('pickup', v)}
+              onSelect={(label, point) => { programmaticLabel.current.pickup = label; setPickup(point); setPickupLabel(label); focusOn(point); setPickupHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); setPicking('dropoff'); }}
+              onSharedLocation={(loc) => { programmaticLabel.current.pickup = loc.label ?? 'Localisation partagée'; setPickup(loc.point); setPickupLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
+              placeholder="Adresse de départ : tape ta rue (ex. Yopougon…) ou colle un lien"
+              className={inputCls} />
+            {savedChips('pickup')}
+            {pickupHint.text && (
+              <p className={pickupHint.kind === 'error'
+                ? 'text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2 mt-1.5 leading-relaxed'
+                : `text-xs font-medium mt-1.5 ${hintCls(pickupHint)}`}>
+                {pickupHint.text}
+              </p>
+            )}
+          </div>
+          <div>
+            <AddressAutocomplete value={dropoffLabel} city={cityName}
+              onChange={(v) => onLabelChange('dropoff', v)}
+              onSelect={(label, point) => { programmaticLabel.current.dropoff = label; setDropoff(point); setDropoffLabel(label); focusOn(point); setDropoffHint({ kind: 'found', text: '✓ Adresse choisie, point exact placé.' }); }}
+              onSharedLocation={(loc) => { programmaticLabel.current.dropoff = loc.label ?? 'Localisation partagée'; setDropoff(loc.point); setDropoffLabel(loc.label ?? 'Localisation partagée'); focusOn(loc.point); }}
+              placeholder="Adresse de destination : tape la rue ou colle un lien de localisation"
+              className={inputCls} />
+            {savedChips('dropoff')}
+            {dropoffHint.text && <p className={`text-xs font-medium mt-1.5 ${hintCls(dropoffHint)}`}>{dropoffHint.text}</p>}
+          </div>
+          <div>
+            <input value={parcel} maxLength={300} onChange={(e) => setParcel(e.target.value)} placeholder="Description du colis (ex. documents, repas, carton 3 kg)…" className={inputCls} />
+            <p className="text-[11px] text-neutral-400 mt-1">Adresses : 200 caractères max · description : 300 max ({parcel.length}/300).</p>
+          </div>
+          <RecipientChoice
+            mode={recipientMode}
+            onMode={(m) => {
+              setRecipientMode(m);
+              if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
+              else { setRecipientName(''); setRecipientPhone(''); }
+            }}
+            name={recipientName} phone={recipientPhone}
+            onName={setRecipientName} onPhone={setRecipientPhone}
+            myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
+            inputCls={inputCls}
+          />
         </div>
-        <div>
-          <input value={parcel} maxLength={300} onChange={(e) => setParcel(e.target.value)} placeholder="Description du colis (ex. documents, repas, carton 3 kg)…" className={inputCls} />
-          <p className="text-[11px] text-neutral-400 mt-1">Adresses : 200 caractères max · description : 300 max ({parcel.length}/300).</p>
-        </div>
-        <RecipientChoice
-          mode={recipientMode}
-          onMode={(m) => {
-            setRecipientMode(m);
-            if (m === 'me') { setRecipientName(currentProfile?.name ?? ''); setRecipientPhone(currentProfile?.phone ?? ''); }
-            else { setRecipientName(''); setRecipientPhone(''); }
-          }}
-          name={recipientName} phone={recipientPhone}
-          onName={setRecipientName} onPhone={setRecipientPhone}
-          myName={currentProfile?.name ?? ''} myPhone={currentProfile?.phone ?? ''}
-          inputCls={inputCls}
+
+        <SpeedChoice
+          distanceKm={distErr ? null : distanceKm}
+          pickup={pickup}
+          dropoff={dropoff}
+          speed={speed}
+          onChange={setSpeed}
+          calculating={distanceLoading || searching}
         />
       </div>
 
-      <SpeedChoice
-        distanceKm={distErr ? null : distanceKm}
-        pickup={pickup}
-        dropoff={dropoff}
-        speed={speed}
-        onChange={setSpeed}
-        calculating={distanceLoading || searching}
-      />
-
       {distErr && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5">
           {distErr} Aucun prix n’est calculé tant que les points ne sont pas dans la ville choisie.
         </p>
       )}
       {identical && pickup && dropoff && (
-        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5">
           Le départ et la destination sont au même endroit : corrige l’une des deux adresses pour publier ta demande.
         </p>
       )}
       {missing.length > 0 && (
-        <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+        <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5">
           Pour publier, complète : {missing.join(', ')}.
         </p>
       )}
-      {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
+      {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
 
       <button
         onClick={() => void submit()}
         disabled={!canSubmit}
-        className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl flex items-center justify-center gap-2 transition"
+        className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold p-1.5 pr-5 rounded-full flex items-center justify-between gap-2 transition shadow-lg"
       >
-        <Plus className="w-5 h-5" /> {sending ? 'Publication…' : price !== null ? `Publier ma demande — ${formatPrice(price)}` : 'Publier ma demande'}
+        <span className="w-10 h-10 rounded-full bg-white text-brand flex items-center justify-center shrink-0">
+          <Plus className="w-5 h-5" />
+        </span>
+        <span className="font-display font-extrabold text-sm sm:text-base tabular-nums">
+          {sending ? 'Publication…' : price !== null ? `Publier ma demande — ${formatPrice(price)}` : 'Publier ma demande'}
+        </span>
+        <ArrowRight className="w-5 h-5 shrink-0" />
       </button>
       <p className="text-[11px] text-neutral-400 text-center flex items-center justify-center gap-1">
         <MapPin className="w-3 h-3" /> Un code de confirmation à 6 chiffres sera généré pour sécuriser la remise du colis.
