@@ -23,7 +23,7 @@ import { refreshPushRegistration } from './lib/push';
 function ConfigMissingScreen() {
   return (
     <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-6 text-center">
-      <Logo light />
+      <Logo />
       <div className="bg-neutral-900 rounded-3xl p-6 mt-8 max-w-sm">
         <ServerOff className="w-10 h-10 mx-auto text-brand" />
         <h1 className="text-white font-black text-lg mt-3">Configuration serveur manquante</h1>
@@ -298,13 +298,13 @@ function Shell() {
     <div className="min-h-screen bg-neutral-50">
       <div className="w-full bg-neutral-50 min-h-screen flex flex-col">
         {/* Barre supérieure */}
-        <header className="bg-gradient-to-br from-neutral-950 via-neutral-900 to-neutral-950 px-4 py-3.5 flex items-center justify-between sticky top-0 z-40 border-b border-white/10 shadow-lg shadow-black/25">
+        <header className="bg-[#FFFCF7]/95 backdrop-blur px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-[#F2E7DA]">
           <Logo light />
           <div className="flex items-center">
-            <button onClick={() => void refreshData()} className="text-neutral-400 hover:text-white p-2" title="Actualiser">
+            <button onClick={() => void refreshData()} className="text-neutral-500 hover:text-brand p-2" title="Actualiser">
               <RefreshCw className="w-5 h-5" />
             </button>
-            <button onClick={() => { void logout(); setSelectedDelivery(null); }} className="text-neutral-400 hover:text-white p-2" title="Se déconnecter">
+            <button onClick={() => { void logout(); setSelectedDelivery(null); }} className="text-neutral-500 hover:text-brand p-2" title="Se déconnecter">
               <LogOut className="w-5 h-5" />
             </button>
           </div>
@@ -363,18 +363,23 @@ function Shell() {
         )}
 
         {/* Bandeau utilisateur */}
-        <div className="bg-neutral-950 px-4 pb-4">
-          <div className="text-neutral-400 text-xs">
-            {currentProfile.role === 'admin'
-              ? 'Administration'
-              : currentProfile.role === 'courier'
-                ? 'Espace livreur'
-                : 'Espace client'}
-          </div>
-          <div className="text-white font-black">
-            Bonjour, {currentProfile.name}
+        <div className="px-4 pt-3 pb-1 flex items-center gap-3">
+          <div className="s-avatar">{(currentProfile.name || 'S').trim().charAt(0).toUpperCase()}</div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[12px] text-neutral-500 leading-none">
+              {currentProfile.role === 'admin'
+                ? 'Administration'
+                : currentProfile.role === 'courier'
+                  ? 'Espace livreur'
+                  : 'Espace client'}
+            </p>
+            <p className="text-[17px] font-black text-neutral-900 leading-tight truncate">
+              Bonjour, {currentProfile.name} 👋
+            </p>
             {currentProfile.role === 'courier' && currentCourier ? (
-              <span className="text-neutral-400 font-semibold text-sm"> — {currentCourier.zone}, {currentCourier.city}</span>
+              <p className="text-[12px] text-neutral-500 truncate flex items-center gap-1">
+                <MapPin className="w-3 h-3" />{currentCourier.zone}, {currentCourier.city}
+              </p>
             ) : null}
           </div>
         </div>
