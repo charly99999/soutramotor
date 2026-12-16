@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Bike, Eye, EyeOff, Lock, Package, ShieldCheck, Smartphone, User } from 'lucide-react';
 import { useStore } from '../store';
 import { Logo, SupportWhatsAppButton, withTimeout } from '../components/ui';
 import { frenchServerError, normalizeCiPhone } from '../lib/supabase';
@@ -145,253 +145,266 @@ export default function LoginView({
   };
 
   const inputWrap =
-    'mt-1.5 flex items-center gap-2 border-2 border-neutral-200 rounded-2xl px-3 focus-within:border-brand';
-  const inputCls = 'w-full py-3 outline-none font-semibold text-neutral-900 placeholder:font-normal bg-transparent';
+    'mt-1.5 flex items-center gap-2.5 border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 focus-within:border-brand focus-within:bg-white focus-within:ring-2 focus-within:ring-brand/15 transition';
+  const inputCls = 'w-full py-3 outline-none font-semibold text-ink placeholder:font-normal bg-transparent text-sm';
 
   return (
-    <div className="min-h-screen bg-neutral-950 flex flex-col">
-      <div className="px-6 pt-10 pb-6">
-        {onBack && (
-          <button
-            onClick={onBack}
-            className="flex items-center gap-1.5 text-neutral-400 hover:text-white text-sm font-bold mb-5 transition"
-          >
-            <ArrowLeft className="w-4 h-4" /> Retour à la présentation
-          </button>
-        )}
-        <Logo light />
-        <h1 className="text-white text-2xl font-black mt-8 leading-tight">
-          Tes colis livrés en moto,<br />dans <span className="text-brand">6 villes de Côte d’Ivoire</span>.
-        </h1>
-        <p className="text-neutral-400 text-sm mt-3 leading-relaxed">
-          Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
-          Les clients postent leur livraison, les livreurs abonnés en ligne la prennent en charge.
-        </p>
-        <div className="grid grid-cols-3 gap-2 mt-6 text-center">
-          {[
-            { icon: Package, label: '0 % de commission' },
-            { icon: Bike, label: 'Documents des livreurs contrôlés' },
-            { icon: ShieldCheck, label: 'Code de confirmation' },
-          ].map(({ icon: Icon, label }) => (
-            <div key={label} className="bg-neutral-900 rounded-xl py-3 px-1">
-              <Icon className="w-5 h-5 mx-auto text-brand" />
-              <div className="text-[10px] text-neutral-300 font-semibold mt-1.5 leading-tight">{label}</div>
-            </div>
-          ))}
-        </div>
-      </div>
+    <div className="min-h-screen bg-ink">
+      <div className="max-w-md mx-auto min-h-screen flex flex-col bg-ink relative overflow-hidden">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-brand/20 blur-3xl"
+        />
 
-      <div className="bg-white rounded-t-3xl flex-1 px-6 pt-6 pb-8">
-        {/* Onglets Connexion / Inscription */}
-        <div className="grid grid-cols-2 gap-2 p-1 bg-neutral-100 rounded-2xl">
-          <button
-            onClick={() => { setMode('login'); setError(''); }}
-            className={`py-2.5 rounded-xl font-bold text-sm transition ${mode === 'login' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
-          >
-            Connexion
-          </button>
-          <button
-            onClick={() => { setMode('signup'); setError(''); }}
-            className={`py-2.5 rounded-xl font-bold text-sm transition ${mode === 'signup' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
-          >
-            Inscription
-          </button>
-        </div>
-
-        {/* Choix du rôle — inscription uniquement */}
-        {mode === 'signup' && (
-          <div className="grid grid-cols-2 gap-2 mt-3">
+        <div className="relative px-6 pt-8 pb-7">
+          {onBack && (
             <button
-              onClick={() => setRole('client')}
-              className={`py-2.5 rounded-xl font-bold text-sm border-2 transition ${role === 'client' ? 'border-neutral-900 bg-neutral-900 text-white' : 'border-neutral-200 text-neutral-500'}`}
+              onClick={onBack}
+              className="inline-flex items-center gap-2 bg-white/10 hover:bg-white/15 text-white text-xs font-bold px-3.5 py-2 rounded-full mb-5 transition"
             >
-              Je suis client
+              <ArrowLeft className="w-4 h-4" /> Retour à la présentation
+            </button>
+          )}
+          <Logo light />
+          <h1 className="font-display text-white text-[26px] font-extrabold mt-7 leading-tight tracking-tight">
+            Tes colis livrés en moto,<br />dans <span className="text-brand">6 villes de Côte d’Ivoire</span>.
+          </h1>
+          <p className="text-neutral-400 text-sm mt-2.5 leading-relaxed">
+            Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
+            Les clients postent leur livraison, les livreurs abonnés en ligne la prennent en charge.
+          </p>
+          <div className="grid grid-cols-3 gap-2 mt-5 text-center">
+            {[
+              { icon: Package, label: '0 % de commission' },
+              { icon: Bike, label: 'Documents des livreurs contrôlés' },
+              { icon: ShieldCheck, label: 'Code de confirmation' },
+            ].map(({ icon: Icon, label }) => (
+              <div key={label} className="bg-white/[0.06] border border-white/10 rounded-2xl py-3 px-1.5">
+                <Icon className="w-5 h-5 mx-auto text-brand" />
+                <div className="text-[10px] text-neutral-300 font-semibold mt-1.5 leading-tight">{label}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="relative bg-white rounded-t-[32px] flex-1 px-6 pt-6 pb-8 shadow-2xl">
+          {/* Onglets Connexion / Inscription */}
+          <div className="grid grid-cols-2 gap-1.5 p-1.5 bg-canvas rounded-full border border-neutral-200/70">
+            <button
+              onClick={() => { setMode('login'); setError(''); }}
+              className={`py-2.5 rounded-full font-bold text-sm transition ${mode === 'login' ? 'bg-ink text-white shadow-sm' : 'text-neutral-500 hover:text-ink'}`}
+            >
+              Connexion
             </button>
             <button
-              onClick={() => setRole('courier')}
-              className={`py-2.5 rounded-xl font-bold text-sm border-2 transition ${role === 'courier' ? 'border-brand bg-brand text-white' : 'border-neutral-200 text-neutral-500'}`}
+              onClick={() => { setMode('signup'); setError(''); }}
+              className={`py-2.5 rounded-full font-bold text-sm transition ${mode === 'signup' ? 'bg-brand text-white shadow-sm' : 'text-neutral-500 hover:text-ink'}`}
             >
-              Je suis livreur
+              Inscription
             </button>
           </div>
-        )}
 
-        {mode === 'signup' && (
+          {/* Choix du rôle — inscription uniquement */}
+          {mode === 'signup' && (
+            <div className="grid grid-cols-2 gap-2 mt-3.5">
+              <button
+                onClick={() => setRole('client')}
+                className={`py-2.5 rounded-full font-bold text-sm border transition ${role === 'client' ? 'border-ink bg-ink text-white shadow-sm' : 'border-neutral-200 bg-white text-neutral-600'}`}
+              >
+                Je suis client
+              </button>
+              <button
+                onClick={() => setRole('courier')}
+                className={`py-2.5 rounded-full font-bold text-sm border transition ${role === 'courier' ? 'border-brand bg-brand text-white shadow-sm' : 'border-neutral-200 bg-white text-neutral-600'}`}
+              >
+                Je suis livreur
+              </button>
+            </div>
+          )}
+
+          {mode === 'signup' && (
+            <label className="block mt-5">
+              <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ton nom</span>
+              <div className={inputWrap}>
+                <User className="w-5 h-5 text-neutral-400 shrink-0" />
+                <input
+                  value={name}
+                  maxLength={80}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={role === 'courier' ? 'Ex. Kouadio N’Guessan (80 caractères max)' : 'Ex. Aïcha Koné (80 caractères max)'}
+                  className={inputCls}
+                />
+              </div>
+            </label>
+          )}
+
           <label className="block mt-5">
-            <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ton nom</span>
+            <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Numéro de téléphone</span>
             <div className={inputWrap}>
-              <User className="w-5 h-5 text-neutral-400 shrink-0" />
+              <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
               <input
-                value={name}
-                maxLength={80}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={role === 'courier' ? 'Ex. Kouadio N’Guessan (80 caractères max)' : 'Ex. Aïcha Koné (80 caractères max)'}
+                value={phone}
+                maxLength={20}
+                onChange={(e) => setPhone(e.target.value)}
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="07 07 07 07 07"
                 className={inputCls}
               />
             </div>
           </label>
-        )}
 
-        <label className="block mt-5">
-          <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Numéro de téléphone</span>
-          <div className={inputWrap}>
-            <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
-            <input
-              value={phone}
-              maxLength={20}
-              onChange={(e) => setPhone(e.target.value)}
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="07 07 07 07 07"
-              className={inputCls}
-            />
-          </div>
-        </label>
+          <label className="block mt-4">
+            <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Mot de passe</span>
+            <div className={inputWrap}>
+              <Lock className="w-5 h-5 text-neutral-400 shrink-0" />
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={mode === 'signup' ? '8 caractères minimum' : 'Ton mot de passe'}
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+                className={inputCls}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                className="text-neutral-400 hover:text-ink shrink-0"
+                aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
+              >
+                {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+              </button>
+            </div>
+          </label>
 
-        <label className="block mt-4">
-          <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Mot de passe</span>
-          <div className={inputWrap}>
-            <Lock className="w-5 h-5 text-neutral-400 shrink-0" />
-            <input
-              type={showPassword ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'signup' ? '8 caractères minimum' : 'Ton mot de passe'}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
-              className={inputCls}
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="text-neutral-400 shrink-0"
-              aria-label={showPassword ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-            >
-              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-            </button>
-          </div>
-        </label>
-
-        {mode === 'signup' && (
-          <>
-            <label className="block mt-4">
-              <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Confirme ton mot de passe</span>
-              <div className={inputWrap}>
-                <Lock className="w-5 h-5 text-neutral-400 shrink-0" />
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  value={password2}
-                  onChange={(e) => setPassword2(e.target.value)}
-                  placeholder="Retape le même mot de passe"
-                  autoComplete="new-password"
-                  onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
-                  className={inputCls}
-                />
-              </div>
-            </label>
-            <label className="block mt-4">
-              <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">E-mail de récupération (recommandé)</span>
-              <div className={inputWrap}>
-                <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
-                <input
-                  type="email"
-                  value={recoveryEmail}
-                  maxLength={120}
-                  onChange={(e) => setRecoveryEmail(e.target.value)}
-                  placeholder="ton@email.ci — pour recevoir le lien si tu oublies ton mot de passe"
-                  autoComplete="email"
-                  className={inputCls}
-                />
-              </div>
-              <span className="text-[11px] text-neutral-400 mt-1 block">
-                E-mail de récupération (fortement recommandé) : si tu oublies ton mot de passe, le lien de réinitialisation sera envoyé à cette adresse. Ta connexion se fait toujours par téléphone.
-              </span>
-            </label>
-          </>
-        )}
-
-        {mode === 'login' && (
-          <button
-            type="button"
-            onClick={() => { setShowForgot((v) => !v); setForgotMsg(''); }}
-            className="mt-3 text-sm font-black text-brand-dark underline underline-offset-4"
-          >
-            Mot de passe oublié ?
-          </button>
-        )}
-        {mode === 'login' && showForgot && (
-          <div className="mt-3 bg-brand-light border border-brand/30 rounded-2xl p-4">
-            <p className="text-sm font-black text-neutral-900">Mot de passe oublié : comment récupérer ton compte</p>
-            <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
-              Entre ton numéro de téléphone du compte (ci-dessus) et l’e-mail de récupération
-              que tu avais enregistré : si les deux correspondent, un lien de réinitialisation
-              sera envoyé à cet e-mail. Clique dessus pour choisir un nouveau mot de passe.
-            </p>
-            <input
-              type="email"
-              value={forgotEmail}
-              maxLength={120}
-              onChange={(e) => setForgotEmail(e.target.value)}
-              placeholder="Ton e-mail de récupération, si tu en avais enregistré un (120 max)"
-              autoComplete="email"
-              className="mt-3 w-full border-2 border-white rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm bg-white"
-            />
-            <button
-              type="button"
-              onClick={() => void submitForgot()}
-              disabled={forgotBusy}
-              className="w-full mt-2 bg-neutral-900 disabled:bg-neutral-400 text-white font-black py-3 rounded-xl text-sm transition"
-            >
-              {forgotBusy ? 'Patiente…' : 'Recevoir le lien de réinitialisation'}
-            </button>
-            {forgotMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{forgotMsg}</p>}
-            <p className="text-xs text-neutral-600 mt-3 leading-relaxed">
-              Tu n’avais pas enregistré d’e-mail ? Le support peut t’aider sur WhatsApp.
-              Ne communique jamais ton mot de passe, même au support.
-            </p>
-            <SupportWhatsAppButton
-              className="mt-2"
-              message={`Bonjour SOUTRAMOTOR, j’ai oublié mon mot de passe${normalizeCiPhone(phone) ? ` (mon numéro : ${normalizeCiPhone(phone)})` : ''}. Pouvez-vous m’aider ?`}
-            />
-          </div>
-        )}
-
-        {error && <p className="text-red-600 text-sm mt-3 font-medium">{error}</p>}
-
-        <button
-          onClick={() => void submit()}
-          disabled={busy}
-          className="w-full mt-6 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl text-base transition"
-        >
-          {busy
-            ? 'Patiente…'
-            : mode === 'login'
-              ? 'Se connecter'
-              : role === 'courier'
-                ? 'Créer mon compte livreur'
-                : 'Créer mon compte'}
-        </button>
-
-        <div className="mt-6 bg-brand-light rounded-2xl p-4 text-xs text-neutral-600 leading-relaxed">
-          {mode === 'signup' ? (
+          {mode === 'signup' && (
             <>
-              <p className="font-bold text-neutral-800 mb-1">Ton compte est lié à ton numéro</p>
-              <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération : en cas d’oubli, le lien pour créer un nouveau mot de passe y sera envoyé.</p>
-              {role === 'courier' && (
-                <p className="mt-1">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « identité vérifiée » arrive après la vérification automatique IA photo/pièce (administration en cas de doute) ; la plaque reste déclarée, non vérifiée.</p>
-              )}
-            </>
-          ) : (
-            <>
-              <p className="font-bold text-neutral-800 mb-1">Mot de passe oublié ?</p>
-              <p>Utilise « Mot de passe oublié ? » ci-dessus : le lien de réinitialisation sera envoyé à ton e-mail de récupération enregistré. Sans e-mail enregistré, contacte le support sur WhatsApp depuis le numéro du compte.</p>
+              <label className="block mt-4">
+                <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Confirme ton mot de passe</span>
+                <div className={inputWrap}>
+                  <Lock className="w-5 h-5 text-neutral-400 shrink-0" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password2}
+                    onChange={(e) => setPassword2(e.target.value)}
+                    placeholder="Retape le même mot de passe"
+                    autoComplete="new-password"
+                    onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }}
+                    className={inputCls}
+                  />
+                </div>
+              </label>
+              <label className="block mt-4">
+                <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">E-mail de récupération (recommandé)</span>
+                <div className={inputWrap}>
+                  <Smartphone className="w-5 h-5 text-neutral-400 shrink-0" />
+                  <input
+                    type="email"
+                    value={recoveryEmail}
+                    maxLength={120}
+                    onChange={(e) => setRecoveryEmail(e.target.value)}
+                    placeholder="ton@email.ci — pour recevoir le lien si tu oublies ton mot de passe"
+                    autoComplete="email"
+                    className={inputCls}
+                  />
+                </div>
+                <span className="text-[11px] text-neutral-400 mt-1.5 block leading-relaxed">
+                  E-mail de récupération (fortement recommandé) : si tu oublies ton mot de passe, le lien de réinitialisation sera envoyé à cette adresse. Ta connexion se fait toujours par téléphone.
+                </span>
+              </label>
             </>
           )}
-        </div>
 
-        {/* Télécharger / partager l'application (sans Play Store) */}
-        <div className="mt-6">
-          <InstallAppSection />
+          {mode === 'login' && (
+            <button
+              type="button"
+              onClick={() => { setShowForgot((v) => !v); setForgotMsg(''); }}
+              className="mt-3.5 text-sm font-bold text-brand-dark underline underline-offset-4"
+            >
+              Mot de passe oublié ?
+            </button>
+          )}
+          {mode === 'login' && showForgot && (
+            <div className="mt-3 bg-peach border border-peach-border rounded-3xl p-4">
+              <p className="text-sm font-extrabold text-ink">Mot de passe oublié : comment récupérer ton compte</p>
+              <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+                Entre ton numéro de téléphone du compte (ci-dessus) et l’e-mail de récupération
+                que tu avais enregistré : si les deux correspondent, un lien de réinitialisation
+                sera envoyé à cet e-mail. Clique dessus pour choisir un nouveau mot de passe.
+              </p>
+              <input
+                type="email"
+                value={forgotEmail}
+                maxLength={120}
+                onChange={(e) => setForgotEmail(e.target.value)}
+                placeholder="Ton e-mail de récupération, si tu en avais enregistré un (120 max)"
+                autoComplete="email"
+                className="mt-3 w-full border border-peach-border rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink focus:border-brand text-sm bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => void submitForgot()}
+                disabled={forgotBusy}
+                className="w-full mt-2.5 bg-ink hover:bg-neutral-800 disabled:bg-neutral-400 text-white font-bold py-3 rounded-full text-sm transition"
+              >
+                {forgotBusy ? 'Patiente…' : 'Recevoir le lien de réinitialisation'}
+              </button>
+              {forgotMsg && <p className="text-xs font-semibold text-neutral-700 mt-2 leading-relaxed">{forgotMsg}</p>}
+              <p className="text-xs text-neutral-600 mt-3 leading-relaxed">
+                Tu n’avais pas enregistré d’e-mail ? Le support peut t’aider sur WhatsApp.
+                Ne communique jamais ton mot de passe, même au support.
+              </p>
+              <SupportWhatsAppButton
+                className="mt-2.5"
+                message={`Bonjour SOUTRAMOTOR, j’ai oublié mon mot de passe${normalizeCiPhone(phone) ? ` (mon numéro : ${normalizeCiPhone(phone)})` : ''}. Pouvez-vous m’aider ?`}
+              />
+            </div>
+          )}
+
+          {error && <p className="text-red-600 text-sm mt-3 font-semibold">{error}</p>}
+
+          <button
+            onClick={() => void submit()}
+            disabled={busy}
+            className="w-full mt-6 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold p-1.5 pr-5 rounded-full text-base transition shadow-lg flex items-center justify-between gap-2 active:scale-[0.99]"
+          >
+            <span className="w-10 h-10 rounded-full bg-white text-brand flex items-center justify-center shrink-0">
+              {role === 'courier' && mode === 'signup' ? <Bike className="w-5 h-5" /> : <Package className="w-5 h-5" />}
+            </span>
+            <span className="font-display font-extrabold">
+              {busy
+                ? 'Patiente…'
+                : mode === 'login'
+                  ? 'Se connecter'
+                  : role === 'courier'
+                    ? 'Créer mon compte livreur'
+                    : 'Créer mon compte'}
+            </span>
+            <ArrowRight className="w-5 h-5 shrink-0" />
+          </button>
+
+          <div className="mt-6 bg-peach border border-peach-border rounded-3xl p-4 text-xs text-neutral-600 leading-relaxed">
+            {mode === 'signup' ? (
+              <>
+                <p className="font-bold text-ink mb-1">Ton compte est lié à ton numéro</p>
+                <p>Ton numéro de téléphone et ton mot de passe suffisent pour te connecter. Ajoute un e-mail de récupération : en cas d’oubli, le lien pour créer un nouveau mot de passe y sera envoyé.</p>
+                {role === 'courier' && (
+                  <p className="mt-1.5">Livreur : après l’inscription, complète ton profil (moto, photo, pièce d’identité) puis active ton abonnement de <b>2 000 F / mois</b> — 0 % de commission, tu gardes 100 % du prix de tes livraisons. Le badge « identité vérifiée » arrive après la vérification automatique IA photo/pièce (administration en cas de doute) ; la plaque reste déclarée, non vérifiée.</p>
+                )}
+              </>
+            ) : (
+              <>
+                <p className="font-bold text-ink mb-1">Mot de passe oublié ?</p>
+                <p>Utilise « Mot de passe oublié ? » ci-dessus : le lien de réinitialisation sera envoyé à ton e-mail de récupération enregistré. Sans e-mail enregistré, contacte le support sur WhatsApp depuis le numéro du compte.</p>
+              </>
+            )}
+          </div>
+
+          {/* Télécharger / partager l'application (sans Play Store) */}
+          <div className="mt-6">
+            <InstallAppSection />
+          </div>
         </div>
       </div>
     </div>

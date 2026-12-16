@@ -117,11 +117,11 @@ export default function EtaEstimate({
   if (!eta) return null;
 
   return (
-    <div className="mt-2 bg-brand-light border border-brand/30 rounded-xl px-3 py-2.5">
-      <p className="text-sm font-black text-neutral-900">
+    <div className="mt-2.5 bg-peach border border-peach-border rounded-2xl px-4 py-3">
+      <p className="text-sm font-extrabold text-ink tabular-nums">
         🏍️ {label} dans environ {eta.minutes} min
       </p>
-      <p className="text-[11px] text-neutral-500 mt-0.5">
+      <p className="text-[11px] text-neutral-600 mt-0.5 leading-relaxed">
         {eta.rough
           ? 'Estimation approximative (service d’itinéraire injoignable) d’après la position GPS du livreur'
           : 'Estimation d’après la position GPS du livreur et le trajet routier'}

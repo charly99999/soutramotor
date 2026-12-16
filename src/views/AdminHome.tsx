@@ -132,23 +132,23 @@ function StatusPill({ status }: { status: ReportStatus }) {
 function Pager({ page, total, onPage }: { page: number; total: number | null; onPage: (p: number) => void }) {
   const pages = total === null ? null : Math.max(1, Math.ceil(total / PAGE_SIZE));
   return (
-    <div className="flex items-center justify-between gap-2 mt-3 text-xs font-bold text-neutral-600">
-      <button disabled={page <= 0} onClick={() => onPage(page - 1)} className="px-3 py-2 rounded-xl bg-white border border-neutral-300 disabled:opacity-40">← Précédent</button>
+    <div className="flex items-center justify-between gap-2 mt-4 text-xs font-bold text-neutral-600 tabular-nums">
+      <button disabled={page <= 0} onClick={() => onPage(page - 1)} className="px-3.5 py-2 rounded-full bg-white border border-neutral-200/80 shadow-card disabled:opacity-40">← Précédent</button>
       <span className="text-center">
         Page {page + 1}{pages ? ` / ${pages}` : ''} · {PAGE_SIZE} par page
         {total !== null ? ` · ${total.toLocaleString('fr-FR')} au total (serveur)` : ''}
       </span>
-      <button disabled={pages !== null && page + 1 >= pages} onClick={() => onPage(page + 1)} className="px-3 py-2 rounded-xl bg-white border border-neutral-300 disabled:opacity-40">Suivant →</button>
+      <button disabled={pages !== null && page + 1 >= pages} onClick={() => onPage(page + 1)} className="px-3.5 py-2 rounded-full bg-white border border-neutral-200/80 shadow-card disabled:opacity-40">Suivant →</button>
     </div>
   );
 }
 
 function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
-    <div className="relative mb-3">
-      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+    <div className="relative mb-3.5">
+      <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
       <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
-        className="w-full border-2 border-neutral-200 rounded-xl pl-9 pr-3 py-2.5 text-sm font-medium outline-none focus:border-brand bg-white" />
+        className="w-full border border-neutral-200/80 rounded-2xl pl-10 pr-3.5 py-2.5 text-sm font-medium outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 bg-white shadow-card" />
     </div>
   );
 }
@@ -266,7 +266,7 @@ export default function AdminHome() {
 
   return (
     <div>
-      <div className="flex flex-wrap gap-1 p-1 bg-neutral-100 rounded-2xl mb-4">
+      <div className="flex flex-wrap gap-1.5 p-1.5 bg-ink rounded-3xl mb-4 shadow-card">
         {([
           { key: 'dashboard', label: 'Tableau de bord' },
           { key: 'livreurs', label: `Livreurs${counts?.unverified ? ` (${counts.unverified} à vérifier)` : ''}` },
@@ -277,7 +277,7 @@ export default function AdminHome() {
           { key: 'promos', label: 'Codes promo' },
         ] as { key: Tab; label: string }[]).map((t) => (
           <button key={t.key} onClick={() => setTab(t.key)}
-            className={`flex-1 min-w-[30%] py-2 rounded-xl font-bold text-[11px] ${tab === t.key ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}>
+            className={`flex-1 min-w-[30%] py-2 px-2 rounded-full font-bold text-[11px] transition-colors ${tab === t.key ? 'bg-brand text-white shadow-sm' : 'text-white/65 hover:text-white'}`}>
             {t.label}
           </button>
         ))}
@@ -301,33 +301,35 @@ export default function AdminHome() {
               { icon: ClipboardList, label: 'Livraisons du jour (chargées)', value: String(state.deliveries.filter((d) => isToday(d.deliveredAt)).length), dark: false },
               { icon: CheckCircle2, label: 'Livraisons livrées / total', value: `${fmtCount(counts?.delivered, state.deliveries.filter((d) => d.status === 'livree').length)} / ${fmtCount(counts?.deliveries, state.deliveries.length)}`, dark: false },
             ].map(({ icon: Icon, label, value, dark }) => (
-              <div key={label} className={`rounded-2xl p-4 ${dark ? 'bg-neutral-950' : 'bg-white border border-neutral-200 shadow-sm'}`}>
-                <Icon className="w-5 h-5 text-brand" />
-                <div className={`font-black text-xl mt-2 ${dark ? 'text-white' : 'text-neutral-900'}`}>{value}</div>
-                <div className={`text-xs ${dark ? 'text-neutral-400' : 'text-neutral-500'}`}>{label}</div>
+              <div key={label} className={`rounded-3xl p-4 shadow-card ${dark ? 'bg-ink text-white' : 'bg-white border border-neutral-200/80'}`}>
+                <div className={`w-9 h-9 rounded-2xl flex items-center justify-center ${dark ? 'bg-white/10' : 'bg-peach border border-peach-border'}`}>
+                  <Icon className="w-4 h-4 text-brand" />
+                </div>
+                <div className={`font-display font-extrabold text-xl mt-3 tabular-nums ${dark ? 'text-white' : 'text-ink'}`}>{value}</div>
+                <div className={`text-xs mt-0.5 ${dark ? 'text-white/60' : 'text-neutral-500'}`}>{label}</div>
               </div>
             ))}
           </div>
 
-          <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
-            <div className="font-black text-sm text-neutral-900 flex items-center gap-2">
+          <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-4 shadow-card">
+            <div className="font-display font-extrabold text-sm text-ink flex items-center gap-2">
               <Wallet className="w-4 h-4 text-brand" /> Revenus réels — admin_revenue_stats()
-              <button onClick={() => void loadDashboard()} className="ml-auto text-xs font-bold text-brand flex items-center gap-1">
+              <button onClick={() => void loadDashboard()} className="ml-auto text-xs font-bold text-brand flex items-center gap-1 rounded-full bg-peach border border-peach-border px-2.5 py-1">
                 <RefreshCw className="w-3.5 h-3.5" /> Actualiser
               </button>
             </div>
             {revenue.data ? (
-              <div className="text-sm text-neutral-700 mt-2 space-y-1">
-                {revenueTotal !== null && <p>Total encaissé : <b>{formatPrice(revenueTotal)}</b></p>}
-                {revenueMonth !== null && <p>Ce mois-ci : <b>{formatPrice(revenueMonth)}</b></p>}
-                {revenueCount !== null && <p>Paiements / activations comptés : <b>{revenueCount}</b></p>}
+              <div className="text-sm text-neutral-700 mt-2.5 space-y-1 tabular-nums">
+                {revenueTotal !== null && <p>Total encaissé : <b className="text-ink">{formatPrice(revenueTotal)}</b></p>}
+                {revenueMonth !== null && <p>Ce mois-ci : <b className="text-ink">{formatPrice(revenueMonth)}</b></p>}
+                {revenueCount !== null && <p>Paiements / activations comptés : <b className="text-ink">{revenueCount}</b></p>}
                 {Object.entries(revenue.data)
                   .filter(([k, v]) => typeof v === 'number' && ![revenueTotal, revenueMonth, revenueCount].includes(v as number) || (typeof v === 'number' && !['total_revenue','revenue_total','total','paid_total','amount_total','total_amount','revenue','month_revenue','revenue_month','current_month','this_month_revenue','monthly_revenue','paid_count','payments_count','activations','paid_sessions','transactions'].includes(k)))
                   .map(([k, v]) => <p key={k} className="text-xs text-neutral-500">{k} : <b className="text-neutral-800">{String(v)}</b></p>)}
                 <p className="text-[11px] text-neutral-400">Chiffres calculés côté serveur depuis les paiements réellement encaissés (renouvellements inclus, extensions gratuites exclues) — plus d’estimation « validés × {formatPrice(SUBSCRIPTION_PRICE)} ».</p>
               </div>
             ) : (
-              <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mt-2">
+              <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5 mt-2.5">
                 Revenus indisponibles : la fonction admin_revenue_stats() ne répond pas encore
                 {revenue.error ? ` (${revenue.error})` : ''}. Aucun chiffre estimé n’est affiché à la place —
                 appliquez la migration, puis Actualiser.
@@ -336,17 +338,17 @@ export default function AdminHome() {
           </div>
 
           {stuckFromState > 0 && (
-            <button onClick={() => setTab('coincees')} className="w-full mt-4 bg-red-50 border border-red-300 text-red-800 font-bold text-sm rounded-2xl py-3">
+            <button onClick={() => setTab('coincees')} className="w-full mt-4 bg-red-50 border border-red-200 text-red-800 font-bold text-sm rounded-3xl px-4 py-3.5 shadow-card">
               ⚠️ {stuckFromState} course(s) coincée(s) détectée(s) — ouvrir la file
             </button>
           )}
           {(counts?.pendingSessions ?? 0) > 0 && (
-            <button onClick={() => setTab('paiements')} className="w-full mt-3 bg-amber-50 border border-amber-300 text-amber-800 font-bold text-sm rounded-2xl py-3">
+            <button onClick={() => setTab('paiements')} className="w-full mt-3 bg-peach border border-peach-border text-ink font-bold text-sm rounded-3xl px-4 py-3.5 shadow-card">
               ⏳ {counts?.pendingSessions} session(s) de paiement SasPay en attente — vérifier les paiements non rapprochés
             </button>
           )}
           {pendingValidation > 0 && (
-            <button onClick={() => setTab('livreurs')} className="w-full mt-3 bg-amber-50 border border-amber-300 text-amber-800 font-bold text-sm rounded-2xl py-3">
+            <button onClick={() => setTab('livreurs')} className="w-full mt-3 bg-peach border border-peach-border text-ink font-bold text-sm rounded-3xl px-4 py-3.5 shadow-card">
               ⏳ {pendingValidation} paiement(s) en cours de confirmation par l’opérateur — voir les livreurs
             </button>
           )}
@@ -621,30 +623,30 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
             const cancelPct = Math.round(cancellationRate(c.cancellations_count ?? 0, deliveredCount) * 100);
             const doc = docs[c.id];
             return (
-              <div key={c.id} className={`bg-white border rounded-2xl p-4 shadow-sm ${suspended ? 'border-red-300' : 'border-neutral-200'}`}>
+              <div key={c.id} className={`bg-white border rounded-3xl p-4 shadow-card ${suspended ? 'border-red-300' : 'border-neutral-200/80'}`}>
                 <div className="flex items-start gap-3">
                   {doc?.photo || c.photo_url ? (
-                    <img src={doc?.photo ?? c.photo_url} alt={name} className="w-12 h-12 rounded-full object-cover" />
+                    <img src={doc?.photo ?? c.photo_url} alt={name} className="w-12 h-12 rounded-full object-cover ring-2 ring-neutral-100" />
                   ) : (
-                    <div className="w-12 h-12 rounded-full bg-brand-light flex items-center justify-center font-black text-brand text-lg">{name.charAt(0)}</div>
+                    <div className="w-12 h-12 rounded-full bg-peach border border-peach-border flex items-center justify-center font-display font-extrabold text-brand text-lg">{name.charAt(0)}</div>
                   )}
                   <div className="flex-1 min-w-0">
-                    <div className="font-black text-neutral-900 flex flex-wrap items-center gap-1.5">
+                    <div className="font-display font-extrabold text-ink flex flex-wrap items-center gap-1.5">
                       {name}
                       {c.verified ? (
-                        <span className="text-[10px] bg-green-100 text-green-700 font-bold px-1.5 py-0.5 rounded-full flex items-center gap-0.5"><ShieldCheck className="w-3 h-3" /> Vérifié{c.verification_method === 'ia' ? ` par IA${c.verification_score != null ? ` (${c.verification_score}/100)` : ''}` : c.verification_method === 'admin' ? ' par admin' : ''}</span>
+                        <span className="text-[10px] bg-green-100 text-green-700 font-bold px-2 py-0.5 rounded-full flex items-center gap-0.5"><ShieldCheck className="w-3 h-3" /> Vérifié{c.verification_method === 'ia' ? ` par IA${c.verification_score != null ? ` (${c.verification_score}/100)` : ''}` : c.verification_method === 'admin' ? ' par admin' : ''}</span>
                       ) : c.verification_status === 'a_verifier_admin' ? (
-                        <span className="text-[10px] bg-orange-100 text-orange-800 font-bold px-1.5 py-0.5 rounded-full">🤖 IA : à vérifier par vous{c.verification_score != null ? ` (${c.verification_score}/100)` : ''}</span>
+                        <span className="text-[10px] bg-peach text-brand-dark border border-peach-border font-bold px-2 py-0.5 rounded-full">🤖 IA : à vérifier par vous{c.verification_score != null ? ` (${c.verification_score}/100)` : ''}</span>
                       ) : c.verification_status === 'a_renvoyer' ? (
-                        <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded-full">🤖 IA : documents à renvoyer</span>
+                        <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">🤖 IA : documents à renvoyer</span>
                       ) : c.verification_refused_at ? (
-                        <span className="text-[10px] bg-red-100 text-red-700 font-bold px-1.5 py-0.5 rounded-full">Dossier refusé</span>
+                        <span className="text-[10px] bg-red-100 text-red-700 font-bold px-2 py-0.5 rounded-full">Dossier refusé</span>
                       ) : (
-                        <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded-full">En attente de validation</span>
+                        <span className="text-[10px] bg-amber-100 text-amber-800 font-bold px-2 py-0.5 rounded-full">En attente de validation</span>
                       )}
-                      {suspended && <span className="text-[10px] bg-red-600 text-white font-bold px-1.5 py-0.5 rounded-full">SUSPENDU</span>}
+                      {suspended && <span className="text-[10px] bg-red-600 text-white font-bold px-2 py-0.5 rounded-full">SUSPENDU</span>}
                     </div>
-                    <div className="text-xs text-neutral-500">
+                    <div className="text-xs text-neutral-500 mt-0.5">
                       {phone || 'téléphone non chargé (actualisez)'} — {c.plate || 'plaque non renseignée (dossier incomplet)'}<br />
                       {c.zone}, {c.city} — {suspended
                         ? '⚪ hors ligne (suspendu)'
@@ -656,19 +658,19 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                     </div>
                     <div className="flex items-center gap-1.5 mt-1">
                       <Stars value={Number(c.rating_avg) || 0} size={12} />
-                      <span className="text-[11px] text-neutral-500">{(Number(c.rating_avg) || 0).toFixed(1)} ({c.rating_count ?? 0} avis)</span>
+                      <span className="text-[11px] text-neutral-500 tabular-nums">{(Number(c.rating_avg) || 0).toFixed(1)} ({c.rating_count ?? 0} avis)</span>
                     </div>
-                    <div className={`text-[11px] mt-1 font-semibold ${cancelPct >= 20 ? 'text-red-600' : 'text-neutral-500'}`}>
+                    <div className={`text-[11px] mt-1 font-semibold tabular-nums ${cancelPct >= 20 ? 'text-red-600' : 'text-neutral-500'}`}>
                       Annulations : {c.cancellations_count ?? 0} — taux {cancelPct} % ({deliveredCount} livrées, données chargées)
                       {c.referral_code ? ` · Code parrain : ${c.referral_code}` : ''}
                     </div>
                   </div>
                   {phone && (
-                    <a href={`tel:${phone}`} className="p-2 rounded-full bg-green-50 text-green-700" aria-label={`Appeler ${name}`}><Phone className="w-4 h-4" /></a>
+                    <a href={`tel:${phone}`} className="w-10 h-10 rounded-full bg-brand text-white flex items-center justify-center shrink-0 shadow-sm" aria-label={`Appeler ${name}`}><Phone className="w-4 h-4" /></a>
                   )}
                 </div>
 
-                <div className={`mt-3 rounded-xl px-3 py-2 text-xs font-semibold ${suspended ? 'bg-red-50 text-red-800' : active ? 'bg-green-50 text-green-800' : sub?.status === 'en_attente_validation' ? 'bg-amber-50 text-amber-800' : 'bg-neutral-50 text-neutral-600'}`}>
+                <div className={`mt-3 rounded-2xl px-3.5 py-2.5 text-xs font-semibold ${suspended ? 'bg-red-50 text-red-800' : active ? 'bg-emerald-50 text-emerald-800' : sub?.status === 'en_attente_validation' ? 'bg-peach border border-peach-border text-ink' : 'bg-canvas text-neutral-600'}`}>
                   {suspended
                     ? '⛔ Compte suspendu par l’administration — acceptation bloquée, un paiement ne lève pas la suspension.'
                     : active
@@ -680,14 +682,14 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
                 {/* Documents : photo + pièce, avant toute vérification */}
                 <button onClick={() => void viewDocs(c)} disabled={busy[`docs-${c.id}`]}
-                  className="mt-3 w-full py-2.5 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black flex items-center justify-center gap-1.5">
+                  className="mt-3 w-full py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white text-xs font-extrabold flex items-center justify-center gap-1.5">
                   <Eye className="w-4 h-4" /> {busy[`docs-${c.id}`] ? 'Chargement…' : doc ? 'Revoir photo + pièce recto/verso' : 'Voir photo + pièce recto/verso'}
                 </button>
                 {doc && (
-                  <div className="mt-2 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
+                  <div className="mt-2.5 bg-canvas border border-neutral-200/80 rounded-2xl p-3">
                     {doc.error && <p className="text-red-700 text-xs font-semibold">{doc.error}</p>}
                     {doc.note && <p className="text-amber-800 text-xs font-semibold mb-2">{doc.note}</p>}
-                    {doc.trace && <p className="text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-2 py-1.5 text-xs font-semibold mb-2">{doc.trace}</p>}
+                    {doc.trace && <p className="text-blue-800 bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 text-xs font-semibold mb-2">{doc.trace}</p>}
                     {doc.loadFailed && <p className="text-red-700 text-xs font-semibold mb-2">{doc.loadFailed}</p>}
                     {(doc.photo || doc.idCard || doc.idCardBack) && !doc.viewed && !doc.loadFailed && (
                       <p className="text-amber-800 text-xs font-semibold mb-2">Chargement des images en cours… la validation s’activera quand les 3 images seront affichées.</p>
@@ -696,20 +698,20 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                       <div className="grid grid-cols-2 gap-2">
                         <figure>
                           {doc.photo
-                            ? <a href={doc.photo} target="_blank" rel="noreferrer"><img src={doc.photo} alt={`Photo de ${name}`} onLoad={() => markDocLoaded(c.id, 'photo', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'photo', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
-                            : <div className="w-full h-36 rounded-lg bg-neutral-200 flex items-center justify-center text-xs font-bold text-neutral-500">Photo absente</div>}
+                            ? <a href={doc.photo} target="_blank" rel="noreferrer"><img src={doc.photo} alt={`Photo de ${name}`} onLoad={() => markDocLoaded(c.id, 'photo', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'photo', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-2xl border border-neutral-200" /></a>
+                            : <div className="w-full h-36 rounded-2xl bg-neutral-200 flex items-center justify-center text-xs font-bold text-neutral-500">Photo absente</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Photo du livreur (toucher pour agrandir)</figcaption>
                         </figure>
                         <figure>
                           {doc.idCard
-                            ? <a href={doc.idCard} target="_blank" rel="noreferrer"><img src={doc.idCard} alt={`Pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCard', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCard', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
-                            : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Pièce d’identité absente</div>}
+                            ? <a href={doc.idCard} target="_blank" rel="noreferrer"><img src={doc.idCard} alt={`Pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCard', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCard', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-2xl border border-neutral-200" /></a>
+                            : <div className="w-full h-36 rounded-2xl bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Pièce d’identité absente</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — RECTO (CNI / permis)</figcaption>
                         </figure>
                         <figure>
                           {doc.idCardBack
-                            ? <a href={doc.idCardBack} target="_blank" rel="noreferrer"><img src={doc.idCardBack} alt={`Verso de la pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCardBack', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCardBack', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-lg border border-neutral-200" /></a>
-                            : <div className="w-full h-36 rounded-lg bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Verso absent — dossier incomplet</div>}
+                            ? <a href={doc.idCardBack} target="_blank" rel="noreferrer"><img src={doc.idCardBack} alt={`Verso de la pièce d’identité de ${name}`} onLoad={() => markDocLoaded(c.id, 'idCardBack', true, doc.fingerprint)} onError={() => markDocLoaded(c.id, 'idCardBack', false, doc.fingerprint)} className="w-full h-36 object-cover rounded-2xl border border-neutral-200" /></a>
+                            : <div className="w-full h-36 rounded-2xl bg-red-100 flex items-center justify-center text-xs font-bold text-red-700 px-2 text-center">Verso absent — dossier incomplet</div>}
                           <figcaption className="text-[11px] font-bold text-neutral-600 mt-1">Pièce d’identité — VERSO</figcaption>
                         </figure>
                       </div>
@@ -718,15 +720,15 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                       Contrôlez : visage = photo, nom de la pièce = nom du compte, pièce lisible et en cours de validité.
                       Le badge « identité vérifiée » ne doit être accordé qu’après ce contrôle. Il ne vérifie pas la plaque : plaque déclarée par le livreur, format plausible seulement.
                     </p>
-                    <div className="grid grid-cols-2 gap-2 mt-2">
+                    <div className="grid grid-cols-2 gap-2 mt-2.5">
                       <button onClick={() => void verify(c, true)}
                         disabled={!doc.viewed || !doc.photo || !doc.idCard || !doc.idCardBack || busy[`verify-${c.id}`] || Boolean(c.verified)}
-                        className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                        className="py-2.5 rounded-full bg-green-600 disabled:bg-neutral-300 text-white text-xs font-extrabold">
                         {c.verified ? 'Identité déjà vérifiée ✓' : busy[`verify-${c.id}`] ? '…' : '✅ Valider l’identité'}
                       </button>
                       <button onClick={() => void verify(c, false)}
                         disabled={!doc.viewed || busy[`verify-${c.id}`]}
-                        className="py-2.5 rounded-xl bg-red-50 disabled:opacity-40 text-red-700 border border-red-200 text-xs font-black">
+                        className="py-2.5 rounded-full bg-red-50 disabled:opacity-40 text-red-700 border border-red-200 text-xs font-extrabold">
                         {c.verified ? 'Retirer le badge identité' : '❌ Refuser l’identité'}
                       </button>
                     </div>
@@ -736,12 +738,12 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                 <div className="mt-3">
                   {suspended ? (
                     <button onClick={() => void setSuspension(c, false)} disabled={busy[`susp-${c.id}`]}
-                      className="py-2.5 rounded-xl bg-green-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                      className="px-4 py-2.5 rounded-full bg-green-600 disabled:bg-neutral-300 text-white text-xs font-extrabold">
                       {busy[`susp-${c.id}`] ? '…' : 'Lever la suspension'}
                     </button>
                   ) : (
                     <button onClick={() => void setSuspension(c, true)} disabled={busy[`susp-${c.id}`]}
-                      className="py-2.5 rounded-xl bg-red-50 disabled:opacity-40 text-red-600 text-xs font-black flex items-center justify-center gap-1">
+                      className="px-4 py-2.5 rounded-full bg-red-50 disabled:opacity-40 text-red-600 text-xs font-extrabold inline-flex items-center justify-center gap-1.5">
                       <Ban className="w-3.5 h-3.5" /> {busy[`susp-${c.id}`] ? '…' : 'Suspendre'}
                     </button>
                   )}
@@ -952,8 +954,8 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
   return (
     <div>
       {mode === 'stuck' && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl px-4 py-3 mb-3 text-sm text-red-900">
-          <b className="flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> File des courses coincées</b>
+        <div className="bg-red-50 border border-red-200 rounded-3xl px-4 py-3.5 mb-3.5 text-sm text-red-900 shadow-card">
+          <b className="flex items-center gap-1.5 font-display"><AlertTriangle className="w-4 h-4" /> File des courses coincées</b>
           <p className="text-xs mt-1 leading-relaxed">
             Acceptée sans récupération depuis plus de 30 min, récupérée sans départ depuis plus de 1 h,
             en route depuis plus de 3 h, colis à restituer, code bloqué ou signalé.
@@ -963,7 +965,7 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
         </div>
       )}
       <SearchBox value={search.input} onChange={search.setInput} placeholder="Rechercher : adresse, destinataire, téléphone…" />
-      {loadError && <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{loadError}</p>}
+      {loadError && <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">{loadError}</p>}
       {loading && <p className="text-sm text-neutral-500 font-semibold mb-3">Chargement…</p>}
       {!loading && rows.length === 0 && !loadError ? (
         <EmptyState text={mode === 'stuck' ? '✅ Aucune course coincée pour le moment.' : search.query ? 'Aucune livraison ne correspond à cette recherche.' : 'Aucune livraison pour le moment.'} />
@@ -973,12 +975,12 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
             const reason = stuckReason(d);
             const code = revealed[d.id];
             return (
-              <div key={d.id} className={`bg-white border rounded-2xl p-4 shadow-sm ${reason ? 'border-red-300' : 'border-neutral-200'}`}>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+              <div key={d.id} className={`bg-white border rounded-3xl p-4 shadow-card ${reason ? 'border-red-300' : 'border-neutral-200/80'}`}>
+                <div className="flex items-center justify-between mb-2.5">
+                  <span className="font-display font-extrabold text-base text-ink tabular-nums">{formatPrice(d.price)}</span>
                   {['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer', 'livree', 'annulee'].includes(d.status)
                     ? <StatusBadge status={d.status} />
-                    : <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-700">{d.status}</span>}
+                    : <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-red-100 text-red-700">{d.status}</span>}
                 </div>
                 <div className="space-y-1.5">
                   <AddressLine icon="pickup" label={d.pickup_label} />
@@ -995,11 +997,11 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                   {d.priority && <span className="font-bold text-brand-dark">⚡ Prioritaire</span>}
                 </div>
 
-                <div className="flex items-center gap-2 mt-2.5 text-xs font-semibold text-neutral-600">
-                  <span>🔑 Code de confirmation : <b className="tracking-widest">{code ?? '••••••'}</b></span>
+                <div className="flex flex-wrap items-center gap-2 mt-3 text-xs font-semibold text-neutral-600">
+                  <span>🔑 Code de confirmation : <b className="tracking-widest text-ink tabular-nums">{code ?? '••••••'}</b></span>
                   {codeRevealNeeded(d) || code ? (
                     <button onClick={() => void revealCode(d)} disabled={busy[`code-${d.id}`]}
-                      className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] flex items-center gap-1 disabled:opacity-40">
+                      className="px-3 py-1.5 rounded-full bg-canvas border border-neutral-200/80 font-extrabold text-[11px] flex items-center gap-1 disabled:opacity-40">
                       {code ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       {busy[`code-${d.id}`] ? '…' : code ? 'Masquer' : 'Révéler (admin, 30 s)'}
                     </button>
@@ -1007,21 +1009,21 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                     <span className="text-[11px] text-neutral-400">révélation seulement si coincée / code bloqué / restitution</span>
                   )}
                   <button onClick={() => void loadContact(d)} disabled={busy[`contact-${d.id}`]}
-                    className="px-2 py-1 rounded-lg bg-neutral-100 font-black text-[11px] disabled:opacity-40">
+                    className="px-3 py-1.5 rounded-full bg-canvas border border-neutral-200/80 font-extrabold text-[11px] disabled:opacity-40">
                     {busy[`contact-${d.id}`] ? '…' : 'Contacts'}
                   </button>
                 </div>
-                {contacts[d.id] && <p className="text-xs text-neutral-600 bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-2 mt-2">{contacts[d.id]}</p>}
+                {contacts[d.id] && <p className="text-xs text-neutral-600 bg-canvas border border-neutral-200/80 rounded-2xl px-3 py-2 mt-2.5">{contacts[d.id]}</p>}
 
                 {reason && (
-                  <div className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg px-2.5 py-2 mt-2.5">
+                  <div className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2 mt-2.5">
                     ⚠️ {reason}
                     {(d.code_attempts ?? 0) > 0 ? ` · ${d.code_attempts} essai(s) de code incorrect(s).` : ''}
                   </div>
                 )}
                 {d.delivery_proof_url && (
-                  <a href={d.delivery_proof_url} target="_blank" rel="noreferrer" className="block mt-2">
-                    <img src={d.delivery_proof_url} alt="Photo de preuve de livraison" className="w-full h-32 object-cover rounded-lg border border-neutral-200" />
+                  <a href={d.delivery_proof_url} target="_blank" rel="noreferrer" className="block mt-2.5">
+                    <img src={d.delivery_proof_url} alt="Photo de preuve de livraison" className="w-full h-32 object-cover rounded-2xl border border-neutral-200" />
                     <span className="text-[11px] font-bold text-neutral-500">Photo de preuve (toucher pour agrandir)</span>
                   </a>
                 )}
@@ -1038,14 +1040,14 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                       else { ok('Saisie du code déverrouillée par l’administration.'); setReloadTick((t) => t + 1); await refreshStore(); }
                     })}
                     disabled={busy[`admin-unlock-${d.id}`]}
-                    className="mt-3 w-full py-2 rounded-xl bg-red-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                    className="mt-3 w-full py-2.5 rounded-full bg-red-600 disabled:bg-neutral-300 text-white text-xs font-extrabold">
                     {busy[`admin-unlock-${d.id}`] ? 'Déverrouillage…' : '🔓 Déverrouiller la saisie du code (admin)'}
                   </button>
                 )}
                 {isRestitutionCase(d) && (
                   closingId === d.id ? (
-                    <div className="mt-3 bg-neutral-50 border border-neutral-200 rounded-xl p-3">
-                      <div className="text-xs font-bold text-neutral-700">
+                    <div className="mt-3 bg-canvas border border-neutral-200/80 rounded-2xl p-3.5">
+                      <div className="text-xs font-bold text-ink">
                         Clôture de la restitution — uniquement après vérification téléphonique
                       </div>
                       <p className="text-xs text-neutral-600 mt-1.5 leading-relaxed">
@@ -1055,23 +1057,23 @@ function DeliveriesAdmin({ mode, busy, run, ok, fail, refreshStore }: AdminCtx &
                       </p>
                       <textarea value={closeReason} maxLength={1000} onChange={(e) => setCloseReason(e.target.value)} rows={2}
                         placeholder="Motif obligatoire (ex. colis rapporté au client le 14/12 à 15h10, confirmé par téléphone avec le client)"
-                        className="mt-2 w-full border-2 border-neutral-200 rounded-lg px-2.5 py-2 text-sm outline-none focus:border-brand bg-white" />
+                        className="mt-2.5 w-full border border-neutral-200 rounded-2xl px-3 py-2 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/15 bg-white" />
                       <label className="flex items-start gap-2 mt-2 text-xs text-neutral-600">
                         <input type="checkbox" checked={closeVerified} onChange={(e) => setCloseVerified(e.target.checked)} className="mt-0.5" />
                         Je confirme avoir vérifié par téléphone que le colis est rapporté et le client joint.
                       </label>
                       {closeError && <p className="text-red-600 text-xs font-semibold mt-2">{closeError}</p>}
                       <div className="grid grid-cols-2 gap-2 mt-2.5">
-                        <button onClick={() => setClosingId(null)} className="py-2 rounded-lg bg-white border border-neutral-300 text-xs font-black text-neutral-600">Annuler</button>
+                        <button onClick={() => setClosingId(null)} className="py-2 rounded-full bg-white border border-neutral-200 text-xs font-extrabold text-neutral-600">Annuler</button>
                         <button onClick={() => void submitClose(d)} disabled={busy[`close-${d.id}`] || !closeReason.trim()}
-                          className="py-2 rounded-lg bg-red-600 disabled:bg-neutral-300 text-white text-xs font-black">
+                          className="py-2 rounded-full bg-red-600 disabled:bg-neutral-300 text-white text-xs font-extrabold">
                           {busy[`close-${d.id}`] ? 'Clôture…' : 'Clôturer la restitution'}
                         </button>
                       </div>
                     </div>
                   ) : (
                     <button onClick={() => { setClosingId(d.id); setCloseReason(''); setCloseVerified(false); setCloseError(''); }}
-                      className="mt-3 w-full py-2 rounded-xl bg-neutral-900 text-white text-xs font-black">
+                      className="mt-3 w-full py-2.5 rounded-full bg-ink text-white text-xs font-extrabold">
                       Clôturer la restitution
                     </button>
                   )
@@ -1219,47 +1221,47 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
   return (
     <div>
-      <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 mb-3 text-sm text-amber-900">
-        <b>Paiements SasPay — surveillance anti-perte</b>
-        <p className="text-xs mt-1 leading-relaxed">
+      <div className="bg-peach border border-peach-border rounded-3xl px-4 py-3.5 mb-3.5 text-sm text-ink shadow-card">
+        <b className="font-display">Paiements SasPay — surveillance anti-perte</b>
+        <p className="text-xs text-neutral-700 mt-1 leading-relaxed">
           Un paiement encaissé mais non rapproché = un livreur débité sans abonnement.
           Surveillez les sessions <b>en attente anciennes</b> et les événements <b>« unmatched »</b> ci-dessous :
           ce sont eux qu’il faut rattraper en priorité.
           {stalePending > 0 ? ` ⚠️ ${stalePending} session(s) en attente depuis plus d’1 h sur cette page.` : ''}
         </p>
-        <button onClick={() => setReloadTick((t) => t + 1)} className="mt-2 text-xs font-black text-brand-dark flex items-center gap-1">
+        <button onClick={() => setReloadTick((t) => t + 1)} className="mt-2.5 text-xs font-extrabold text-brand flex items-center gap-1 rounded-full bg-white border border-peach-border px-3 py-1">
           <RefreshCw className="w-3.5 h-3.5" /> Actualiser
         </button>
       </div>
 
       {errors.map((e) => (
-        <p key={e} className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-2">{e}</p>
+        <p key={e} className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-2">{e}</p>
       ))}
       {loading && <p className="text-sm text-neutral-500 font-semibold mb-3">Chargement…</p>}
 
       {/* Événements non rapprochés */}
-      <h3 className="font-black text-neutral-900 mb-2">🚨 Paiements non rapprochés / événements en échec ({events.length} affichés, plafond {PAGE_SIZE} plus récents)</h3>
+      <h3 className="font-display font-extrabold text-ink mb-2">🚨 Paiements non rapprochés / événements en échec ({events.length} affichés, plafond {PAGE_SIZE} plus récents)</h3>
       {events.length === 0 && errors.length > 0 ? (
-        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 mb-4">Événements non chargés (voir erreur ci-dessus) : impossible de dire s’il y en a. Actualisez.</p>
+        <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 mb-4">Événements non chargés (voir erreur ci-dessus) : impossible de dire s’il y en a. Actualisez.</p>
       ) : events.length === 0 ? (
-        <p className="text-sm text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mb-4">✅ Aucun événement « unmatched », « failed » ou bloqué en « received » parmi les {PAGE_SIZE} plus récents.</p>
+        <p className="text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 mb-4">✅ Aucun événement « unmatched », « failed » ou bloqué en « received » parmi les {PAGE_SIZE} plus récents.</p>
       ) : (
         <div className="space-y-2.5 mb-5">
           {events.map((e) => (
-            <div key={e.id} className="bg-white border border-red-300 rounded-2xl p-3.5 shadow-sm">
+            <div key={e.id} className="bg-white border border-red-300 rounded-3xl p-4 shadow-card">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-black text-sm text-neutral-900">{e.event ?? 'Événement SasPay'}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${e.outcome === 'unmatched' ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800'}`}>{e.outcome}</span>
+                <span className="font-display font-extrabold text-sm text-ink">{e.event ?? 'Événement SasPay'}</span>
+                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${e.outcome === 'unmatched' ? 'bg-red-600 text-white' : 'bg-amber-100 text-amber-800'}`}>{e.outcome}</span>
               </div>
-              <div className="text-xs text-neutral-500 mt-1.5 space-y-0.5">
-                <p>Montant : <b className="text-neutral-800">{e.amount !== null && e.amount !== undefined ? formatPrice(Number(e.amount)) : '—'}</b>{e.network ? ` · réseau ${e.network}` : ''} · {formatDateTime(e.created_at)} ({ageLabel(e.created_at)})</p>
+              <div className="text-xs text-neutral-500 mt-1.5 space-y-0.5 tabular-nums">
+                <p>Montant : <b className="text-ink">{e.amount !== null && e.amount !== undefined ? formatPrice(Number(e.amount)) : '—'}</b>{e.network ? ` · réseau ${e.network}` : ''} · {formatDateTime(e.created_at)} ({ageLabel(e.created_at)})</p>
                 {e.transaction_reference && <p className="break-all">Référence transaction : {e.transaction_reference}</p>}
                 {e.session_id && <p className="break-all">Session : {e.session_id}</p>}
                 <p>Livreur : {e._courier ? `${e._courier.name} (${e._courier.phone})` : 'non identifié — c’est le problème à résoudre'}</p>
               </div>
               <button onClick={() => void reconcile(e.session_id ?? null, e.courier_id ?? null)}
                 disabled={busy[`recon-${e.session_id ?? e.courier_id}`]}
-                className="mt-2.5 w-full py-2 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black">
+                className="mt-3 w-full py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white text-xs font-extrabold">
                 {busy[`recon-${e.session_id ?? e.courier_id}`] ? 'Réconciliation…' : '🔧 Tenter la réconciliation'}
               </button>
             </div>
@@ -1268,11 +1270,11 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       )}
 
       {/* Sessions */}
-      <h3 className="font-black text-neutral-900 mb-2">Sessions de paiement</h3>
-      <div className="flex gap-1 p-1 bg-neutral-100 rounded-2xl mb-3">
+      <h3 className="font-display font-extrabold text-ink mb-2">Sessions de paiement</h3>
+      <div className="flex gap-1 p-1 bg-white border border-neutral-200/80 rounded-full mb-3.5 shadow-card">
         {([['pending', 'En attente'], ['failed', 'Échouées'], ['paid', 'Payées'], ['all', 'Toutes']] as const).map(([k, label]) => (
           <button key={k} onClick={() => { setFilter(k); setPage(0); }}
-            className={`flex-1 py-2 rounded-xl font-bold text-[11px] ${filter === k ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}>{label}</button>
+            className={`flex-1 py-2 rounded-full font-bold text-[11px] transition-colors ${filter === k ? 'bg-ink text-white shadow-sm' : 'text-neutral-500'}`}>{label}</button>
         ))}
       </div>
       <SearchBox value={search.input} onChange={search.setInput} placeholder="Rechercher : nom, téléphone, session, référence…" />
@@ -1286,14 +1288,14 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
             const st = SESSION_STATUS[s.status] ?? { label: s.status, cls: 'bg-neutral-200 text-neutral-600' };
             const old = s.status === 'pending' && Date.now() - new Date(s.created_at).getTime() > 3600000;
             return (
-              <div key={s.session_id} className={`bg-white border rounded-2xl p-3.5 shadow-sm ${old ? 'border-amber-400' : 'border-neutral-200'}`}>
+              <div key={s.session_id} className={`bg-white border rounded-3xl p-4 shadow-card ${old ? 'border-amber-400' : 'border-neutral-200/80'}`}>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-sm text-neutral-900">
+                  <span className="font-display font-extrabold text-sm text-ink">
                     {s._courier ? `${s._courier.name} (${s._courier.phone})` : 'Livreur inconnu'}
                   </span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${st.cls}`}>{st.label}</span>
                 </div>
-                <div className="text-xs text-neutral-500 mt-1.5 space-y-0.5">
+                <div className="text-xs text-neutral-500 mt-1.5 space-y-0.5 tabular-nums">
                   <p>{formatPrice(Number(s.amount ?? SUBSCRIPTION_PRICE))} · créée le {formatDateTime(s.created_at)} ({ageLabel(s.created_at)}){old ? ' ⚠️ ancienne' : ''}</p>
                   {s.paid_at && <p>Payée le {formatDateTime(s.paid_at)}</p>}
                   <p className="break-all">Session : {s.session_id}</p>
@@ -1302,7 +1304,7 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                 {(s.status === 'pending' || s.status === 'failed') && (
                   <button onClick={() => void reconcile(s.session_id, s.courier_id)}
                     disabled={busy[`recon-${s.session_id}`]}
-                    className="mt-2.5 w-full py-2 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black">
+                    className="mt-3 w-full py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white text-xs font-extrabold">
                     {busy[`recon-${s.session_id}`] ? 'Réconciliation…' : '🔧 Réconcilier / rattraper ce paiement'}
                   </button>
                 )}
@@ -1314,7 +1316,7 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       <Pager page={page} total={total} onPage={setPage} />
 
       {/* Activations */}
-      <h3 className="font-black text-neutral-900 mt-6 mb-2">✅ Activations SasPay récentes ({activations.length} affichées, plafond 50 plus récentes)</h3>
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-2">✅ Activations SasPay récentes ({activations.length} affichées, plafond 50 plus récentes)</h3>
       {activations.length === 0 && errors.length > 0 ? (
         <EmptyState text="Activations non chargées (voir erreur ci-dessus). Actualisez." />
       ) : activations.length === 0 ? (
@@ -1322,8 +1324,8 @@ function PaymentsAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       ) : (
         <div className="space-y-2">
           {activations.map((a) => (
-            <div key={a.id} className="bg-white border border-neutral-200 rounded-2xl px-3.5 py-2.5 shadow-sm text-sm">
-              <span className="font-bold text-neutral-800">{a._courier ? `${a._courier.name} (${a._courier.phone})` : 'Livreur'}</span>
+            <div key={a.id} className="bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 shadow-card text-sm tabular-nums">
+              <span className="font-bold text-ink">{a._courier ? `${a._courier.name} (${a._courier.phone})` : 'Livreur'}</span>
               <span className="text-neutral-500"> — activé le {formatDateTime(a.validated_at)}, jusqu’au {formatDate(a.ends_at)} · {formatPrice(a.amount ?? SUBSCRIPTION_PRICE)}</span>
             </div>
           ))}
@@ -1364,14 +1366,14 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
 
   return (
     <div>
-      <div className="flex gap-1 p-1 bg-neutral-100 rounded-2xl mb-4">
+      <div className="flex gap-1 p-1 bg-white border border-neutral-200/80 rounded-full mb-4 shadow-card">
         {([['tous', 'Tous'], ['nouveau', 'Nouveaux'], ['en_cours', 'En cours'], ['resolu', 'Résolus']] as const).map(([k, label]) => (
           <button key={k} onClick={() => setFilter(k)}
-            className={`flex-1 py-2 rounded-xl font-bold text-[11px] ${filter === k ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}>{label}</button>
+            className={`flex-1 py-2 rounded-full font-bold text-[11px] transition-colors ${filter === k ? 'bg-ink text-white shadow-sm' : 'text-neutral-500'}`}>{label}</button>
         ))}
       </div>
 
-      <h3 className="font-black text-neutral-900 flex items-center gap-2 mb-3">
+      <h3 className="font-display font-extrabold text-ink flex items-center gap-2 mb-3">
         <LifeBuoy className="w-5 h-5 text-brand" /> Signalements des utilisateurs ({reports.length} affichés, plafond 200 plus récents chargés)
       </h3>
       {reports.length === 0 && storeLoadError ? <EmptyState text="Signalements non chargés (erreur de chargement) : impossible de dire s’il y en a. Actualisez." />
@@ -1381,9 +1383,9 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
             const delivery = r.deliveryId ? state.deliveries.find((d) => d.id === r.deliveryId) : undefined;
             const reporter = state.profiles.find((p) => p.id === r.reporterId);
             return (
-              <div key={r.id} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div key={r.id} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black text-sm text-neutral-900">{REPORT_CATEGORY_LABELS[r.category] ?? 'Signalement'}</span>
+                  <span className="font-display font-extrabold text-sm text-ink">{REPORT_CATEGORY_LABELS[r.category] ?? 'Signalement'}</span>
                   <StatusPill status={r.status} />
                 </div>
                 <p className="text-sm text-neutral-700 mt-1.5 leading-relaxed">{r.message}</p>
@@ -1395,13 +1397,13 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
                 <div className="flex gap-2 mt-3">
                   {reporter?.phone && (
                     <>
-                      <a href={`tel:${reporter.phone}`} className="flex-1 py-2 rounded-xl bg-green-50 text-green-700 text-xs font-black text-center">📞 Appeler</a>
-                      <a href={`https://wa.me/${reporter.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="flex-1 py-2 rounded-xl bg-green-600 text-white text-xs font-black text-center">💬 WhatsApp</a>
+                      <a href={`tel:${reporter.phone}`} className="flex-1 py-2.5 rounded-full bg-green-50 text-green-700 text-xs font-extrabold text-center">📞 Appeler</a>
+                      <a href={`https://wa.me/${reporter.phone.replace(/\D/g, '')}`} target="_blank" rel="noreferrer" className="flex-1 py-2.5 rounded-full bg-green-600 text-white text-xs font-extrabold text-center">💬 WhatsApp</a>
                     </>
                   )}
                   {r.status !== 'resolu' && (
                     <button onClick={() => void setReport(r.id, nextStatus(r.status))} disabled={busy[`rep-${r.id}`]}
-                      className="flex-[2] py-2 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black">
+                      className="flex-[2] py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white text-xs font-extrabold">
                       {busy[`rep-${r.id}`] ? '…' : r.status === 'nouveau' ? 'Marquer « en cours »' : 'Marquer comme résolu'}
                     </button>
                   )}
@@ -1412,14 +1414,14 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
         </div>
       )}
 
-      <h3 className="font-black text-neutral-900 mt-7 mb-3">🏢 Demandes SOUTRAMOTOR Entreprise ({business.length} affichées, plafond 200 plus récentes chargées)</h3>
+      <h3 className="font-display font-extrabold text-ink mt-7 mb-3">🏢 Demandes SOUTRAMOTOR Entreprise ({business.length} affichées, plafond 200 plus récents chargés)</h3>
       {business.length === 0 && storeLoadError ? <EmptyState text="Demandes non chargées (erreur de chargement). Actualisez." />
         : business.length === 0 ? <EmptyState text="Aucune demande entreprise dans ce filtre." /> : (
         <div className="space-y-3">
           {business.map((b) => (
-            <div key={b.id} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+            <div key={b.id} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-black text-sm text-neutral-900">{b.companyName}</span>
+                <span className="font-display font-extrabold text-sm text-ink">{b.companyName}</span>
                 <StatusPill status={b.status} />
               </div>
               <div className="text-xs text-neutral-500 mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
@@ -1430,11 +1432,11 @@ function SupportAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
               </div>
               {b.message && <p className="text-sm text-neutral-700 mt-1.5 leading-relaxed">{b.message}</p>}
               <div className="flex gap-2 mt-3">
-                <a href={`tel:${b.phone}`} className="flex-1 py-2 rounded-xl bg-green-50 text-green-700 text-xs font-black text-center">📞 Appeler</a>
-                <a href={`https://wa.me/${b.phone.replace(/\D/g, '').replace(/^0/, '225')}`} target="_blank" rel="noreferrer" className="flex-1 py-2 rounded-xl bg-green-600 text-white text-xs font-black text-center">💬 WhatsApp</a>
+                <a href={`tel:${b.phone}`} className="flex-1 py-2.5 rounded-full bg-green-50 text-green-700 text-xs font-extrabold text-center">📞 Appeler</a>
+                <a href={`https://wa.me/${b.phone.replace(/\D/g, '').replace(/^0/, '225')}`} target="_blank" rel="noreferrer" className="flex-1 py-2.5 rounded-full bg-green-600 text-white text-xs font-extrabold text-center">💬 WhatsApp</a>
                 {b.status !== 'resolu' && (
                   <button onClick={() => void setBusiness(b.id, nextStatus(b.status))} disabled={busy[`biz-${b.id}`]}
-                    className="flex-[2] py-2 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white text-xs font-black">
+                    className="flex-[2] py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white text-xs font-extrabold">
                     {busy[`biz-${b.id}`] ? '…' : b.status === 'nouveau' ? 'Marquer « en cours »' : 'Marquer comme traitée'}
                   </button>
                 )}
@@ -1494,24 +1496,24 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
     } catch (e) { fail(`Changement du code promo impossible : ${errText(e)}`); }
   });
 
-  const inputCls = 'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+  const inputCls = 'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas';
 
   return (
     <div>
-      <h3 className="font-black text-neutral-900 flex items-center gap-2 mb-3">
+      <h3 className="font-display font-extrabold text-ink flex items-center gap-2 mb-3">
         <Ticket className="w-5 h-5 text-brand" /> Créer un code promo
       </h3>
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
         <input value={code} maxLength={40} onChange={(e) => setCode(e.target.value.toUpperCase())}
           placeholder="Code 8 à 40 caractères (ex. BIENVENUE7, FETE2026)" className={`${inputCls} uppercase font-bold`} />
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Jours offerts (entier 1–365)</label>
-            <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" className={`${inputCls} mt-1`} />
+            <input value={days} onChange={(e) => setDays(e.target.value)} inputMode="numeric" className={`${inputCls} mt-1 tabular-nums`} />
           </div>
           <div>
             <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Utilisations max (entier, vide = illimité)</label>
-            <input value={maxUses} onChange={(e) => setMaxUses(e.target.value)} inputMode="numeric" placeholder="Illimité" className={`${inputCls} mt-1`} />
+            <input value={maxUses} onChange={(e) => setMaxUses(e.target.value)} inputMode="numeric" placeholder="Illimité" className={`${inputCls} mt-1 tabular-nums`} />
           </div>
         </div>
         <div>
@@ -1521,12 +1523,12 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
         {error && <p className="text-red-600 text-sm font-semibold">{error}</p>}
         {created && <p className="text-green-700 text-sm font-semibold">✅ Code créé : les livreurs peuvent l’utiliser dans leur onglet Abonnement.</p>}
         <button onClick={() => void submit()} disabled={busy['promo-create']}
-          className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3 rounded-xl">
+          className="w-full bg-brand disabled:bg-neutral-300 text-white font-display font-extrabold py-3 rounded-full shadow-sm">
           {busy['promo-create'] ? 'Création…' : 'Créer le code promo'}
         </button>
       </div>
 
-      <h3 className="font-black text-neutral-900 mt-6 mb-3">Codes existants ({state.promoCodes.length} affichés, plafond 200 plus récents chargés)</h3>
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-3">Codes existants ({state.promoCodes.length} affichés, plafond 200 plus récents chargés)</h3>
       {state.promoCodes.length === 0 && store.loadError ? <EmptyState text="Codes non chargés (erreur de chargement). Actualisez." />
         : state.promoCodes.length === 0 ? <EmptyState text="Aucun code promo créé pour le moment." /> : (
         <div className="space-y-2.5">
@@ -1534,27 +1536,27 @@ function PromosAdmin({ busy, run, ok, fail }: Omit<AdminCtx, 'refreshStore'>) {
             const expired = p.expiresAt !== null && new Date(p.expiresAt).getTime() < Date.now();
             const exhausted = p.maxUses !== null && p.usesCount >= p.maxUses;
             return (
-              <div key={p.id} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+              <div key={p.id} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-black tracking-wider text-neutral-900">{p.code}</span>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${!p.active ? 'bg-neutral-200 text-neutral-600' : expired || exhausted ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
+                  <span className="font-display font-extrabold tracking-wider text-ink">{p.code}</span>
+                  <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${!p.active ? 'bg-neutral-200 text-neutral-600' : expired || exhausted ? 'bg-red-100 text-red-700' : 'bg-green-100 text-green-700'}`}>
                     {!p.active ? 'Désactivé' : expired ? 'Expiré' : exhausted ? 'Épuisé' : 'Actif'}
                   </span>
                 </div>
-                <div className="text-xs text-neutral-500 mt-1.5 flex flex-wrap gap-x-3 gap-y-1">
+                <div className="text-xs text-neutral-500 mt-1.5 flex flex-wrap gap-x-3 gap-y-1 tabular-nums">
                   <span>🎁 +{p.days} jour(s) d’abonnement</span>
                   <span>Utilisé {p.usesCount}{p.maxUses !== null ? ` / ${p.maxUses}` : ''} fois</span>
                   <span>Créé le {formatDate(p.createdAt)}</span>
                   {p.expiresAt && <span>Expire le {formatDate(p.expiresAt)}</span>}
                 </div>
                 {!p.active && (expired || exhausted) ? (
-                  <p className="mt-3 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
+                  <p className="mt-3 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2">
                     {expired ? 'Code expiré : réactivation impossible, créez un nouveau code avec une date future.'
                       : 'Code épuisé (utilisations max atteintes) : réactivation impossible, créez un nouveau code.'}
                   </p>
                 ) : (
                   <button onClick={() => void toggle(p.id, !p.active)} disabled={busy[`promo-${p.id}`]}
-                    className={`mt-3 w-full py-2 rounded-xl text-xs font-black disabled:opacity-40 ${p.active ? 'bg-red-50 text-red-600' : 'bg-green-600 text-white'}`}>
+                    className={`mt-3 w-full py-2.5 rounded-full text-xs font-extrabold disabled:opacity-40 ${p.active ? 'bg-red-50 text-red-600' : 'bg-green-600 text-white'}`}>
                     {busy[`promo-${p.id}`] ? '…' : p.active ? 'Désactiver ce code' : 'Réactiver ce code'}
                   </button>
                 )}

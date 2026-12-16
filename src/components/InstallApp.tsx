@@ -99,29 +99,31 @@ export default function InstallAppSection() {
   if (installed) return null;
 
   return (
-    <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-      <div className="flex items-center gap-2">
-        <Smartphone className="w-5 h-5 text-brand" />
-        <h3 className="font-black text-neutral-900 text-sm">L’application SOUTRAMOTOR</h3>
+    <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+      <div className="flex items-center gap-2.5">
+        <span className="w-8 h-8 rounded-full bg-peach flex items-center justify-center shrink-0">
+          <Smartphone className="w-4 h-4 text-brand" />
+        </span>
+        <h3 className="font-display font-extrabold text-ink text-sm">L’application SOUTRAMOTOR</h3>
       </div>
 
       {installed ? (
-        <p className="flex items-center gap-1.5 text-sm text-green-700 font-semibold mt-3">
+        <p className="flex items-center gap-1.5 text-sm text-emerald-700 font-semibold mt-3">
           <CheckCircle2 className="w-4 h-4" /> Application installée sur cet appareil ✅
         </p>
       ) : (
         <>
           <button
             onClick={() => void onInstall()}
-            className="w-full mt-3 bg-brand hover:bg-brand-dark text-white font-black py-3 rounded-2xl text-sm transition"
+            className="w-full mt-3.5 bg-brand hover:bg-brand-dark text-white font-bold py-3 px-4 rounded-full text-sm transition shadow-sm"
           >
             {ios ? '📲 Installer sur l’écran d’accueil (Safari)' : '📲 Installer / Télécharger l’application'}
           </button>
-          {installMsg && <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">{installMsg}</p>}
+          {installMsg && <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-2">{installMsg}</p>}
 
           {showHelp && (
-            <div className="mt-3 bg-brand-light border border-brand/20 rounded-xl px-3.5 py-3 text-[13px] text-neutral-700 leading-relaxed">
-              <p className="font-bold text-neutral-900 mb-1">Installation manuelle (30 secondes)</p>
+            <div className="mt-3 bg-peach border border-peach-border rounded-2xl px-4 py-3 text-[13px] text-neutral-700 leading-relaxed">
+              <p className="font-bold text-ink mb-1">Installation manuelle (30 secondes)</p>
               <p>
                 <b>Sur Android (Chrome) :</b> touchez le menu <b>⋮</b> en haut à droite du navigateur,
                 puis <b>« Installer l’application »</b> ou <b>« Ajouter à l’écran d’accueil »</b>.
@@ -151,11 +153,11 @@ export default function InstallAppSection() {
               <a
                 href={APK_URL}
                 download
-                className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2"
+                className="w-full mt-2.5 bg-ink hover:bg-neutral-800 text-white font-bold py-3 px-4 rounded-full text-sm flex items-center justify-center gap-2 transition"
               >
                 <Download className="w-4 h-4" /> Télécharger l’APK Android
               </a>
-              <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+              <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
                 Le fichier APK s’installe directement sur Android, sans Play Store.
                 Vous pouvez le transférer à un autre téléphone Android par <b>Xender</b> (ou Bluetooth) :
                 à l’installation, autorisez les « sources inconnues » si le téléphone le demande.
@@ -163,7 +165,7 @@ export default function InstallAppSection() {
             </>
           )}
           {ios && (
-            <p className="text-[11px] text-neutral-400 mt-1.5 leading-relaxed">
+            <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
               Sur iPhone/iPad, pas d’APK Android : ouvrez ce lien dans Safari, puis Partager →
               « Sur l’écran d’accueil ».
             </p>
@@ -172,7 +174,7 @@ export default function InstallAppSection() {
       )}
 
       {/* Partager l'application */}
-      <div className="border-t border-neutral-100 mt-4 pt-3">
+      <div className="border-t border-neutral-100 mt-4 pt-3.5">
         <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-2">
           Partager l’application
         </div>
@@ -181,20 +183,20 @@ export default function InstallAppSection() {
             href={whatsappHref}
             target="_blank"
             rel="noreferrer"
-            className="py-2.5 rounded-xl bg-green-600 text-white text-xs font-black flex items-center justify-center gap-1.5"
+            className="py-2.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
           >
-            <MessageCircle className="w-4 h-4" /> WhatsApp
+            <MessageCircle className="w-4 h-4 shrink-0" /> WhatsApp
           </a>
           <button
             onClick={() => void shareNative()}
-            className="py-2.5 rounded-xl bg-neutral-100 text-neutral-700 text-xs font-black flex items-center justify-center gap-1.5"
+            className="py-2.5 px-3 rounded-full bg-canvas hover:bg-neutral-200/70 text-ink text-xs font-bold flex items-center justify-center gap-1.5 transition"
           >
-            {copied ? <Copy className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
+            {copied ? <Copy className="w-4 h-4 shrink-0" /> : <Share2 className="w-4 h-4 shrink-0" />}
             {copied ? 'Lien copié ✓' : 'Partager le lien'}
           </button>
         </div>
         {shareMsg && (
-          <p className="text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{shareMsg}</p>
+          <p className="text-xs font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-2">{shareMsg}</p>
         )}
         {!ios && (
           <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">

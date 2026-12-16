@@ -25,20 +25,11 @@ function errText(e: unknown): string {
 }
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
-// Esprit « écran compte » des grandes applications de VTC/livraison, design
-// SOUTRAMOTOR : Historique, Mes adresses, Assistance, Entreprise,
-// Paramètres, Sécurité.
 
 type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal';
 
 const NOTIF_KEY = 'soutramotor.notifications';
 
-// ─── Notifications RÉELLES (audit 2026-12-14) ────────────────────────────────
-// Avant : un interrupteur décoratif dans localStorage, lu par rien.
-// Maintenant : Notification API du navigateur. Honnêteté du libellé : ces
-// alertes ne fonctionnent que lorsque l'application est OUVERTE (pas de
-// notifications push serveur pour le moment) et si l'utilisateur a accordé
-// la permission du navigateur.
 export function notificationsSupported(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
 }
@@ -55,7 +46,6 @@ function showBrowserNotification(title: string, body: string, tag = 'soutramotor
 }
 
 /** Surveille les changements de statut de MES livraisons et notifie. */
-/** Exporté pour pouvoir être monté aussi au niveau App (toute l’app ouverte). */
 export function useDeliveryNotifications() {
   const { state, currentProfile } = useStore();
   type Snapshot = {
@@ -94,9 +84,6 @@ export function useDeliveryNotifications() {
             statusNotified = true;
           }
         }
-        // Restitution/code : événements distincts du statut, notifiés une
-        // seule fois quand leur horodatage/compteur change. Application
-        // ouverte uniquement (aucune promesse push application fermée).
         if (isClient && !statusNotified && d.restitutionRequestedAt
           && before.restitutionRequestedAt !== d.restitutionRequestedAt) {
           showBrowserNotification(
@@ -195,8 +182,6 @@ const FAQ: { q: string; a: string }[] = [
 export default function ClientProfile({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile, logout } = useStore();
   const [section, setSection] = useState<Section>('menu');
-  // Notifications montées une seule fois au niveau App (avant : doublées
-  // ici, chaque changement de statut alertait deux fois).
   void state;
 
   if (!currentProfile) return null;
@@ -206,7 +191,7 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
       <div>
         <button
           onClick={() => setSection('menu')}
-          className="flex items-center gap-1 font-bold text-sm text-neutral-600 mb-3"
+          className="inline-flex items-center gap-2 bg-white border border-neutral-200/80 shadow-sm px-3.5 py-2 rounded-full font-bold text-xs text-ink mb-4 hover:border-brand transition"
         >
           <ArrowLeft className="w-4 h-4" /> Mon profil
         </button>
@@ -233,31 +218,31 @@ export default function ClientProfile({ openDelivery }: { openDelivery: (d: Deli
 
   return (
     <div>
-      <div className="bg-neutral-950 rounded-3xl p-5 flex items-center gap-4">
-        <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center text-white font-black text-2xl shrink-0">
+      <div className="bg-ink rounded-3xl p-5 flex items-center gap-4 shadow-card">
+        <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/10">
           {currentProfile.name.charAt(0).toUpperCase()}
         </div>
         <div className="min-w-0">
-          <div className="text-white font-black text-lg truncate">{currentProfile.name}</div>
-          <div className="text-neutral-400 text-sm">{currentProfile.phone}</div>
+          <div className="font-display text-white font-extrabold text-lg truncate">{currentProfile.name}</div>
+          <div className="text-neutral-300 text-sm tabular-nums">{currentProfile.phone}</div>
           <div className="text-neutral-500 text-xs mt-0.5">
             Client SOUTRAMOTOR depuis le {formatDate(currentProfile.createdAt)}
           </div>
         </div>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-3xl mt-4 overflow-hidden shadow-sm">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl mt-4 overflow-hidden shadow-card">
         {items.map(({ key, icon: Icon, label, sub }, i) => (
           <button
             key={key}
             onClick={() => setSection(key)}
-            className={`w-full flex items-center gap-3 px-4 py-3.5 text-left hover:bg-neutral-50 transition ${i > 0 ? 'border-t border-neutral-100' : ''}`}
+            className={`w-full flex items-center gap-3.5 px-4 py-3.5 text-left hover:bg-canvas/80 transition ${i > 0 ? 'border-t border-neutral-100' : ''}`}
           >
-            <span className="bg-brand-light rounded-full p-2.5 shrink-0">
-              <Icon className="w-5 h-5 text-brand-dark" />
+            <span className="bg-peach border border-peach-border/60 rounded-2xl p-2.5 shrink-0">
+              <Icon className="w-5 h-5 text-brand" />
             </span>
             <span className="flex-1 min-w-0">
-              <span className="block font-bold text-neutral-900 text-sm">{label}</span>
+              <span className="block font-display font-bold text-ink text-sm">{label}</span>
               <span className="block text-xs text-neutral-500 truncate">{sub}</span>
             </span>
             <ChevronRight className="w-4 h-4 text-neutral-300 shrink-0" />
@@ -322,17 +307,17 @@ function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void 
           <button
             key={d.id}
             onClick={() => openDelivery(d)}
-            className="w-full text-left bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm hover:border-brand transition"
+            className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="font-black text-neutral-900">{formatPrice(d.price)}</span>
+              <span className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</span>
               <StatusBadge status={d.status} />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <AddressLine icon="pickup" label={d.pickupLabel} />
               <AddressLine icon="dropoff" label={d.dropoffLabel} />
             </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2.5 text-xs text-neutral-500">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2.5 text-xs text-neutral-500 tabular-nums">
               <span>{formatDateTime(d.createdAt)}</span>
               {courier && <span>🏍️ {courier.name}</span>}
               {d.priority && <span className="font-bold text-brand-dark">⚡ Prioritaire</span>}
@@ -348,7 +333,7 @@ function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void 
       })}
       {(visible < past.length || hasMore) && (
         <button onClick={() => void showMore()} disabled={loadingMore}
-          className="w-full py-3 rounded-2xl border-2 border-neutral-200 font-black text-sm text-neutral-700 bg-white disabled:opacity-50">
+          className="w-full py-3 rounded-full border border-neutral-200 font-bold text-sm text-ink bg-white shadow-sm disabled:opacity-50">
           {loadingMore ? 'Chargement…' : visible < past.length
             ? `Afficher plus (${past.length - visible} restante(s) chargée(s))`
             : 'Charger les livraisons plus anciennes'}
@@ -402,8 +387,6 @@ function AddressesSection() {
     setError('');
     setNote('');
     try {
-      // Géocodage DANS la ville choisie (jamais Abidjan forcé). Si seul le
-      // centre d’un quartier est reconnu, le libellé enregistré le dit.
       const geo = await geocodeAddressDetailed(text.trim(), city);
       const addressText = geo?.kind === 'area_center' ? geo.label : text.trim();
       if (addressText.length > 200) {
@@ -443,7 +426,7 @@ function AddressesSection() {
     l === 'Maison' ? <Home className="w-4 h-4" /> : l === 'Bureau' ? <Briefcase className="w-4 h-4" /> : <MapPin className="w-4 h-4" />;
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div>
@@ -451,10 +434,10 @@ function AddressesSection() {
         ⭐ Vos adresses favorites : enregistrez vos lieux habituels (Maison, Bureau…), puis dans le
         formulaire de commande, un toucher suffit pour remplir le retrait ou la destination.
       </p>
-      {error && !showForm && <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{error}</p>}
-      {note && !showForm && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">{note}</p>}
+      {error && !showForm && <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">{error}</p>}
+      {note && !showForm && <p className="text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">{note}</p>}
       {store.loadError && state.addresses.length === 0 && (
-        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mb-3">
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">
           Adresses non chargées : {store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
         </p>
       )}
@@ -464,10 +447,10 @@ function AddressesSection() {
       ) : (
         <div className="space-y-2.5">
           {state.addresses.map((a) => (
-            <div key={a.id} className="bg-white border border-neutral-200 rounded-2xl p-3.5 shadow-sm flex items-start gap-3">
-              <span className="bg-brand-light rounded-full p-2 text-brand-dark shrink-0">{labelIcon(a.label)}</span>
+            <div key={a.id} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card flex items-start gap-3">
+              <span className="bg-peach rounded-full p-2.5 text-brand shrink-0">{labelIcon(a.label)}</span>
               <div className="flex-1 min-w-0">
-                <div className="font-bold text-sm text-neutral-900">{a.label} · {a.city ?? 'ville à préciser'}</div>
+                <div className="font-display font-bold text-sm text-ink">{a.label} · {a.city ?? 'ville à préciser'}</div>
                 <div className="text-sm text-neutral-600 leading-snug">{a.addressText}</div>
                 <div className="text-[11px] text-neutral-400 mt-0.5">
                   {!a.city
@@ -492,13 +475,13 @@ function AddressesSection() {
       )}
 
       {showForm ? (
-        <div className="bg-white border-2 border-brand/40 rounded-2xl p-4 mt-4">
+        <div className="bg-white border border-peach-border rounded-3xl p-4 mt-4 shadow-card">
           <div className="grid grid-cols-3 gap-2">
             {(['Maison', 'Bureau', 'Autre'] as AddressLabel[]).map((l) => (
               <button
                 key={l}
                 onClick={() => setLabel(l)}
-                className={`py-2 rounded-xl text-sm font-bold border-2 flex items-center justify-center gap-1.5 ${label === l ? 'border-brand bg-brand text-white' : 'border-neutral-200 text-neutral-600'}`}
+                className={`py-2 rounded-full text-xs font-bold border flex items-center justify-center gap-1.5 transition ${label === l ? 'border-brand bg-brand text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
               >
                 {labelIcon(l)} {l}
               </button>
@@ -519,16 +502,16 @@ function AddressesSection() {
             Adresse : 200 caractères maximum ({text.length}/200). Le point GPS sera cherché dans la ville choisie ;
             si seul le centre du quartier est reconnu, ce sera écrit dans le libellé.
           </p>
-          {note && <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-sm font-semibold mt-2">{note}</p>}
+          {note && <p className="text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2 text-sm font-semibold mt-2">{note}</p>}
           {error && <p className="text-red-600 text-sm font-medium mt-2">{error}</p>}
           <div className="grid grid-cols-2 gap-2 mt-3">
-            <button onClick={resetForm} className="py-2.5 rounded-xl border-2 border-neutral-200 font-bold text-sm text-neutral-600">
+            <button onClick={resetForm} className="py-2.5 rounded-full border border-neutral-200 font-bold text-sm text-neutral-600">
               Annuler
             </button>
             <button
               onClick={() => void save()}
               disabled={saving}
-              className="py-2.5 rounded-xl bg-brand disabled:bg-neutral-300 text-white font-black text-sm"
+              className="py-2.5 rounded-full bg-brand disabled:bg-neutral-300 text-white font-bold text-sm"
             >
               {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : 'Ajouter'}
             </button>
@@ -537,9 +520,9 @@ function AddressesSection() {
       ) : (
         <button
           onClick={() => { resetForm(); setShowForm(true); }}
-          className="w-full mt-4 py-3 rounded-2xl border-2 border-dashed border-neutral-300 text-neutral-600 font-bold text-sm flex items-center justify-center gap-2"
+          className="w-full mt-4 py-3.5 rounded-full border border-dashed border-neutral-300 bg-white text-ink font-bold text-sm flex items-center justify-center gap-2 hover:border-brand transition"
         >
-          <Plus className="w-4 h-4" /> Ajouter une adresse
+          <Plus className="w-4 h-4 text-brand" /> Ajouter une adresse
         </button>
       )}
     </div>
@@ -551,8 +534,6 @@ function AddressesSection() {
 export function SupportSection({ deliveryId }: { deliveryId?: string }) {
   const store = useStore();
   const { state, currentProfile } = store;
-  // Mes signalements rechargés directement : le suivi ne doit pas rester vide
-  // si le chargement principal ne les a pas inclus (audit 2026-12-14).
   const [fetchedReports, setFetchedReports] = useState<AnyRow[]>([]);
   const [reportsError, setReportsError] = useState('');
   useEffect(() => {
@@ -619,7 +600,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div>
@@ -631,7 +612,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
         href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`}
         target="_blank"
         rel="noreferrer"
-        className="w-full bg-green-600 hover:bg-green-700 text-white font-black py-3.5 rounded-2xl flex items-center justify-center gap-2 transition"
+        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-full flex items-center justify-center gap-2 transition shadow-sm"
       >
         💬 Contacter le support sur WhatsApp
       </a>
@@ -640,35 +621,35 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
       </p>
 
       {/* FAQ */}
-      <h3 className="font-black text-neutral-900 mt-6 mb-2 flex items-center gap-2">
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-2.5 flex items-center gap-2">
         <HelpCircle className="w-5 h-5 text-brand" /> Questions fréquentes
       </h3>
       <div className="space-y-2">
         {FAQ.map((item, i) => (
-          <div key={item.q} className="bg-white border border-neutral-200 rounded-2xl overflow-hidden">
+          <div key={item.q} className="bg-white border border-neutral-200/80 rounded-3xl overflow-hidden shadow-card">
             <button
               onClick={() => setOpenFaq(openFaq === i ? null : i)}
-              className="w-full flex items-center justify-between gap-2 px-4 py-3 text-left"
+              className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left"
             >
-              <span className="font-bold text-sm text-neutral-900">{item.q}</span>
+              <span className="font-bold text-sm text-ink">{item.q}</span>
               <ChevronRight className={`w-4 h-4 text-neutral-400 shrink-0 transition-transform ${openFaq === i ? 'rotate-90' : ''}`} />
             </button>
             {openFaq === i && (
-              <p className="px-4 pb-3.5 text-sm text-neutral-600 leading-relaxed">{item.a}</p>
+              <p className="px-4 pb-4 text-sm text-neutral-600 leading-relaxed">{item.a}</p>
             )}
           </div>
         ))}
       </div>
 
       {/* Signaler un problème */}
-      <h3 className="font-black text-neutral-900 mt-6 mb-2">Signaler un problème</h3>
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-2.5">Signaler un problème</h3>
       {sent ? (
-        <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-sm text-green-800">
+        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 text-sm text-emerald-800">
           ✅ <b>Signalement envoyé.</b> Notre équipe le voit dans son tableau de bord et peut vous
           recontacter. Vous pouvez suivre son statut ci-dessous.
         </div>
       ) : (
-        <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
           <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
             {REPORT_CATEGORIES.map((c) => (
               <option key={c.value} value={c.value}>{c.label}</option>
@@ -697,7 +678,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
           <button
             onClick={() => void submit()}
             disabled={sending}
-            className="w-full bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
+            className="w-full bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
           >
             {sending ? 'Envoi…' : 'Envoyer le signalement'}
           </button>
@@ -706,7 +687,7 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
 
       {/* Mes signalements */}
       {(reportsError || store.loadError) && myReports.length === 0 && (
-        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mt-5">
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-5">
           Signalements non chargés : {reportsError || store.loadError} Impossible de dire s’il n’y en a aucun — actualisez.
         </p>
       )}
@@ -715,18 +696,18 @@ export function SupportSection({ deliveryId }: { deliveryId?: string }) {
           <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements et leur suivi ({myReports.length} affichés, plafond 50 plus récents)</h4>
           <div className="space-y-2">
             {myReports.map((r) => (
-              <div key={r.id} className="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5">
+              <div key={r.id} className="bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 shadow-card">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-neutral-700">
+                  <span className="text-xs font-bold text-ink">
                     {REPORT_CATEGORIES.find((c) => c.value === r.category)?.label ?? 'Signalement'}
                   </span>
                   <span
-                    className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
                       r.status === 'resolu'
-                        ? 'bg-green-100 text-green-700'
+                        ? 'bg-emerald-50 text-emerald-700'
                         : r.status === 'en_cours'
-                          ? 'bg-blue-100 text-blue-700'
-                          : 'bg-amber-100 text-amber-800'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'bg-peach text-brand-dark'
                     }`}
                   >
                     {r.status === 'resolu' ? 'Résolu' : r.status === 'en_cours' ? 'En cours de traitement' : 'Reçu'}
@@ -756,8 +737,6 @@ function BusinessSection() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
 
-  // Mes demandes rechargées directement (audit : le suivi restait toujours
-  // vide côté client car elles n'étaient pas chargées).
   const [fetched, setFetched] = useState<AnyRow[]>([]);
   const [fetchError, setFetchError] = useState('');
   const [fetchTick, setFetchTick] = useState(0);
@@ -808,12 +787,12 @@ function BusinessSection() {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div>
-      <div className="bg-neutral-950 rounded-3xl p-5">
-        <div className="flex items-center gap-2 text-brand font-black">
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold">
           <Building2 className="w-5 h-5" /> SOUTRAMOTOR ENTREPRISE
         </div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
@@ -832,14 +811,14 @@ function BusinessSection() {
         </p>
       </div>
 
-      <h3 className="font-black text-neutral-900 mt-5 mb-2">Demander l’ouverture d’un compte entreprise</h3>
+      <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Demander l’ouverture d’un compte entreprise</h3>
       {sent && (
-        <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-sm text-green-800 mb-3">
+        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 text-sm text-emerald-800 mb-3">
           ✅ <b>Demande envoyée.</b> Notre équipe vous recontactera au numéro indiqué pour mettre en
           place votre compte entreprise.
         </div>
       )}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
         <input value={company} maxLength={120} onChange={(e) => setCompany(e.target.value)} placeholder="Nom de l’entreprise / de la boutique (120 caractères max)" className={inputCls} />
         <input value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone de contact ivoirien (WhatsApp)" inputMode="tel" className={inputCls} />
         <select value={volume} onChange={(e) => setVolume(e.target.value)} className={inputCls}>
@@ -863,14 +842,14 @@ function BusinessSection() {
         <button
           onClick={() => void submit()}
           disabled={sending}
-          className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
+          className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
         >
           {sending ? 'Envoi…' : 'Envoyer ma demande'}
         </button>
       </div>
 
       {(fetchError || store.loadError) && myRequests.length === 0 && (
-        <p className="text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2 text-sm font-semibold mt-4">
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-4">
           Demandes entreprise non chargées : {fetchError || store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
         </p>
       )}
@@ -878,8 +857,8 @@ function BusinessSection() {
         <div className="mt-4 space-y-2">
           <h4 className="font-bold text-sm text-neutral-700">Mes demandes ({myRequests.length} affichées, plafond 50 plus récentes)</h4>
           {myRequests.map((b) => (
-            <div key={b.id} className="bg-neutral-50 border border-neutral-200 rounded-xl px-3.5 py-2.5 text-sm">
-              <span className="font-bold text-neutral-800">{b.companyName}</span>
+            <div key={b.id} className="bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5 text-sm shadow-card">
+              <span className="font-bold text-ink">{b.companyName}</span>
               <span className="text-neutral-500"> — demande du {formatDate(b.createdAt)} · </span>
               <span className="font-semibold text-neutral-600">
                 {b.status === 'resolu' ? 'traitée ✅' : b.status === 'en_cours' ? 'en cours de traitement' : 'reçue'}
@@ -901,7 +880,6 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState('');
-  // Notifications réelles : permission navigateur + préférence locale.
   const supported = notificationsSupported();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
     supported ? Notification.permission : 'unsupported',
@@ -934,8 +912,6 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
     }
     try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
     setNotif(true);
-    // Enregistrement push serveur (FCM) : message honnête selon le
-    // résultat réel (configuré ou pas encore).
     const push = await enablePushNotifications();
     setNotifMsg(push.registered
       ? '✅ Notifications activées sur cet appareil, même application fermée : acceptation, départ, livraison.'
@@ -965,17 +941,17 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
         <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Nom affiché</div>
         <input value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setSaved(false); }} placeholder="Nom affiché (80 caractères maximum)" className={`${inputCls} mt-2`} />
         <button
           onClick={() => void saveName()}
           disabled={saving || !name.trim() || name.trim() === currentProfile?.name}
-          className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm"
+          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition"
         >
           {saving ? 'Enregistrement…' : saved ? '✅ Nom mis à jour' : 'Enregistrer'}
         </button>
@@ -986,10 +962,10 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
         </p>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
         <div className="flex items-center gap-3">
           <div className="flex-1">
-            <div className="font-bold text-sm text-neutral-900 flex items-center gap-1.5">
+            <div className="font-bold text-sm text-ink flex items-center gap-1.5">
               <Bell className="w-4 h-4 text-brand" /> Notifications quand l’application est ouverte
             </div>
             <div className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
@@ -1003,19 +979,19 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
           </div>
           <button
             onClick={() => void toggleNotif()}
-            className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-green-500' : 'bg-neutral-300'}`}
+            className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-emerald-500' : 'bg-neutral-300'}`}
             aria-label="Activer ou couper les notifications quand l’application est ouverte"
             aria-pressed={notif}
           >
             <span className={`block w-5 h-5 bg-white rounded-full shadow transition-transform ${notif ? 'translate-x-5' : ''}`} />
           </button>
         </div>
-        {notifMsg && <p className="text-xs font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-3">{notifMsg}</p>}
+        {notifMsg && <p className="text-xs font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-3">{notifMsg}</p>}
       </div>
 
       <button
         onClick={onLogout}
-        className="w-full py-3.5 rounded-2xl border-2 border-red-200 text-red-600 font-black text-sm flex items-center justify-center gap-2"
+        className="w-full py-3.5 rounded-full border border-red-200 bg-white text-red-600 font-bold text-sm flex items-center justify-center gap-2 hover:bg-red-50 transition"
       >
         <LogOut className="w-4 h-4" /> Se déconnecter
       </button>
@@ -1043,7 +1019,6 @@ function SecuritySection() {
     `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}). J’ai besoin d’aide pour mon compte : `,
   );
 
-  /** E-mail de récupération : store si prévu, sinon RPC, sinon message honnête. */
   const saveEmail = async () => {
     const value = email.trim().toLowerCase();
     if (value.length > 120) {
@@ -1076,7 +1051,6 @@ function SecuritySection() {
     }
   };
 
-  /** Changement de mot de passe connecté, mot de passe actuel vérifié. */
   const changePassword = async () => {
     setPwMsg('');
     if (!currentPw) return setPwMsg('Saisissez votre mot de passe actuel.');
@@ -1087,9 +1061,6 @@ function SecuritySection() {
     try {
       const fn = (store as AnyRow).changePassword;
       if (typeof fn === 'function') {
-        // Le store ne prend que le NOUVEAU mot de passe : on vérifie
-        // d'abord l'actuel par une reconnexion, sinon n'importe qui avec
-        // le téléphone déverrouillé pourrait le changer.
         if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
         const authEmail = syntheticEmail(currentProfile.phone);
         if (!authEmail) throw new Error('numéro du compte illisible');
@@ -1104,7 +1075,6 @@ function SecuritySection() {
         if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
         const authEmail = syntheticEmail(currentProfile.phone);
         if (!authEmail) throw new Error('numéro du compte illisible');
-        // Vérifier le mot de passe actuel avant de le changer.
         const { error: signErr } = await supabase.auth.signInWithPassword({
           email: authEmail, password: currentPw,
         });
@@ -1122,13 +1092,13 @@ function SecuritySection() {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div className="space-y-3">
       {/* E-mail de récupération */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-        <div className="font-black text-neutral-900 flex items-center gap-2">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
           <Mail className="w-4 h-4 text-brand" /> E-mail de récupération
         </div>
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
@@ -1136,27 +1106,27 @@ function SecuritySection() {
           vraiment : en cas de mot de passe perdu, le lien de réinitialisation y sera envoyé.
         </p>
         {savedRecoveryEmail ? (
-          <p className="text-sm font-semibold text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2">
+          <p className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 mt-2">
             ✅ E-mail de récupération déjà enregistré : {savedRecoveryEmail}
           </p>
         ) : (
-          <p className="text-sm font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
+          <p className="text-sm font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-2">
             ⚠️ Aucun e-mail de récupération enregistré pour le moment. Enregistrez-en un ici : sans lui,
             prouver que le compte est à vous sera plus difficile.
           </p>
         )}
         <input value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email"
           autoComplete="email" placeholder="votre@email.com (120 caractères maximum)" className={`${inputCls} mt-3`} />
-        {emailMsg && <p className="text-sm font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{emailMsg}</p>}
+        {emailMsg && <p className="text-sm font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-2">{emailMsg}</p>}
         <button onClick={() => void saveEmail()} disabled={emailBusy || !email.trim()}
-          className="w-full mt-3 bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm">
+          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition">
           {emailBusy ? 'Enregistrement…' : 'Enregistrer l’e-mail de récupération'}
         </button>
       </div>
 
       {/* Changement de mot de passe */}
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-        <div className="font-black text-neutral-900 flex items-center gap-2">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-brand" /> Changer mon mot de passe
         </div>
         <div className="space-y-2.5 mt-3">
@@ -1167,9 +1137,9 @@ function SecuritySection() {
           <input value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} type="password"
             autoComplete="new-password" placeholder="Confirmez le nouveau mot de passe" className={inputCls} />
         </div>
-        {pwMsg && <p className="text-sm font-semibold text-neutral-700 bg-neutral-50 border border-neutral-200 rounded-xl px-3 py-2 mt-2">{pwMsg}</p>}
+        {pwMsg && <p className="text-sm font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-2">{pwMsg}</p>}
         <button onClick={() => void changePassword()} disabled={pwBusy}
-          className="w-full mt-3 bg-brand disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm">
+          className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition">
           {pwBusy ? 'Changement…' : 'Changer le mot de passe'}
         </button>
         <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
@@ -1178,14 +1148,14 @@ function SecuritySection() {
           pièce d’identité si livreur) avant toute réinitialisation.
         </p>
         <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
-          className="w-full mt-2 bg-green-600 text-white font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2">
+          className="w-full mt-2 bg-emerald-600 text-white font-bold py-2.5 rounded-full text-sm flex items-center justify-center gap-2">
           💬 Support WhatsApp — aide compte
         </a>
       </div>
 
-      <div className="bg-neutral-950 rounded-2xl p-4">
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
         <div className="flex items-center gap-1.5 text-neutral-400 text-xs font-bold uppercase tracking-widest">
-          <KeyRound className="w-4 h-4" /> Le code de confirmation
+          <KeyRound className="w-4 h-4 text-brand" /> Le code de confirmation
         </div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
           Chaque livraison génère un <b className="text-white">code à 6 chiffres</b>, visible dans le
@@ -1200,8 +1170,8 @@ function SecuritySection() {
         </ul>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-        <div className="font-black text-neutral-900 flex items-center gap-2">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
           <Star className="w-4 h-4 text-brand" /> Le lien de suivi partagé
         </div>
         <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
@@ -1233,8 +1203,6 @@ function BecomeCourierSection() {
 
   const pick = async (file: File | undefined, setter: (v: string) => void, label: string) => {
     if (!file) return;
-    // Même compression qu’à l’inscription livreur (1600 px, JPEG 0,85,
-    // 8 Mo max avant compression) : plus d’envoi brut qui échouait.
     fileToDataUrl(file, (url) => { setter(url); setMsg(''); }, (m) => {
       setMsgKind('error');
       setMsg(`${label} : ${m}`);
@@ -1263,8 +1231,6 @@ function BecomeCourierSection() {
         setMsg(result.message ?? 'Votre dossier n’a pas pu être enregistré. Réessayez, ou demandez de l’aide au support WhatsApp.');
         return;
       }
-      // Succès ou avertissement : le dossier EST enregistré. Un message
-      // IA/avertissement n’est jamais présenté comme un échec.
       setDone(true);
       setMsgKind(result.status);
       setMsg(
@@ -1284,15 +1250,15 @@ function BecomeCourierSection() {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
   const whatsappText = encodeURIComponent(
     `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}), client, et je veux devenir livreur avec ce même compte.`,
   );
 
   return (
     <div className="space-y-3">
-      <div className="bg-neutral-950 rounded-3xl p-5">
-        <div className="flex items-center gap-2 text-brand font-black"><Bike className="w-5 h-5" /> DEVENIR LIVREUR</div>
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold"><Bike className="w-5 h-5" /> DEVENIR LIVREUR</div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
           Avec <b className="text-white">ce même compte et ce même numéro</b> ({currentProfile?.phone}) :
           pas besoin de créer un deuxième compte. Abonnement 2 000 F/mois, <b className="text-white">0 % de
@@ -1305,7 +1271,7 @@ function BecomeCourierSection() {
         </ul>
       </div>
 
-      <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm space-y-3">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
         <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
           placeholder="Plaque de la moto (ex. 1234 AB 01, 20 caractères max)" className={`${inputCls} uppercase`} />
         <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>
@@ -1316,19 +1282,19 @@ function BecomeCourierSection() {
         <div className="grid grid-cols-2 gap-3">
           <label className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
-            {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setPhoto, 'Photo'); }} />
           </label>
           <label className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce RECTO *</span>
-            {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCard, 'Pièce recto'); }} />
           </label>
           <label className="block col-span-2">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce VERSO * (retournez votre pièce)</span>
-            {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-xl border border-neutral-200 mt-1" />}
+            {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
             <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
               onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCardBack, 'Pièce verso'); }} />
           </label>
@@ -1339,13 +1305,13 @@ function BecomeCourierSection() {
           clients ni aux autres livreurs. Voir « Conditions et confidentialité ».
         </p>
         <GeminiDisclosure />
-        {msg && <p className={`text-sm font-semibold rounded-xl px-3 py-2 border ${msgKind === 'error' ? 'text-red-700 bg-red-50 border-red-200' : msgKind === 'warning' ? 'text-amber-800 bg-amber-50 border-amber-200' : 'text-green-800 bg-green-50 border-green-200'}`}>{msg}</p>}
+        {msg && <p className={`text-sm font-semibold rounded-2xl px-3.5 py-2.5 border ${msgKind === 'error' ? 'text-red-700 bg-red-50 border-red-200' : msgKind === 'warning' ? 'text-amber-800 bg-peach border-peach-border' : 'text-emerald-800 bg-emerald-50 border-emerald-200'}`}>{msg}</p>}
         <button onClick={() => void submit()} disabled={busy || done}
-          className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3 rounded-xl text-sm">
+          className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full text-sm transition">
           {busy ? 'Envoi du dossier…' : done ? 'Dossier envoyé ✅' : 'Envoyer mon dossier livreur'}
         </button>
         <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
-          className="w-full bg-green-600 text-white font-black py-2.5 rounded-xl text-sm flex items-center justify-center gap-2">
+          className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-full text-sm flex items-center justify-center gap-2">
           💬 Aide WhatsApp — devenir livreur
         </a>
       </div>
@@ -1428,23 +1394,23 @@ function LegalSection() {
   ];
   return (
     <div className="space-y-3">
-      <div className="bg-neutral-950 rounded-3xl p-5">
-        <div className="flex items-center gap-2 text-brand font-black"><FileText className="w-5 h-5" /> CONDITIONS ET CONFIDENTIALITÉ</div>
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold"><FileText className="w-5 h-5" /> CONDITIONS ET CONFIDENTIALITÉ</div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
           En utilisant SOUTRAMOTOR, vous acceptez les conditions ci-dessous. Elles sont écrites
           simplement, sans piège : ce que nous faisons, ce que nous collectons, qui voit quoi.
         </p>
       </div>
       {blocks.map((b) => (
-        <div key={b.title} className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-          <h3 className="font-black text-sm text-neutral-900">{b.title}</h3>
+        <div key={b.title} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+          <h3 className="font-display font-extrabold text-sm text-ink">{b.title}</h3>
           {b.body.map((paragraph, i) => (
             <p key={i} className="text-sm text-neutral-600 leading-relaxed mt-1.5">{paragraph}</p>
           ))}
         </div>
       ))}
       <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
-        className="w-full bg-green-600 text-white font-black py-3 rounded-2xl text-sm flex items-center justify-center gap-2">
+        className="w-full bg-emerald-600 text-white font-bold py-3 rounded-full text-sm flex items-center justify-center gap-2">
         💬 Question sur mes données — WhatsApp
       </a>
       <p className="text-[11px] text-neutral-400 text-center">
