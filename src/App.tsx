@@ -22,11 +22,11 @@ import { refreshPushRegistration } from './lib/push';
 // données de démonstration.
 function ConfigMissingScreen() {
   return (
-    <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-6 text-center">
-      <Logo />
-      <div className="bg-neutral-900 rounded-3xl p-6 mt-8 max-w-sm">
+    <div className="min-h-screen bg-ink flex flex-col items-center justify-center px-6 text-center">
+      <Logo light />
+      <div className="bg-white/5 border border-white/10 rounded-3xl p-6 mt-8 max-w-sm">
         <ServerOff className="w-10 h-10 mx-auto text-brand" />
-        <h1 className="text-white font-black text-lg mt-3">Configuration serveur manquante</h1>
+        <h1 className="font-display text-white font-extrabold text-lg mt-3">Configuration serveur manquante</h1>
         <p className="text-neutral-400 text-sm mt-2 leading-relaxed">
           L’application SOUTRAMOTOR n’est pas encore reliée à son serveur.
           Les variables <b className="text-neutral-200">VITE_SUPABASE_URL</b> et{' '}
@@ -64,23 +64,23 @@ function PasswordRecoveryForm() {
   if (!passwordRecovery && !linkError) return null;
   if (!passwordRecovery) {
     return (
-      <div className="bg-red-50 border-b border-red-300 px-4 py-3">
-        <p className="text-sm font-black text-red-900">Lien de réinitialisation invalide</p>
+      <div className="bg-red-50 border-b border-red-200 px-4 py-3">
+        <p className="text-sm font-extrabold text-red-900">Lien de réinitialisation invalide</p>
         <p className="text-xs text-red-800 mt-0.5">{linkError}</p>
       </div>
     );
   }
   return (
-    <div className="bg-amber-50 border-b border-amber-300 px-4 py-3">
-      <p className="text-sm font-black text-amber-900">Réinitialisation du mot de passe</p>
-      <p className="text-xs text-amber-800 mt-0.5">Choisis un nouveau mot de passe (8 caractères minimum), puis confirme-le.</p>
-      <div className="flex flex-col gap-2 mt-2">
+    <div className="bg-peach border-b border-peach-border px-4 py-3.5">
+      <p className="text-sm font-extrabold text-ink">Réinitialisation du mot de passe</p>
+      <p className="text-xs text-neutral-700 mt-0.5">Choisis un nouveau mot de passe (8 caractères minimum), puis confirme-le.</p>
+      <div className="flex flex-col gap-2 mt-2.5">
         <input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)}
           placeholder="Nouveau mot de passe (8 caractères minimum)" autoComplete="new-password"
-          className="border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none" />
+          className="border border-peach-border bg-white rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-brand" />
         <input type="password" value={pwd2} onChange={(e) => setPwd2(e.target.value)}
           placeholder="Confirme le nouveau mot de passe" autoComplete="new-password"
-          className="border-2 border-amber-200 rounded-xl px-3 py-2 text-sm outline-none" />
+          className="border border-peach-border bg-white rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-brand" />
         <button disabled={busy}
           onClick={async () => {
             if (pwd.length < 8) { setMsg('Mot de passe trop court : 8 caractères minimum.'); return; }
@@ -92,11 +92,11 @@ function PasswordRecoveryForm() {
               if (!err) { setPwd(''); setPwd2(''); }
             } finally { setBusy(false); }
           }}
-          className="bg-brand text-white font-black px-4 py-2 rounded-xl text-sm disabled:opacity-50">
+          className="bg-brand text-white font-bold px-4 py-2.5 rounded-full text-sm disabled:opacity-50">
           {busy ? '…' : 'Valider le nouveau mot de passe'}
         </button>
       </div>
-      {msg && <p className="text-xs font-bold text-amber-900 mt-2">{msg}</p>}
+      {msg && <p className="text-xs font-bold text-ink mt-2">{msg}</p>}
     </div>
   );
 }
@@ -133,8 +133,8 @@ function GlobalOfferBanner({ visible, onOpen }: { visible: boolean; onOpen: () =
   }, [active]);
   if (!active || count === 0) return null;
   return (
-    <button onClick={onOpen} className="w-full bg-green-600 text-white px-4 py-3 text-left animate-pulse">
-      <span className="block text-sm font-black">
+    <button onClick={onOpen} className="w-full bg-emerald-600 text-white px-4 py-3 text-left animate-pulse">
+      <span className="block text-sm font-extrabold">
         🏍️ {count} offre{count > 1 ? 's' : ''} de course pour toi{bestPrice ? ` — jusqu’à ${bestPrice.toLocaleString('fr-FR')} F` : ''} !
       </span>
       <span className="block text-xs font-semibold">Chaque offre expire en 30 s : touche ici pour la voir et l’accepter.</span>
@@ -240,7 +240,7 @@ function Shell() {
   // Restauration de session en cours (retour sur l'app déjà connecté).
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center gap-4">
+      <div className="min-h-screen bg-ink flex flex-col items-center justify-center gap-4">
         <Logo light />
         <p className="text-neutral-400 text-sm font-semibold animate-pulse">Chargement de votre session…</p>
       </div>
@@ -252,21 +252,21 @@ function Shell() {
   // retombait silencieusement sur l'écran de connexion ou des listes vides.
   if (!currentProfile && loadError) {
     return (
-      <div className="min-h-screen bg-neutral-950 flex flex-col items-center justify-center px-6 text-center">
+      <div className="min-h-screen bg-ink flex flex-col items-center justify-center px-6 text-center">
         <Logo light />
-        <div className="bg-neutral-900 rounded-3xl p-6 mt-8 max-w-sm">
+        <div className="bg-white/5 border border-white/10 rounded-3xl p-6 mt-8 max-w-sm">
           <WifiOff className="w-10 h-10 mx-auto text-brand" />
-          <h1 className="text-white font-black text-lg mt-3">Chargement impossible</h1>
+          <h1 className="font-display text-white font-extrabold text-lg mt-3">Chargement impossible</h1>
           <p className="text-neutral-400 text-sm mt-2 leading-relaxed">{loadError}</p>
           <button
             onClick={() => void refreshData()}
-            className="w-full mt-4 bg-brand text-white font-black py-3 rounded-2xl"
+            className="w-full mt-4 bg-brand hover:bg-brand-dark text-white font-bold py-3 rounded-full transition"
           >
             Réessayer
           </button>
           <button
             onClick={() => { void logout(); setSelectedDelivery(null); }}
-            className="w-full mt-2 py-2 text-neutral-400 text-sm font-bold"
+            className="w-full mt-2 py-2 text-neutral-400 hover:text-white text-sm font-bold"
           >
             Se déconnecter
           </button>
@@ -293,19 +293,46 @@ function Shell() {
   }
 
   const openDelivery = (d: Delivery) => setSelectedDelivery(d);
+  const usesBottomDock = !selectedDelivery && (currentProfile.role === 'client' || currentProfile.role === 'courier');
 
   return (
-    <div className="min-h-screen bg-neutral-50">
-      <div className="w-full bg-neutral-50 min-h-screen flex flex-col">
-        {/* Barre supérieure */}
-        <header className="bg-[#FFFCF7]/95 backdrop-blur px-4 py-3 flex items-center justify-between sticky top-0 z-40 border-b border-[#F2E7DA]">
-          <Logo light />
-          <div className="flex items-center">
-            <button onClick={() => void refreshData()} className="text-neutral-500 hover:text-brand p-2" title="Actualiser">
-              <RefreshCw className="w-5 h-5" />
+    <div className="min-h-screen bg-canvas">
+      <div className="max-w-md mx-auto bg-canvas min-h-screen shadow-xl flex flex-col">
+        {/* En-tête épuré inspiré de l’écran 2 du mockup */}
+        <header className="bg-white/95 backdrop-blur border-b border-neutral-200/70 px-4 py-3 flex items-center justify-between gap-3 sticky top-0 z-40">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-peach border border-peach-border flex items-center justify-center font-display font-extrabold text-brand text-base shrink-0">
+              {currentProfile.name.charAt(0).toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold text-neutral-500 leading-tight truncate">
+                {currentProfile.role === 'admin'
+                  ? 'Administration'
+                  : currentProfile.role === 'courier'
+                    ? `Espace livreur${currentCourier ? ` · ${currentCourier.zone}, ${currentCourier.city}` : ''}`
+                    : 'Espace client'}
+              </div>
+              <div className="font-display text-ink font-extrabold text-[15px] leading-tight truncate mt-0.5">
+                Bonjour, {currentProfile.name}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => void refreshData()}
+              className="w-9 h-9 rounded-full bg-white border border-neutral-200/90 shadow-sm text-ink hover:border-brand flex items-center justify-center transition"
+              title="Actualiser"
+              aria-label="Actualiser"
+            >
+              <RefreshCw className="w-4 h-4" />
             </button>
-            <button onClick={() => { void logout(); setSelectedDelivery(null); }} className="text-neutral-500 hover:text-brand p-2" title="Se déconnecter">
-              <LogOut className="w-5 h-5" />
+            <button
+              onClick={() => { void logout(); setSelectedDelivery(null); }}
+              className="w-9 h-9 rounded-full bg-white border border-neutral-200/90 shadow-sm text-ink hover:border-red-300 hover:text-red-600 flex items-center justify-center transition"
+              title="Se déconnecter"
+              aria-label="Se déconnecter"
+            >
+              <LogOut className="w-4 h-4" />
             </button>
           </div>
         </header>
@@ -321,7 +348,7 @@ function Shell() {
           <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
             <WifiOff className="w-4 h-4 shrink-0" />
             <span className="flex-1 text-xs font-semibold leading-snug">{loadError}</span>
-            <button onClick={() => void refreshData()} className="text-xs font-black underline shrink-0">
+            <button onClick={() => void refreshData()} className="text-xs font-extrabold underline shrink-0">
               Réessayer
             </button>
           </div>
@@ -341,7 +368,7 @@ function Shell() {
                 setRecoveryWarning(false);
                 try { window.sessionStorage.removeItem('soutra-recovery-email-warning'); } catch { /* rien */ }
               }}
-              className="text-xs font-black underline shrink-0"
+              className="text-xs font-extrabold underline shrink-0"
             >
               J’ai compris
             </button>
@@ -362,28 +389,6 @@ function Shell() {
           </div>
         )}
 
-        {/* Bandeau utilisateur */}
-        <div className="px-4 pt-3 pb-1 flex items-center gap-3">
-          <div className="s-avatar">{(currentProfile.name || 'S').trim().charAt(0).toUpperCase()}</div>
-          <div className="min-w-0 flex-1">
-            <p className="text-[12px] text-neutral-500 leading-none">
-              {currentProfile.role === 'admin'
-                ? 'Administration'
-                : currentProfile.role === 'courier'
-                  ? 'Espace livreur'
-                  : 'Espace client'}
-            </p>
-            <p className="text-[17px] font-black text-neutral-900 leading-tight truncate">
-              Bonjour, {currentProfile.name} 👋
-            </p>
-            {currentProfile.role === 'courier' && currentCourier ? (
-              <p className="text-[12px] text-neutral-500 truncate flex items-center gap-1">
-                <MapPinOff className="w-3 h-3" />{currentCourier.zone}, {currentCourier.city}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
         {/* Contenu */}
         <main className="flex-1 px-4 py-4">
           {selectedDelivery ? (
@@ -397,75 +402,13 @@ function Shell() {
           )}
         </main>
 
-        <footer className="px-4 pb-5 pt-1">
+        <footer className={`px-4 pt-1 ${usesBottomDock ? 'pb-24' : 'pb-6'}`}>
           <InstallAppSection />
           <p className="text-center text-[11px] text-neutral-400 mt-4">
             SOUTRAMOTOR — Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
             Abonnement livreur 2 000 F/mois, 0 % de commission.
           </p>
         </footer>
-      </div>
-    </div>
-  );
-}
-
-
-// Écran d'ouverture : noir profond, halo orange, éléphant, nom de la marque.
-// Il s'efface tout seul après une seconde et ne bloque jamais l'application.
-function SplashOuverture() {
-  const [closing, setClosing] = useState(false);
-  const [visible, setVisible] = useState(true);
-  useEffect(() => {
-    const t1 = window.setTimeout(() => setClosing(true), 950);
-    const t2 = window.setTimeout(() => setVisible(false), 1420);
-    return () => {
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-    };
-  }, []);
-  if (!visible) return null;
-  return (
-    <div
-      aria-hidden="true"
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 2147483000,
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 16,
-        background:
-          'radial-gradient(80% 60% at 50% 6%, rgba(255,107,0,.42) 0%, rgba(255,107,0,0) 62%), radial-gradient(70% 60% at 50% 108%, rgba(255,154,60,.22) 0%, rgba(255,154,60,0) 60%), #080808',
-        opacity: closing ? 0 : 1,
-        transition: 'opacity .42s ease',
-        pointerEvents: closing ? 'none' : 'auto',
-      }}
-    >
-      <img
-        src="/icons/icon-192.png"
-        alt=""
-        style={{ width: 92, height: 92, borderRadius: 26, boxShadow: '0 26px 60px -22px rgba(255,107,0,.85)' }}
-      />
-      <div style={{ font: '900 1.35rem/1 Inter, system-ui, sans-serif', letterSpacing: '.16em', color: '#fff' }}>
-        SOUTRAMOTOR
-      </div>
-      <div
-        style={{
-          font: '600 .7rem/1.3 Inter, system-ui, sans-serif',
-          letterSpacing: '.14em',
-          textTransform: 'uppercase',
-          color: 'rgba(255,255,255,.62)',
-        }}
-      >
-        Livraison moto · Côte d'Ivoire
-      </div>
-      <div style={{ width: 124, height: 3, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,.12)' }}>
-        <div
-          className="animate-pulse"
-          style={{ width: '55%', height: '100%', borderRadius: 99, background: 'linear-gradient(90deg,#ff9a3c,#ff6b00)' }}
-        />
       </div>
     </div>
   );
@@ -488,11 +431,8 @@ export default function App() {
       : null;
   if (trackMatch) return <PublicTracking token={trackMatch[1]} />;
   return (
-    <>
-      <StoreProvider>
-        <Shell />
-      </StoreProvider>
-      <SplashOuverture />
-    </>
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
   );
 }
