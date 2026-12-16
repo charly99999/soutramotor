@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bike, Camera, CheckCircle2, Flag, KeyRound, LifeBuoy, Navigation, Phone, RefreshCw, Share2, User, XCircle } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime, isExpiredDelivery, isPositionStale, isSubscriptionActive, pendingMinutesLeft, positionAgeLabel, publicTrackingUrl, subscriptionOf, MAX_CODE_ATTEMPTS, PENDING_EXPIRY_MINUTES } from '../store';
-import type { Delivery, DispatchStatus } from '../types';
+import type { Delivery, DispatchStatus, LatLng } from '../types';
 import { CITIES } from '../data';
 import MapView from '../components/MapView';
 import EtaEstimate from '../components/EtaEstimate';
@@ -117,6 +117,11 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [codeNonce, setCodeNonce] = useState(0);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockMsg, setUnlockMsg] = useState('');
+  // Tracé routier réel livreur → cible (calculé par EtaEstimate, dessiné sur la carte)
+  const [courierPath, setCourierPath] = useState<LatLng[] | null>(null);
+  const handleRoute = (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => {
+    setCourierPath(info?.geometry ?? null);
+  };
   const [confirmError, setConfirmError] = useState('');
   const [helpBusy, setHelpBusy] = useState(false);
   const [helpError, setHelpError] = useState('');
@@ -721,6 +726,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           zoom={city.zoom}
           markers={markers}
           route={[delivery.pickup, delivery.dropoff]}
+          path={courierPath}
           fitRoute
           height={290}
         />
@@ -778,6 +784,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           target={delivery.pickup}
           label="Le livreur arrive"
           showStaleMessage
+          onRoute={handleRoute}
         />
       )}
       {(delivery.status === 'recuperee' || delivery.status === 'en_route') && (
@@ -787,6 +794,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           positionAccuracyM={courier?.positionAccuracyM}
           target={delivery.dropoff}
           label="Livraison"
+          onRoute={handleRoute}
         />
       )}
       {(['acceptee', 'recuperee', 'en_route'].includes(delivery.status) || isRestitution) && !courierPos && (
