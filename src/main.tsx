@@ -10,6 +10,32 @@ import './styles/premium2026.css';
 registerSW({ immediate: true });
 
 /**
+ * Rafraîchissement automatique : si une version plus récente de l'application
+ * est publiée sur le site, l'écran se recharge une fois tout seul.
+ * Sans ça, un téléphone qui a gardé l'ancienne page en mémoire continue
+ * d'afficher l'ancien design pendant des jours.
+ */
+async function watchForNewVersion() {
+  try {
+    const res = await fetch('/index.html?ts=' + Date.now(), { cache: 'no-store' });
+    const html = await res.text();
+    const found = html.match(/assets\/index-[A-Za-z0-9_-]+\.js/);
+    if (!found) return;
+    const loaded = Array.from(document.querySelectorAll('script[src]'))
+      .map((el) => (el as HTMLScriptElement).src)
+      .join(' ');
+    if (!loaded.includes(found[0])) {
+      const url = new URL(window.location.href);
+      url.searchParams.set('v', String(Date.now()));
+      window.location.replace(url.toString());
+    }
+  } catch {
+    /* réseau lent : on retentera au prochain lancement */
+  }
+}
+window.setTimeout(() => { void watchForNewVersion(); }, 1200);
+
+/**
  * Filet de sécurité (audit C4) : si un écran plante, on affiche un message
  * honnête avec un bouton pour recharger, au lieu d'un écran blanc.
  */
