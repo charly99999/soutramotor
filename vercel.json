@@ -63,5 +63,11 @@
         }
       ]
     }
+  ],
+  "rewrites": [
+    {
+      "source": "/suivi/:path*",
+      "destination": "/index.html"
+    }
   ]
 }
