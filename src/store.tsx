@@ -843,6 +843,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   // ── Chargement complet des données pour l'utilisateur connecté ────────────
+  // ── Session : renouvellement AVANT le premier appel ───────────────────────
+  // Après plusieurs heures d'absence (app fermée), le jeton d'accès (~1 h)
+  // est périmé. Sans renouvellement préalable, la première requête part avec
+  // un jeton mort : le serveur renvoie alors une fiche profil vide, ce qui
+  // déconnectait l'utilisateur. On renouvelle donc la session d'abord, et une
+  // panne réseau ne supprime jamais la session enregistrée.
+  const ensureFreshSession = async (): Promise<void> => {
+    try {
+      const { data } = await sb.auth.getSession();
+      const session = data.session;
+      if (!session) return;
+      const expiresAtMs = (session.expires_at ?? 0) * 1000;
+      if (expiresAtMs - Date.now() > 60_000) return;
+      const refreshed = await sb.auth.refreshSession().catch(() => null);
+      if (refreshed && !refreshed.error) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 1_500));
+      await sb.auth.refreshSession().catch(() => undefined);
+    } catch {
+      /* hors ligne : on garde la session telle quelle, aucun signOut */
+    }
+  };
+
   const loadForUser = (userId: string): Promise<void> => {
     if (loadingRef.current) {
       // Anti-réponse tardive (M12) : un refresh demandé pendant un
@@ -858,6 +880,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
     const run = (async () => {
       setLoadErrorBoth(null);
+      // Jeton renouvelé avant tout appel (retour après plusieurs heures).
+      await ensureFreshSession();
       // Expiration 15 min : on fait expirer côté serveur les demandes
       // sans livreur trop vieilles (pending_since). Erreur ignorée si la
       // migration n'est pas encore appliquée : les filtres restent le filet.
@@ -886,10 +910,32 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         if (res.data) me = mapProfile(res.data as ProfileRow);
       }
       if (!me) {
-        await sb.auth.signOut().catch(() => undefined);
-        profileRef.current = null;
-        userIdRef.current = null;
-        setState(EMPTY_STATE);
+        // Jeton périmé pendant l'appel : un seul nouvel essai avec une
+        // session fraîche avant de conclure quoi que ce soit.
+        await sb.auth.refreshSession().catch(() => undefined);
+        const retry = await withServerTimeout(sb.rpc('get_my_profile')).catch(() => ({ data: null, error: new Error('timeout') }));
+        if (!retry.error && retry.data) {
+          const obj = (Array.isArray(retry.data) ? retry.data[0] : retry.data) as ProfileRow | undefined;
+          if (obj) me = mapProfile(obj);
+        }
+        if (!me) {
+          const retryRow = await sb.from('profiles').select(PROFILE_COLS).eq('id', userId).maybeSingle();
+          if (retryRow.data) me = mapProfile(retryRow.data as ProfileRow);
+        }
+      }
+      if (!me) {
+        // Déconnexion UNIQUEMENT si le serveur ne reconnaît plus la session.
+        // Un profil vide ou une coupure réseau ne fait plus perdre la connexion.
+        const stillLogged = await sb.auth.getSession().then((r) => r.data.session).catch(() => undefined);
+        if (!stillLogged) {
+          await sb.auth.signOut().catch(() => undefined);
+          profileRef.current = null;
+          userIdRef.current = null;
+          setState(EMPTY_STATE);
+          return;
+        }
+        userIdRef.current = userId;
+        setLoadErrorBoth('Impossible de charger vos données. Vérifiez votre connexion internet, puis réessayez.');
         return;
       }
       profileRef.current = me;
