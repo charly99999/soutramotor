@@ -24,10 +24,15 @@ interface Props {
   label: string;
   /** Afficher le message honnête quand le GPS est absent/périmé. */
   showStaleMessage?: boolean;
+  /** Remonter l'itinéraire calculé (tracé + distance) au parent, pour la carte. */
+  onRoute?: (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => void;
+  /** Afficher aussi la distance restante. */
+  showDistance?: boolean;
 }
 
 interface EtaState {
   minutes: number;
+  distanceKm?: number;
   peak: boolean;
   /** Vrai si le service d’itinéraire n’a pas répondu : estimation grossière. */
   rough?: boolean;
@@ -40,7 +45,11 @@ export default function EtaEstimate({
   target,
   label,
   showStaleMessage = false,
+  onRoute,
+  showDistance = true,
 }: Props) {
+  const onRouteRef = useRef(onRoute);
+  onRouteRef.current = onRoute;
   const [eta, setEta] = useState<EtaState | null>(null);
   const [tick, setTick] = useState(0);
   const lastCalcRef = useRef<{ pos: LatLng; targetKey: string; at: number } | null>(null);
@@ -60,6 +69,7 @@ export default function EtaEstimate({
     if (stale || !courierPos) {
       setEta(null);
       lastCalcRef.current = null;
+      onRouteRef.current?.(null);
       return;
     }
     const last = lastCalcRef.current;
@@ -81,20 +91,26 @@ export default function EtaEstimate({
     void withTimeout(roadRoute(courierPos, target), 8_000)
       .then((route) => {
         if (cancelled) return;
+        const minutes = etaMinutes(route);
         setEta({
-          minutes: etaMinutes(route),
+          minutes,
+          distanceKm: route.distanceKm,
           peak: trafficCoefficient() > 1,
           rough: route.source === 'estimation',
         });
+        onRouteRef.current?.({ minutes, distanceKm: route.distanceKm, geometry: route.geometry });
       })
       .catch(() => {
         if (cancelled) return;
         const km = haversineKm(courierPos, target) * 1.35;
+        const minutes = Math.max(1, Math.round(((km / FALLBACK_URBAN_SPEED_KMH) * 60) * trafficCoefficient()));
         setEta({
-          minutes: Math.max(1, Math.round(((km / FALLBACK_URBAN_SPEED_KMH) * 60) * trafficCoefficient())),
+          minutes,
+          distanceKm: km,
           peak: trafficCoefficient() > 1,
           rough: true,
         });
+        onRouteRef.current?.({ minutes, distanceKm: km });
       });
     return () => {
       cancelled = true;
@@ -120,6 +136,7 @@ export default function EtaEstimate({
     <div className="mt-2.5 bg-peach border border-peach-border rounded-2xl px-4 py-3">
       <p className="text-sm font-extrabold text-ink tabular-nums">
         🏍️ {label} dans environ {eta.minutes} min
+        {showDistance && eta.distanceKm ? ' · ' + eta.distanceKm.toFixed(1) + ' km' : ''}
       </p>
       <p className="text-[11px] text-neutral-600 mt-0.5 leading-relaxed">
         {eta.rough
