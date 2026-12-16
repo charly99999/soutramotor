@@ -6,7 +6,7 @@ import { CITIES } from '../data';
 import MapView from '../components/MapView';
 import EtaEstimate from '../components/EtaEstimate';
 import {
-  AddressLine, CourierVerificationBadge, DeliveryProgressStepper, RefreshButton, SpeedBadge, Stars, StatusBadge,
+  AddressLine, CourierVerificationBadge, RefreshButton, SpeedBadge, Stars, StatusBadge,
   SupportWhatsAppButton, withTimeout,
 } from '../components/ui';
 import { requireSupabase } from '../lib/supabase';
@@ -117,11 +117,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [codeNonce, setCodeNonce] = useState(0);
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockMsg, setUnlockMsg] = useState('');
-  // Tracé routier réel livreur → cible (calculé par EtaEstimate, dessiné sur la carte)
   const [courierPath, setCourierPath] = useState<LatLng[] | null>(null);
-  const handleRoute = (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => {
-    setCourierPath(info?.geometry ?? null);
-  };
+  const handleRoute = (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => { setCourierPath(info?.geometry ?? null); };
   const [confirmError, setConfirmError] = useState('');
   const [helpBusy, setHelpBusy] = useState(false);
   const [helpError, setHelpError] = useState('');
@@ -261,9 +258,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
   if (!delivery || !currentProfile) {
     return (
-      <div className="bg-white border border-neutral-200/80 rounded-3xl p-8 text-center shadow-card">
+      <div className="py-10 text-center">
         <p className="text-neutral-500 text-sm">Livraison introuvable.</p>
-        <button onClick={back} className="mt-4 inline-flex items-center gap-1.5 bg-brand text-white font-bold text-sm px-5 py-2.5 rounded-full">← Retour</button>
+        <button onClick={back} className="mt-4 font-bold text-brand">← Retour</button>
       </div>
     );
   }
@@ -703,76 +700,34 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   };
 
   return (
-    <div className="pb-4">
-      {/* Carte en tête avec contrôles flottants (Screen 3) */}
-      <div className="relative rounded-3xl overflow-hidden shadow-card border border-neutral-200/70 bg-white">
-        <div className="absolute top-3 inset-x-3 z-[500] flex items-center justify-between gap-2 pointer-events-none">
-          <button
-            onClick={back}
-            aria-label="Retour"
-            className="pointer-events-auto h-10 px-3.5 rounded-full bg-white/95 backdrop-blur border border-neutral-200/80 shadow-md flex items-center gap-1.5 font-bold text-xs text-ink hover:border-brand transition"
-          >
-            <ArrowLeft className="w-4 h-4" /> Retour
-          </button>
-          <span className="hidden sm:inline-flex pointer-events-auto bg-white/95 backdrop-blur border border-neutral-200/80 shadow-md rounded-full px-3.5 py-1.5 text-xs font-extrabold text-ink">
-            Suivi de livraison
-          </span>
-          <div className="pointer-events-auto">
-            <RefreshButton />
-          </div>
+    <div>
+      <div className="flex items-center justify-between mb-3">
+        <button onClick={back} className="flex items-center gap-1 font-bold text-sm text-neutral-600">
+          <ArrowLeft className="w-4 h-4" /> Retour
+        </button>
+        <RefreshButton />
+      </div>
+
+      <div className="flex items-center justify-between mb-3">
+        <div>
+          <div className="text-2xl font-black text-neutral-900">{formatPrice(delivery.price)}</div>
+          <div className="text-xs text-neutral-500">{delivery.city} — {formatDateTime(delivery.createdAt)}</div>
         </div>
-        <MapView
-          center={city.center}
-          zoom={city.zoom}
-          markers={markers}
-          route={[delivery.pickup, delivery.dropoff]}
+        <span className="flex items-center gap-1.5">
+          <SpeedBadge speed={delivery.speed} />
+          <StatusBadge status={delivery.status} />
+        </span>
+      </div>
+
+      <MapView
+        center={city.center}
+        zoom={city.zoom}
+        markers={markers}
+        route={[delivery.pickup, delivery.dropoff]}
           path={courierPath}
-          fitRoute
-          height={290}
-        />
-      </div>
-
-      {/* Feuille blanche superposée (Screen 3) */}
-      <div className="bg-white rounded-3xl -mt-5 relative z-20 px-4 pt-5 pb-4 shadow-card border border-neutral-200/80">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <div className="font-display text-2xl font-extrabold text-ink tabular-nums">{formatPrice(delivery.price)}</div>
-            <div className="text-xs text-neutral-500 mt-0.5">{delivery.city} — {formatDateTime(delivery.createdAt)}</div>
-          </div>
-          <span className="flex items-center gap-1.5 shrink-0">
-            <SpeedBadge speed={delivery.speed} />
-            <StatusBadge status={delivery.status} />
-          </span>
-        </div>
-
-        {/* Stepper compact 4 étapes */}
-        {delivery.status !== 'annulee' && delivery.status !== 'a_restituer' && (
-          <div className="mt-4 bg-peach/70 border border-peach-border rounded-2xl p-3">
-            <DeliveryProgressStepper status={delivery.status} />
-          </div>
-        )}
-
-        {/* Itinéraire vertical en pointillés (Screen 3) */}
-        <div className="mt-4 pt-4 border-t border-neutral-100">
-          <div className="relative pl-0.5 space-y-4">
-            <span className="absolute left-3.5 top-8 bottom-8 w-px border-l-2 border-dashed border-neutral-200" aria-hidden="true" />
-            <AddressLine
-              icon="pickup"
-              label={delivery.pickupLabel}
-              sub={clientName || clientPhone ? `Expéditeur : ${clientName}${clientPhone ? ` — ${clientPhone}` : ''}` : 'Expéditeur : coordonnées en cours de chargement…'}
-            />
-            <AddressLine
-              icon="dropoff"
-              label={delivery.dropoffLabel}
-              sub={recipientName || recipientPhone ? `Destinataire : ${recipientName}${recipientPhone ? ` — ${recipientPhone}` : ''}` : 'Destinataire : coordonnées en cours de chargement…'}
-            />
-          </div>
-          <div className="text-sm text-neutral-600 border-t border-neutral-100 pt-3 mt-4">
-            <span className="font-bold text-ink">Colis :</span> {delivery.parcelDescription}
-          </div>
-        </div>
-      </div>
-
+        fitRoute
+        height={300}
+      />
       {/* Temps estimé d'arrivée — estimation honnête depuis la position
           GPS réelle du livreur (jamais la position de repli de la carte).
           Rien n'est affiché si le GPS est absent ou périmé. */}
@@ -784,7 +739,6 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           target={delivery.pickup}
           label="Le livreur arrive"
           showStaleMessage
-          onRoute={handleRoute}
         />
       )}
       {(delivery.status === 'recuperee' || delivery.status === 'en_route') && (
@@ -794,17 +748,16 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           positionAccuracyM={courier?.positionAccuracyM}
           target={delivery.dropoff}
           label="Livraison"
-          onRoute={handleRoute}
         />
       )}
       {(['acceptee', 'recuperee', 'en_route'].includes(delivery.status) || isRestitution) && !courierPos && (
-        <p className="text-[11px] text-neutral-500 mt-2.5 px-1">
+        <p className="text-[11px] text-neutral-500 mt-2">
           Position GPS du livreur pas encore reçue : aucun marqueur n’est affiché sur la carte
           tant qu’il n’a pas transmis sa vraie position.
         </p>
       )}
       {showCourierMarker && courierPos && (
-        <p className="text-[11px] text-neutral-500 mt-2.5 px-1">
+        <p className="text-[11px] text-neutral-500 mt-2">
           {isPositionStale(courier?.positionUpdatedAt)
             ? `Dernière position connue du livreur : ${positionAgeLabel(courier?.positionUpdatedAt)} — elle n’est plus en direct (marqueur gris).`
             : `Position GPS du livreur en direct (${positionAgeLabel(courier?.positionUpdatedAt)}).`}
@@ -816,7 +769,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       )}
 
       {!knownStatus && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-3">
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
           <p className="text-sm font-black text-amber-900">Statut ancien ou inconnu : « {statusStr} »</p>
           <p className="text-xs text-amber-800 mt-1 leading-relaxed">
             Cette livraison vient peut-être d’une ancienne version. Aucune action automatique n’est
@@ -831,8 +784,18 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
+      <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 space-y-3 shadow-sm">
+        <AddressLine icon="pickup" label={delivery.pickupLabel}
+          sub={clientName || clientPhone ? `Expéditeur : ${clientName}${clientPhone ? ` — ${clientPhone}` : ''}` : 'Expéditeur : coordonnées en cours de chargement…'} />
+        <AddressLine icon="dropoff" label={delivery.dropoffLabel}
+          sub={recipientName || recipientPhone ? `Destinataire : ${recipientName}${recipientPhone ? ` — ${recipientPhone}` : ''}` : 'Destinataire : coordonnées en cours de chargement…'} />
+        <div className="text-sm text-neutral-600 border-t border-neutral-100 pt-3">
+          <span className="font-bold text-neutral-800">Colis :</span> {delivery.parcelDescription}
+        </div>
+      </div>
+
       {isRestitution && (
-        <div className="bg-red-50 border border-red-300 rounded-3xl p-4 mt-3">
+        <div className="bg-red-50 border border-red-300 rounded-2xl p-4 mt-3">
           <p className="text-sm font-black text-red-800">Restitution du colis en cours</p>
           <p className="text-xs text-red-700 mt-1 leading-relaxed">
             Un problème a été signalé après la récupération du colis. La course n’est pas remise en
@@ -857,7 +820,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               <button
                 onClick={() => void confirmRestitution()}
                 disabled={confirmRestitutionBusy}
-                className="w-full mt-3 bg-red-600 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full"
+                className="w-full mt-3 bg-red-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
               >
                 {confirmRestitutionBusy ? 'Confirmation…' : '📦 J’ai rapporté le colis'}
               </button>
@@ -885,7 +848,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   } finally { setConfirmRestitutionBusy(false); }
                 })()}
                 disabled={confirmRestitutionBusy}
-                className="w-full mt-2 bg-emerald-600 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full"
+                className="w-full mt-2 bg-green-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
               >
                 {confirmRestitutionBusy ? 'Confirmation…' : '✅ J’ai récupéré mon colis'}
               </button>
@@ -898,7 +861,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
       {stuckMinutes !== null && !isRestitution && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-3">
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
           <p className="text-sm font-black text-amber-900">
             Cette course semble coincée depuis environ {stuckMinutes} min
           </p>
@@ -915,11 +878,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       )}
 
       {delivery.priority && delivery.status === 'en_attente' && (
-        <p className="text-xs font-bold text-brand-dark bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-3">
+        <p className="text-xs font-bold text-brand-dark bg-brand-light border border-brand/30 rounded-xl px-3 py-2 mt-3">
           ⚡ Livraison prioritaire — cette demande est proposée en premier aux livreurs.
           {delivery.cancelledByCourierAt ? ' Elle a été relancée automatiquement après une annulation.' : ''}
         </p>
       )}
+
 
       {/* Suivi en étapes — statuts serveur réels uniquement. « Alertés »
           n'apparaît que si FCM a accepté au moins un envoi (pushStatus). */}
@@ -942,16 +906,16 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           { label: 'Livraison terminée', done: idx >= 4, current: idx === 4 },
         ];
         return (
-          <ol className="bg-white border border-neutral-200/80 rounded-3xl px-4 py-3.5 mt-3 space-y-2.5 shadow-card">
+          <ol className="bg-white border border-neutral-200 rounded-2xl px-3 py-3 mt-3 space-y-2">
             {steps.map((step) => (
               <li key={step.label} className="flex items-center gap-2.5 text-xs">
                 <span className={`w-5 h-5 shrink-0 rounded-full flex items-center justify-center text-[11px] font-black ${
-                  step.done ? 'bg-emerald-600 text-white'
+                  step.done ? 'bg-green-600 text-white'
                     : step.current ? 'bg-brand text-white animate-pulse'
                       : 'bg-neutral-200 text-neutral-500'}`}>
                   {step.done ? '✓' : '•'}
                 </span>
-                <span className={step.current ? 'font-extrabold text-ink' : step.done ? 'font-semibold text-neutral-700' : 'text-neutral-400'}>
+                <span className={step.current ? 'font-black text-neutral-900' : step.done ? 'font-semibold text-neutral-700' : 'text-neutral-400'}>
                   {step.label}
                 </span>
               </li>
@@ -961,9 +925,11 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       })()}
 
       {/* Recherche d'un livreur — compteurs RÉELS du dispatch par vagues
-          (RPC get_dispatch_status, rafraîchi toutes les 5 s). */}
+          (RPC get_dispatch_status, rafraîchi toutes les 5 s). Si la RPC
+          ne répond pas, aucun compteur n'est affiché : jamais de faux
+          « X livreurs sollicités ». */}
       {isClient && delivery.status === 'en_attente' && (
-        <div className="text-xs font-semibold text-neutral-600 bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 mt-3 shadow-sm">
+        <div className="text-xs font-semibold text-neutral-600 bg-white border border-neutral-200 rounded-xl px-3 py-2.5 mt-3">
           {dispatchStatus ? (
             <>
               <p>
@@ -1003,9 +969,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
-      {/* Demande expirée faute de livreur (15 min) */}
+      {/* Demande expirée faute de livreur (15 min) : message honnête +
+          relance d'une demande identique. */}
       {isClient && isExpiredDelivery(delivery) && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-3">
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-3">
           <p className="text-sm font-bold text-amber-900">
             Aucun livreur n'a accepté dans les {PENDING_EXPIRY_MINUTES} minutes. Ta demande a expiré.
           </p>
@@ -1020,6 +987,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               setRelaunchError('');
               setRelaunching(true);
               try {
+                // C12 : récupérer le VRAI destinataire via la RPC avant de
+                // relancer. Jamais de substitution par le client.
                 let phone = recipientPhone;
                 let name = recipientName;
                 if (!phone) {
@@ -1054,7 +1023,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 setRelaunching(false);
               }
             }}
-            className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:opacity-50 text-white font-bold py-3 rounded-full flex items-center justify-center gap-2 transition shadow-sm"
+            className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:opacity-50 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2 transition"
           >
             <RefreshCw className="w-4 h-4" /> {relaunching ? 'Relance…' : 'Relancer la demande'}
           </button>
@@ -1062,11 +1031,11 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
-      {/* Partage du suivi public — côté client */}
+      {/* Partage du suivi public — côté client (lot V4) */}
       {isClient && delivery.trackingToken && ['en_attente', 'acceptee', 'recuperee', 'en_route'].includes(delivery.status) && (
         <button
           onClick={shareTracking}
-          className="w-full mt-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-full flex items-center justify-center gap-2 transition shadow-sm"
+          className="w-full mt-4 bg-green-600 hover:bg-green-700 text-white font-black py-3 rounded-2xl flex items-center justify-center gap-2 transition"
         >
           <Share2 className="w-5 h-5" /> Partager le suivi avec le destinataire
         </button>
@@ -1074,29 +1043,29 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
       {/* Code de confirmation — côté client, masqué après livraison */}
       {isClient && delivery.status === 'livree' && (
-        <p className="text-center text-xs text-neutral-500 mt-4 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5">
+        <p className="text-center text-xs text-neutral-500 mt-4 bg-neutral-100 rounded-xl px-3 py-2">
           🔒 Livraison terminée : le code de confirmation est masqué.
         </p>
       )}
       {isClient && delivery.status !== 'annulee' && delivery.status !== 'livree' && (
-        <div className="bg-ink rounded-3xl p-5 mt-3.5 text-center shadow-card">
+        <div className="bg-neutral-950 rounded-2xl p-4 mt-4 text-center">
           <div className="flex items-center justify-center gap-1.5 text-neutral-400 text-xs font-bold uppercase tracking-widest">
-            <KeyRound className="w-4 h-4 text-brand" /> Code de confirmation
+            <KeyRound className="w-4 h-4" /> Code de confirmation
           </div>
           {codeValue ? (
-            <div className="font-display text-4xl font-extrabold tracking-[0.4em] text-white mt-2 ml-2 tabular-nums">{codeValue}</div>
+            <div className="text-4xl font-black tracking-[0.4em] text-white mt-2 ml-2">{codeValue}</div>
           ) : codeState === 'loading' ? (
             <div className="text-sm font-bold text-neutral-300 mt-3 animate-pulse">Chargement sécurisé du code…</div>
           ) : (
             <div className="mt-3">
               <p className="text-sm font-bold text-red-300">Le code n’a pas pu être chargé (connexion).</p>
               <button onClick={() => setCodeNonce((n) => n + 1)}
-                className="mt-2 bg-white text-ink font-bold px-5 py-2 rounded-full text-sm inline-flex items-center gap-2">
+                className="mt-2 bg-white text-neutral-900 font-black px-4 py-2 rounded-xl text-sm inline-flex items-center gap-2">
                 <RefreshCw className="w-4 h-4" /> Réessayer
               </button>
             </div>
           )}
-          <p className="text-neutral-400 text-xs mt-2.5 leading-relaxed">
+          <p className="text-neutral-400 text-xs mt-2">
             Code à 6 chiffres, à communiquer uniquement au destinataire : le livreur le saisira à la
             remise pour valider la livraison. Ce code ne déclenche aucun paiement.
           </p>
@@ -1105,20 +1074,20 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
       {/* Alertes liées au code — côté client */}
       {isClient && delivery.status !== 'livree' && delivery.status !== 'annulee' && delivery.codeHelpRequestedAt && (
-        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-3.5 text-sm text-amber-800">
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 mt-4 text-sm text-amber-800">
           🆘 <b>Le livreur signale un problème avec le code.</b> Vérifie que le destinataire a bien le code
           {codeValue ? <> <b>{codeValue}</b></> : ''}, appelle le livreur, ou confirme la réception ci-dessous si le colis est arrivé.
         </div>
       )}
       {isClient && codeLocked && (
-        <div className="bg-red-50 border border-red-200 rounded-3xl p-4 mt-3.5 text-sm text-red-700">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4 mt-4 text-sm text-red-700">
           <p>
             ⚠️ <b>{MAX_CODE_ATTEMPTS} codes incorrects ont été saisis</b> : la saisie est bloquée côté livreur.
             Si tu fais confiance au livreur et que le destinataire a maintenant le bon code, déverrouille la saisie.
             Si le colis est déjà arrivé, confirme plutôt la réception ci-dessous.
           </p>
           <button onClick={() => void unlockCode()} disabled={unlockBusy}
-            className="w-full mt-3 bg-red-600 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full">
+            className="w-full mt-3 bg-red-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl">
             {unlockBusy ? 'Déverrouillage…' : 'Déverrouiller la saisie du code'}
           </button>
           {unlockMsg && <p className="text-xs font-semibold mt-2">{unlockMsg}</p>}
@@ -1127,9 +1096,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
-      {/* Preuve de récupération : client */}
+      {/* Preuve de récupération : le client confirme que le livreur a pris
+          le colis (alternative au GPS du livreur proche du retrait). */}
       {isClient && delivery.status === 'acceptee' && !delivery.pickupConfirmedAt && (
-        <div className="bg-white border-2 border-ink rounded-3xl p-4 mt-3.5 shadow-card">
+        <div className="bg-white border-2 border-neutral-900 rounded-2xl p-4 mt-4">
           <p className="text-sm text-neutral-600">
             Le livreur vient de récupérer ton colis ? Confirme-le ici : cela prouve la récupération
             et lui permet de passer la course en « récupérée ».
@@ -1140,7 +1110,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               const err = await store.clientConfirmPickup(delivery.id);
               if (err) setConfirmError(err); else await refreshAll();
             })()}
-            className="w-full mt-3 bg-ink hover:bg-neutral-800 text-white font-bold py-3 rounded-full transition"
+            className="w-full mt-2.5 bg-neutral-900 text-white font-black py-3 rounded-xl"
           >
             📦 Le livreur a récupéré mon colis
           </button>
@@ -1148,21 +1118,21 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
       {isClient && delivery.status === 'acceptee' && delivery.pickupConfirmedAt && (
-        <p className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 mt-3.5">
+        <p className="text-xs font-semibold text-green-700 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-4">
           ✅ Récupération confirmée par toi le {formatDateTime(delivery.pickupConfirmedAt)} : le livreur peut passer la course en « récupérée ».
         </p>
       )}
 
-      {/* Confirmation de réception par le client */}
+      {/* Confirmation de réception par le client (contournement du code) */}
       {isClient && delivery.status === 'en_route' && (
-        <div className="bg-white border-2 border-emerald-600 rounded-3xl p-4 mt-3.5 shadow-card">
+        <div className="bg-white border-2 border-green-600 rounded-2xl p-4 mt-4">
           <p className="text-sm text-neutral-600">
             Le colis est arrivé mais le code pose problème ? Tu peux clôturer la livraison toi-même :
           </p>
           <button
             onClick={() => void confirmReception()}
             disabled={confirming}
-            className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
+            className="w-full mt-2.5 bg-green-600 disabled:bg-neutral-300 text-white font-black py-3 rounded-xl"
           >
             {confirming ? 'Confirmation…' : '✅ Confirmer la réception'}
           </button>
@@ -1170,15 +1140,15 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
-      {/* Livreur assigné — carte partenaire façon Screen 3 */}
+      {/* Livreur assigné — côté client (coordonnées via RPC) */}
       {isClient && showCourier && delivery.courierId && (
         courierName || courierPhone ? (
-          <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card flex items-center gap-3">
-            <div className="bg-peach border border-peach-border rounded-full p-3 shrink-0">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm flex items-center gap-3">
+            <div className="bg-brand-light rounded-full p-3">
               <Bike className="w-6 h-6 text-brand" />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="font-display font-extrabold text-ink">{courierName || 'Ton livreur'}</div>
+              <div className="font-black text-neutral-900">{courierName || 'Ton livreur'}</div>
               <div className="mt-0.5">
                 <CourierVerificationBadge
                   verified={contact?.courierVerified ?? courier?.verified}
@@ -1199,19 +1169,19 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               )}
             </div>
             {courierPhone && (
-              <a href={`tel:${courierPhone}`} className="bg-brand hover:bg-brand-dark text-white rounded-full p-3 shadow-sm shrink-0 transition" aria-label="Appeler le livreur">
+              <a href={`tel:${courierPhone}`} className="bg-neutral-900 text-white rounded-full p-3" aria-label="Appeler le livreur">
                 <Phone className="w-5 h-5" />
               </a>
             )}
           </div>
         ) : (
-          <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card text-sm text-neutral-600">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm text-sm text-neutral-600">
             {contactState === 'loading'
               ? 'Chargement des coordonnées de ton livreur…'
               : 'Les coordonnées de ton livreur n’ont pas pu être chargées (connexion).'}
             {contactState === 'error' && (
               <button onClick={() => setContactNonce((n) => n + 1)}
-                className="mt-2 bg-ink text-white font-bold px-4 py-2 rounded-full text-sm inline-flex items-center gap-2">
+                className="mt-2 bg-neutral-900 text-white font-black px-4 py-2 rounded-xl text-sm flex items-center gap-2">
                 <RefreshCw className="w-4 h-4" /> Réessayer
               </button>
             )}
@@ -1221,43 +1191,43 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
       {/* Traces de clôture particulière */}
       {delivery.status === 'livree' && delivery.closedByAdmin && (
-        <p className="text-center text-xs text-neutral-500 mt-3.5 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5">
+        <p className="text-center text-xs text-neutral-500 mt-4 bg-neutral-100 rounded-xl px-3 py-2">
           Livraison clôturée manuellement par l’administration
           {delivery.adminCloseReason ? ` — motif : ${delivery.adminCloseReason}` : ''}.
         </p>
       )}
       {delivery.status === 'livree' && delivery.clientConfirmed && (
-        <p className="text-center text-sm text-emerald-700 font-semibold mt-3.5">
+        <p className="text-center text-sm text-green-700 font-semibold mt-4">
           Réception confirmée par le client. ✅
         </p>
       )}
 
       {/* Preuve photo de la remise */}
       {delivery.deliveryProofUrl && (
-        <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card">
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4 shadow-sm">
           <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-2">
             Photo enregistrée — colis remis, ou lieu de passage si destinataire absent
           </div>
-          <img src={delivery.deliveryProofUrl} alt="Preuve de livraison" className="w-full rounded-2xl object-cover max-h-64" />
+          <img src={delivery.deliveryProofUrl} alt="Preuve de livraison" className="w-full rounded-xl object-cover max-h-64" />
         </div>
       )}
 
-      {/* Signaler un problème — client et livreur */}
+      {/* Signaler un problème — client et livreur (lot V4) */}
       {(isClient || isMyRun) && delivery.status !== 'annulee' && (
-        <div className="mt-3.5">
+        <div className="mt-4">
           {reportSent ? (
-            <p className="text-center text-sm text-emerald-700 font-semibold bg-emerald-50 border border-emerald-200 rounded-3xl px-4 py-3">
+            <p className="text-center text-sm text-green-700 font-semibold bg-green-50 border border-green-200 rounded-2xl px-3 py-3">
               ✅ Signalement envoyé à l’équipe SOUTRAMOTOR, qui le verra dans son espace d’administration. Pour une urgence, écris aussi au support sur WhatsApp.
             </p>
           ) : showReport ? (
-            <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
-              <div className="font-display font-extrabold text-ink flex items-center gap-2">
+            <div className="bg-white border-2 border-neutral-200 rounded-2xl p-4">
+              <div className="font-black text-neutral-900 flex items-center gap-2">
                 <Flag className="w-4 h-4 text-brand" /> Signaler un problème sur cette livraison
               </div>
               <select
                 value={reportCategory}
                 onChange={(e) => setReportCategory(e.target.value)}
-                className="mt-3 w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink focus:border-brand text-sm bg-canvas"
+                className="mt-3 w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm bg-white"
               >
                 {REPORT_CATEGORIES.map((c) => (
                   <option key={c.value} value={c.value}>{c.label}</option>
@@ -1269,21 +1239,21 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 onChange={(e) => setReportMessage(e.target.value)}
                 rows={3}
                 placeholder="Décrivez le problème (que s’est-il passé ?)"
-                className="mt-2.5 w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand text-sm bg-canvas"
+                className="mt-2.5 w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white"
               />
               <p className="text-[11px] text-neutral-400 mt-1">Message : 1 000 caractères maximum ({reportMessage.length}/1000).</p>
               {reportError && <p className="text-red-600 text-sm font-medium mt-2">{reportError}</p>}
               <div className="grid grid-cols-2 gap-2 mt-3">
                 <button
                   onClick={() => setShowReport(false)}
-                  className="py-2.5 rounded-full border border-neutral-200 font-bold text-sm text-neutral-600"
+                  className="py-2.5 rounded-xl border-2 border-neutral-200 font-bold text-sm text-neutral-600"
                 >
                   Annuler
                 </button>
                 <button
                   onClick={() => void submitReport()}
                   disabled={reportSending}
-                  className="py-2.5 rounded-full bg-ink disabled:bg-neutral-300 text-white font-bold text-sm"
+                  className="py-2.5 rounded-xl bg-neutral-900 disabled:bg-neutral-300 text-white font-black text-sm"
                 >
                   {reportSending ? 'Envoi…' : 'Envoyer'}
                 </button>
@@ -1292,7 +1262,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           ) : (
             <button
               onClick={() => setShowReport(true)}
-              className="w-full py-3 rounded-full bg-white border border-neutral-200 text-neutral-600 font-bold text-sm flex items-center justify-center gap-2 shadow-sm hover:border-brand transition"
+              className="w-full py-3 rounded-2xl border-2 border-neutral-200 text-neutral-600 font-bold text-sm flex items-center justify-center gap-2"
             >
               <Flag className="w-4 h-4" /> Signaler un problème
             </button>
@@ -1302,8 +1272,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
       {/* Notation — côté client, après livraison */}
       {isClient && delivery.status === 'livree' && delivery.courierId && delivery.courierId !== currentProfile.id && delivery.clientId !== delivery.courierId && !alreadyRated && !rated && (
-        <div className="bg-peach border border-peach-border rounded-3xl p-4 mt-3.5">
-          <div className="font-display font-extrabold text-ink mb-2">Comment s'est passée la livraison ?</div>
+        <div className="bg-brand-light border border-brand/30 rounded-2xl p-4 mt-4">
+          <div className="font-black text-neutral-900 mb-2">Comment s'est passée la livraison ?</div>
           <Stars value={stars} onRate={setStars} size={28} />
           <p className="text-xs text-neutral-500 mt-1">{stars === 0 ? 'Aucune note choisie pour le moment.' : `Ta note : ${stars}/5`}</p>
           <input
@@ -1311,27 +1281,27 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             maxLength={500}
             onChange={(e) => setComment(e.target.value)}
             placeholder="Un petit commentaire (optionnel, 500 caractères maximum)…"
-            className="mt-3 w-full border border-white rounded-2xl px-3.5 py-2.5 outline-none text-sm font-medium focus:border-brand bg-white"
+            className="mt-3 w-full border-2 border-white rounded-xl px-3 py-2.5 outline-none text-sm font-medium focus:border-brand bg-white"
           />
           <p className="text-[11px] text-neutral-400 mt-1">Commentaire : {comment.length}/500.</p>
           {ratingError && <p className="text-red-600 text-xs font-semibold mt-2">{ratingError}</p>}
           <button
             onClick={() => void submitRating()}
             disabled={ratingBusy || stars === 0}
-            className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
+            className="w-full mt-3 bg-brand disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl"
           >
             {ratingBusy ? 'Envoi…' : stars === 0 ? 'Choisis une note d’abord' : 'Envoyer ma note'}
           </button>
         </div>
       )}
       {isClient && delivery.status === 'livree' && (alreadyRated || rated) && (
-        <p className="text-center text-sm text-emerald-700 font-semibold mt-3.5">Merci ! Ta note a été enregistrée. ✅</p>
+        <p className="text-center text-sm text-green-700 font-semibold mt-4">Merci ! Ta note a été enregistrée. ✅</p>
       )}
 
-      {/* Règles d'annulation */}
+      {/* Règles d'annulation — matrice claire, identique pour les deux côtés */}
       {(isClient || isMyRun) && !['livree', 'annulee'].includes(delivery.status) && (
-        <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card">
-          <p className="font-display font-extrabold text-ink text-sm">Annulations : comment ça marche</p>
+        <div className="bg-white border border-neutral-200 rounded-2xl p-4 mt-4">
+          <p className="font-black text-neutral-900 text-sm">Annulations : comment ça marche</p>
           <ul className="text-xs text-neutral-600 leading-relaxed mt-2 space-y-1.5 list-none">
             <li>
               🟢 <b>Demande en attente :</b> le client peut l’annuler librement à tout moment,
@@ -1367,11 +1337,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
         </div>
       )}
 
-      {/* Annulation — côté client */}
+      {/* Annulation — côté client : résultat vérifié avant de revenir en
+          arrière ; en cas d'échec (demande déjà acceptée entre-temps,
+          connexion…), le message s'affiche et l'écran reste ouvert. */}
       {isClient && (delivery.status === 'en_attente' || clientCanCancelAccepted) && (
-        <div className="mt-3.5">
+        <div className="mt-4">
           {clientCanCancelAccepted && (
-            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 mb-2 leading-relaxed">
+            <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mb-2 leading-relaxed">
               Course acceptée depuis plus de 30 minutes sans récupération : l’annulation directe est
               maintenant autorisée par le serveur. Appelle d’abord le livreur si tu peux.
             </p>
@@ -1392,7 +1364,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 setCancellingDemand(false);
               }
             }}
-            className="w-full py-3 rounded-full bg-white border border-red-200 text-red-600 font-bold text-sm disabled:opacity-50"
+            className="w-full py-3 rounded-2xl border-2 border-red-200 text-red-600 font-bold text-sm disabled:opacity-50"
           >
             {cancellingDemand ? 'Annulation…' : delivery.status === 'en_attente' ? 'Annuler cette demande' : 'Annuler cette course coincée'}
           </button>
@@ -1404,53 +1376,55 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
 
       {/* Flux de course — côté livreur */}
       {isMyRun && (
-        <div className="mt-3.5 space-y-3">
-          <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="mt-4 space-y-3">
+          <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
             <div className="flex items-center gap-2 text-sm text-neutral-600">
-              <User className="w-4 h-4 text-brand shrink-0" />
+              <User className="w-4 h-4" />
               {clientName || clientPhone ? (
-                <>Client : <b className="text-ink">{clientName}</b>{clientPhone ? ` — ${clientPhone}` : ''}</>
+                <>Client : <b className="text-neutral-900">{clientName}</b>{clientPhone ? ` — ${clientPhone}` : ''}</>
               ) : contactState === 'loading' ? (
                 'Chargement des coordonnées du client…'
               ) : (
                 <>
                   Coordonnées du client non chargées.
-                  <button onClick={() => setContactNonce((n) => n + 1)} className="font-bold text-brand-dark underline underline-offset-2">
+                  <button onClick={() => setContactNonce((n) => n + 1)} className="font-black text-brand-dark underline underline-offset-2">
                     Réessayer
                   </button>
                 </>
               )}
             </div>
+            {/* Demande express (v10) : après acceptation, le livreur appelle
+                le client et se rend au point de retrait (itinéraire). */}
             {delivery.status !== 'livree' && (
-              <div className="grid grid-cols-2 gap-2 mt-3">
-                {clientPhone ? (
-                  <a
-                    href={`tel:${clientPhone}`}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 rounded-full flex items-center justify-center gap-2 text-sm transition"
-                  >
-                    <Phone className="w-4 h-4" /> Appeler le client
-                  </a>
-                ) : (
-                  <span className="bg-neutral-100 text-neutral-500 font-bold py-2.5 rounded-full flex items-center justify-center gap-2 text-sm">
-                    <Phone className="w-4 h-4" /> Numéro non chargé
-                  </span>
-                )}
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              {clientPhone ? (
                 <a
-                  href={`https://www.google.com/maps/dir/?api=1&destination=${
-                    delivery.status === 'acceptee'
-                      ? `${delivery.pickup.lat},${delivery.pickup.lng}`
-                      : `${delivery.dropoff.lat},${delivery.dropoff.lng}`
-                  }`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="bg-ink hover:bg-neutral-800 text-white font-bold py-2.5 rounded-full flex items-center justify-center gap-2 text-sm transition"
+                  href={`tel:${clientPhone}`}
+                  className="bg-green-600 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm"
                 >
-                  <Navigation className="w-4 h-4" /> {delivery.status === 'acceptee' ? 'Itinéraire retrait' : 'Itinéraire livraison'}
+                  <Phone className="w-4 h-4" /> Appeler le client
                 </a>
-              </div>
+              ) : (
+                <span className="bg-neutral-100 text-neutral-500 font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm">
+                  <Phone className="w-4 h-4" /> Numéro non chargé
+                </span>
+              )}
+              <a
+                href={`https://www.google.com/maps/dir/?api=1&destination=${
+                  delivery.status === 'acceptee'
+                    ? `${delivery.pickup.lat},${delivery.pickup.lng}`
+                    : `${delivery.dropoff.lat},${delivery.dropoff.lng}`
+                }`}
+                target="_blank"
+                rel="noreferrer"
+                className="bg-neutral-900 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm"
+              >
+                <Navigation className="w-4 h-4" /> {delivery.status === 'acceptee' ? 'Itinéraire retrait' : 'Itinéraire livraison'}
+              </a>
+            </div>
             )}
             {!isSubscriptionActive(subscriptionOf(state, currentProfile.id)) && delivery.status !== 'livree' && (
-              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-2xl px-3 py-2 mt-3">
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2 mt-3">
                 ⚠️ Ton abonnement n’est plus actif : tu pourras terminer cette course, mais pas en accepter de nouvelle.
               </p>
             )}
@@ -1461,7 +1435,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             <button
               onClick={() => void advance('acceptee')}
               disabled={advanceBusy}
-              className="w-full bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
+              className="w-full bg-neutral-900 disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl"
             >
               {advanceBusy ? 'Enregistrement…' : '📦 J’ai récupéré le colis'}
             </button>
@@ -1470,13 +1444,13 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             <button
               onClick={() => void advance('recuperee')}
               disabled={advanceBusy}
-              className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition"
+              className="w-full bg-brand disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl"
             >
               {advanceBusy ? 'Enregistrement…' : '🏍️ Je suis en route vers le destinataire'}
             </button>
           )}
           {delivery.status === 'en_route' && (
-            <div className="bg-white border-2 border-brand rounded-3xl p-4 shadow-card">
+            <div className="bg-white border-2 border-brand rounded-2xl p-4">
               <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">
                 Code de confirmation du destinataire (6 chiffres)
               </label>
@@ -1487,10 +1461,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 autoComplete="one-time-code"
                 disabled={codeLocked}
                 placeholder="• • • • • •"
-                className="mt-2 w-full text-center text-3xl font-black tracking-[0.4em] bg-canvas border border-neutral-200 rounded-2xl py-3 outline-none focus:border-brand disabled:bg-neutral-100 disabled:text-neutral-400 tabular-nums"
+                className="mt-2 w-full text-center text-3xl font-black tracking-[0.4em] border-2 border-neutral-200 rounded-xl py-3 outline-none focus:border-brand disabled:bg-neutral-100 disabled:text-neutral-400"
               />
               {codeLocked && (
-                <div className="bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5 mt-2 text-xs text-red-700 leading-relaxed">
+                <div className="bg-red-50 border border-red-200 rounded-xl px-3 py-2.5 mt-2 text-xs text-red-700 leading-relaxed">
                   <b>Saisie bloquée</b> après {MAX_CODE_ATTEMPTS} codes incorrects. Demande au client de
                   déverrouiller la saisie depuis son application, ou contacte le support. Ne force pas :
                   le colis ne doit être remis qu’avec le bon code ou la confirmation du client.
@@ -1507,14 +1481,14 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               <button
                 onClick={() => void tryComplete()}
                 disabled={code.length !== 6 || completing || codeLocked}
-                className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
+                className="w-full mt-3 bg-green-600 disabled:bg-neutral-300 text-white font-black py-3.5 rounded-2xl"
               >
                 {completing ? 'Vérification du code…' : `Valider la livraison — course de ${formatPrice(delivery.price)}`}
               </button>
               {failReason === 'network' && (
                 <button
                   onClick={() => void tryComplete()}
-                  className="w-full mt-2 bg-ink text-white font-bold py-3 rounded-full flex items-center justify-center gap-2"
+                  className="w-full mt-2 bg-neutral-900 text-white font-black py-3 rounded-xl flex items-center justify-center gap-2"
                 >
                   <RefreshCw className="w-4 h-4" /> Réessayer
                 </button>
@@ -1527,7 +1501,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                     <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide mb-1.5">
                       Photo enregistrée ✓ (colis remis ou lieu de passage)
                     </div>
-                    <img src={delivery.deliveryProofUrl} alt="Photo du colis remis ou du lieu de passage" className="w-full rounded-2xl object-cover max-h-52" />
+                    <img src={delivery.deliveryProofUrl} alt="Photo du colis remis ou du lieu de passage" className="w-full rounded-xl object-cover max-h-52" />
                     <button onClick={() => proofRef.current?.click()} disabled={proofBusy} className="text-xs font-bold text-brand mt-1.5 disabled:opacity-50">
                       {proofBusy ? 'Envoi de la photo…' : 'Remplacer la photo'}
                     </button>
@@ -1536,7 +1510,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   <button
                     onClick={() => proofRef.current?.click()}
                     disabled={proofBusy}
-                    className="w-full py-2.5 rounded-2xl border-2 border-dashed border-neutral-300 disabled:opacity-50 text-neutral-500 text-sm font-bold flex items-center justify-center gap-2"
+                    className="w-full py-2.5 rounded-xl border-2 border-dashed border-neutral-300 disabled:opacity-50 text-neutral-500 text-sm font-bold flex items-center justify-center gap-2"
                   >
                     <Camera className="w-4 h-4" /> {proofBusy ? 'Envoi de la photo…' : 'Ajouter une photo : colis remis, ou lieu si destinataire absent'}
                   </button>
@@ -1548,21 +1522,21 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                   className="hidden"
                   onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onProofFile(f); }}
                 />
-                {proofSent && <p className="text-xs font-semibold text-emerald-700 mt-2">✅ Photo de preuve bien enregistrée.</p>}
+                {proofSent && <p className="text-xs font-semibold text-green-700 mt-2">✅ Photo de preuve bien enregistrée.</p>}
                 {proofError && <p className="text-xs font-semibold text-red-600 mt-2">{proofError}</p>}
               </div>
 
-              {/* Problème avec le code */}
+              {/* Problème avec le code : enregistré dans l’application + appel destinataire */}
               <div className="border-t border-neutral-100 mt-4 pt-3">
                 {helpSent || delivery.codeHelpRequestedAt ? (
                   <div className="text-sm text-neutral-600">
-                    <p className="font-bold text-ink">Problème de code enregistré dans l’application. 📲</p>
+                    <p className="font-bold text-neutral-800">Problème de code enregistré dans l’application. 📲</p>
                     <p className="mt-1">Notification au client seulement si son application est ouverte et autorisée : appelle aussi le destinataire.</p>
                     <p className="mt-1">Appelle le destinataire pour vérifier le code avec lui :</p>
                     {recipientPhone && (
                       <a
                         href={`tel:${recipientPhone}`}
-                        className="mt-2 bg-ink text-white font-bold py-2.5 rounded-full flex items-center justify-center gap-2"
+                        className="mt-2 bg-neutral-900 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2"
                       >
                         <Phone className="w-4 h-4" /> {recipientName} — {recipientPhone}
                       </a>
@@ -1573,7 +1547,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                     <button
                       onClick={() => void reportProblem()}
                       disabled={helpBusy}
-                      className="w-full py-2.5 rounded-full bg-amber-50 border border-amber-300 disabled:opacity-50 text-amber-800 text-sm font-bold flex items-center justify-center gap-2"
+                      className="w-full py-2.5 rounded-xl bg-amber-50 border border-amber-300 disabled:opacity-50 text-amber-800 text-sm font-bold flex items-center justify-center gap-2"
                     >
                       <LifeBuoy className="w-4 h-4" /> {helpBusy ? 'Enregistrement…' : 'Problème avec le code'}
                     </button>
@@ -1585,7 +1559,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           )}
           {/* Protocole destinataire absent — côté livreur en route */}
           {delivery.status === 'en_route' && (
-            <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4">
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4">
               <p className="font-black text-amber-900 text-sm">🚪 Destinataire absent ? Voici le protocole</p>
               <ol className="text-xs text-amber-800 leading-relaxed mt-2 space-y-1.5 list-decimal list-inside">
                 <li><b>Appelle le destinataire</b> dès ton arrivée{recipientPhone ? ` (${recipientName} — ${recipientPhone})` : ''}.</li>
@@ -1597,7 +1571,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               {recipientPhone && (
                 <a
                   href={`tel:${recipientPhone}`}
-                  className="mt-3 bg-ink text-white font-bold py-2.5 rounded-full flex items-center justify-center gap-2 text-sm"
+                  className="mt-3 bg-neutral-900 text-white font-black py-2.5 rounded-xl flex items-center justify-center gap-2 text-sm"
                 >
                   <Phone className="w-4 h-4" /> Appeler le destinataire
                 </a>
@@ -1609,20 +1583,22 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             </div>
           )}
           {delivery.status === 'livree' && (
-            <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 text-center">
-              <CheckCircle2 className="w-8 h-8 mx-auto text-emerald-600" />
-              <p className="font-bold text-emerald-800 mt-1">Livraison terminée — montant de la course : {formatPrice(delivery.price)} (à encaisser directement auprès du client)</p>
+            <div className="bg-green-50 border border-green-200 rounded-2xl p-4 text-center">
+              <CheckCircle2 className="w-8 h-8 mx-auto text-green-600" />
+              <p className="font-black text-green-800 mt-1">Livraison terminée — montant de la course : {formatPrice(delivery.price)} (à encaisser directement auprès du client)</p>
             </div>
           )}
 
-          {/* Avant récupération : annulation possible (comptée) */}
+          {/* Avant récupération : annulation possible (comptée).
+              Après récupération : plus d’annulation ni de remise en vente —
+              uniquement « Problème / restitution » du colis. */}
           {delivery.status === 'acceptee' && (
             <div>
               {cancelError && <p className="text-red-600 text-sm font-medium mb-2">{cancelError}</p>}
               <button
                 onClick={() => void cancelRun()}
                 disabled={cancelling}
-                className="w-full py-3 rounded-full bg-white border border-red-200 text-red-600 disabled:opacity-50 font-bold text-sm flex items-center justify-center gap-2"
+                className="w-full py-3 rounded-2xl border-2 border-red-200 text-red-600 disabled:opacity-50 font-bold text-sm flex items-center justify-center gap-2"
               >
                 <XCircle className="w-4 h-4" /> {cancelling ? 'Annulation…' : 'Annuler cette course (colis pas encore récupéré)'}
               </button>
@@ -1632,8 +1608,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             </div>
           )}
           {['recuperee', 'en_route'].includes(delivery.status) && !delivery.restitutionRequestedAt && (
-            <div className="bg-white border border-red-200 rounded-3xl p-4 shadow-card">
-              <p className="font-display font-extrabold text-ink text-sm">Un problème avec ce colis ?</p>
+            <div className="bg-white border-2 border-red-200 rounded-2xl p-4">
+              <p className="font-black text-neutral-900 text-sm">Un problème avec ce colis ?</p>
               <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
                 Tu as déjà récupéré le colis : la course ne peut plus être annulée ni remise en vente.
                 Si tu ne peux pas livrer (destinataire absent, adresse introuvable, panne…), demande la
@@ -1644,22 +1620,22 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
                 <>
                   <textarea value={restitutionReason} maxLength={1000} onChange={(e) => setRestitutionReason(e.target.value)} rows={3}
                     placeholder="Explique le problème (destinataire absent, adresse introuvable, panne…)"
-                    className="mt-3 w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink focus:border-brand text-sm bg-canvas" />
+                    className="mt-3 w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 focus:border-brand text-sm" />
                   <p className="text-[11px] text-neutral-400 mt-1">Motif : 1 000 caractères maximum ({restitutionReason.length}/1000).</p>
                   <div className="grid grid-cols-2 gap-2 mt-2">
                     <button onClick={() => setShowRestitution(false)}
-                      className="py-2.5 rounded-full border border-neutral-200 font-bold text-sm text-neutral-600">
+                      className="py-2.5 rounded-xl border-2 border-neutral-200 font-bold text-sm text-neutral-600">
                       Retour
                     </button>
                     <button onClick={() => void requestRestitution()} disabled={restitutionBusy}
-                      className="py-2.5 rounded-full bg-red-600 disabled:bg-neutral-300 text-white font-bold text-sm">
+                      className="py-2.5 rounded-xl bg-red-600 disabled:bg-neutral-300 text-white font-black text-sm">
                       {restitutionBusy ? 'Envoi…' : 'Demander la restitution'}
                     </button>
                   </div>
                 </>
               ) : (
                 <button onClick={() => setShowRestitution(true)}
-                  className="w-full mt-3 py-3 rounded-full border border-red-200 text-red-600 font-bold text-sm flex items-center justify-center gap-2">
+                  className="w-full mt-3 py-3 rounded-xl border-2 border-red-200 text-red-600 font-bold text-sm flex items-center justify-center gap-2">
                   <LifeBuoy className="w-4 h-4" /> Problème / restitution du colis
                 </button>
               )}
