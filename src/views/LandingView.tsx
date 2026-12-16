@@ -64,7 +64,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
         </header>
 
         {/* ── Hero ── */}
-        <section className="bg-gradient-to-b from-[#FF7A1A] via-brand to-brand-dark text-white px-5 pt-8 pb-0 overflow-hidden">
+        <section className="mx-3 mt-3 rounded-[30px] bg-gradient-to-b from-[#FF8A2B] via-brand to-brand-dark text-white px-5 pt-7 pb-0 overflow-hidden shadow-[0_18px_40px_rgba(255,107,0,0.28)]">
           <div className="text-center">
             <span className="inline-flex items-center gap-1.5 bg-neutral-950/25 text-white text-xs font-black px-3 py-1.5 rounded-full">
               <Zap className="w-3.5 h-3.5" /> 0 % DE COMMISSION POUR LES LIVREURS
@@ -75,10 +75,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
             <p className="font-bold text-lg mt-2 text-white/95">
               Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa 🇨🇮
             </p>
-            <p className="text-white/85 text-sm leading-relaxed mt-2 max-w-md mx-auto">
-              Envoie ton colis et suis le livreur sur la carte quand il partage
-              sa position GPS. Pour les livreurs : tu gardes <b className="text-white">100 % du prix de tes courses</b>.
-            </p>
+            <p className="text-white/90 text-sm mt-2">Colis suivi sur la carte · 100 % du prix pour le livreur</p>
           </div>
 
           <div className="grid grid-cols-1 min-[420px]:grid-cols-2 gap-2.5 mt-6 max-w-md mx-auto">
