@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { BadgeCheck, Clock, MapPin, MessageCircle, Package, RefreshCw, Star } from 'lucide-react';
+import {
+  BadgeCheck, Bike, Check, Clock, Home, MapPin, MessageCircle, Package, RefreshCw, Star, Truck,
+} from 'lucide-react';
 import type { DeliverySpeed, DeliveryStatus } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { useStore } from '../store';
@@ -26,9 +28,9 @@ export function SupportWhatsAppButton({
       href={supportWhatsAppUrl(message)}
       target="_blank"
       rel="noreferrer"
-      className={`w-full bg-green-600 hover:bg-green-700 text-white font-black py-3 rounded-2xl flex items-center justify-center gap-2 transition ${className}`}
+      className={`w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-4 rounded-full flex items-center justify-center gap-2 transition shadow-sm whitespace-nowrap ${className}`}
     >
-      <MessageCircle className="w-5 h-5" /> {label}
+      <MessageCircle className="w-4 h-4 shrink-0" /> <span>{label}</span>
     </a>
   );
 }
@@ -60,7 +62,7 @@ export function RefreshButton({ className = '' }: { className?: string }) {
         type="button"
         onClick={() => void onClick()}
         disabled={busy}
-        className="inline-flex items-center gap-1.5 bg-white border-2 border-neutral-200 hover:border-brand disabled:opacity-50 text-neutral-700 font-black text-xs px-3 py-2 rounded-xl transition"
+        className="inline-flex items-center gap-1.5 bg-white border border-neutral-200/90 hover:border-brand disabled:opacity-50 text-ink font-bold text-xs px-3.5 py-2 rounded-full shadow-sm transition whitespace-nowrap"
       >
         <RefreshCw className={`w-3.5 h-3.5 ${busy ? 'animate-spin' : ''}`} />
         {busy ? 'Actualisation…' : 'Actualiser'}
@@ -87,21 +89,21 @@ export function CourierVerificationBadge({
 }) {
   if (verified) {
     return (
-      <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-green-100 text-green-700 px-2 py-0.5 rounded-full ${className}`}>
-        <BadgeCheck className="w-3.5 h-3.5" /> Identité vérifiée
+      <span className={`inline-flex items-center gap-1 text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/70 px-2.5 py-1 rounded-full ${className}`}>
+        <BadgeCheck className="w-3.5 h-3.5 shrink-0" /> Identité vérifiée
       </span>
     );
   }
   if (docsComplete) {
     return (
-      <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full ${className}`}>
-        <Clock className="w-3.5 h-3.5" /> Vérification automatique IA (administration en cas de doute)
+      <span className={`inline-flex items-center gap-1 text-[11px] font-bold bg-peach text-brand-dark border border-peach-border px-2.5 py-1 rounded-full ${className}`}>
+        <Clock className="w-3.5 h-3.5 shrink-0" /> Vérification automatique IA (administration en cas de doute)
       </span>
     );
   }
   return (
-    <span className={`inline-flex items-center gap-1 text-[11px] font-black bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full ${className}`}>
-      <Clock className="w-3.5 h-3.5" /> Dossier à compléter
+    <span className={`inline-flex items-center gap-1 text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2.5 py-1 rounded-full ${className}`}>
+      <Clock className="w-3.5 h-3.5 shrink-0" /> Dossier à compléter
     </span>
   );
 }
@@ -196,10 +198,10 @@ export function AccountSecurity() {
   };
 
   const inputCls =
-    'w-full border-2 border-neutral-200 rounded-xl px-3 py-2.5 outline-none font-medium text-neutral-900 placeholder:font-normal focus:border-brand text-sm bg-white';
+    'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
   return (
-    <div className="bg-white border border-neutral-200 rounded-2xl p-4 shadow-sm">
-      <h3 className="font-black text-neutral-900">Sécurité de ton compte</h3>
+    <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+      <h3 className="font-display font-extrabold text-ink">Sécurité de ton compte</h3>
       <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
         Ajoute un e-mail de récupération : si tu oublies ton mot de passe, le lien de
         réinitialisation sera envoyé à cette adresse (ton compte reste identifié par ton téléphone).
@@ -209,7 +211,7 @@ export function AccountSecurity() {
         <input value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email"
           placeholder="Ton e-mail de récupération (120 caractères max)" className={`${inputCls} flex-1 min-w-0`} />
         <button onClick={() => void saveEmail()} disabled={busy !== null}
-          className="bg-neutral-900 disabled:bg-neutral-300 text-white font-black px-3 rounded-xl text-sm shrink-0">
+          className="bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold px-4 rounded-2xl text-sm shrink-0 transition">
           {busy === 'email' ? '…' : 'Enregistrer'}
         </button>
       </div>
@@ -222,19 +224,19 @@ export function AccountSecurity() {
           placeholder="Confirme le nouveau mot de passe" className={inputCls} />
       </div>
       <button onClick={() => void savePassword()} disabled={busy !== null}
-        className="w-full mt-2 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-black py-2.5 rounded-xl text-sm transition">
+        className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full text-sm transition shadow-sm">
         {busy === 'password' ? 'Modification…' : 'Changer mon mot de passe'}
       </button>
       {savedEmail ? (
-        <p className="text-xs font-semibold text-green-800 bg-green-50 border border-green-200 rounded-xl px-3 py-2 mt-2">
+        <p className="text-xs font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 mt-3">
           ✅ E-mail de récupération déjà enregistré : {savedEmail}
         </p>
       ) : (
-        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 mt-2">
+        <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-3">
           ⚠️ Aucun e-mail de récupération enregistré pour le moment.
         </p>
       )}
-      {msg && <p className="text-xs font-semibold text-green-700 mt-2">{msg}</p>}
+      {msg && <p className="text-xs font-semibold text-emerald-700 mt-2">{msg}</p>}
       {error && <p className="text-xs font-semibold text-red-600 mt-2">{error}</p>}
     </div>
   );
@@ -243,23 +245,15 @@ export function AccountSecurity() {
 export function Logo({ light = false }: { light?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="w-11 h-11 rounded-2xl overflow-hidden bg-brand ring-2 ring-white/20 shadow-lg shadow-brand/30 shrink-0">
-        <img
-          src="/logo-elephant.webp"
-          alt="SOUTRAMOTOR"
-          className="w-full h-full object-cover"
-          width={44}
-          height={44}
-          loading="eager"
-          decoding="async"
-        />
+      <div className="bg-brand rounded-2xl p-2 shadow-sm">
+        <Bike className="w-5 h-5 text-white" strokeWidth={2.4} />
       </div>
       <div className="leading-none">
-        <div className={`font-black text-xl tracking-tight ${light ? 'text-white' : 'text-neutral-900'}`}>
+        <div className={`font-display font-extrabold text-lg tracking-tight ${light ? 'text-white' : 'text-ink'}`}>
           SOUTRA<span className="text-brand">MOTOR</span>
         </div>
-        <div className={`text-[9px] font-bold tracking-[0.2em] mt-1 ${light ? 'text-neutral-400' : 'text-neutral-500'}`}>
-          LIVRAISON MOTO · CÔTE D&apos;IVOIRE
+        <div className={`text-[10px] font-semibold tracking-widest mt-0.5 ${light ? 'text-neutral-400' : 'text-neutral-500'}`}>
+          LIVRAISON MOTO — CÔTE D'IVOIRE
         </div>
       </div>
     </div>
@@ -277,19 +271,19 @@ export function StatusBadge({ status }: { status: DeliveryStatus }) {
     probleme: 'Problème signalé',
   };
   const colors: Record<string, string> = {
-    en_attente: 'bg-amber-100 text-amber-800',
-    acceptee: 'bg-blue-100 text-blue-800',
-    recuperee: 'bg-indigo-100 text-indigo-800',
-    en_route: 'bg-brand-light text-brand-dark',
-    livree: 'bg-green-100 text-green-800',
-    annulee: 'bg-neutral-200 text-neutral-600',
-    restitution: 'bg-red-100 text-red-700',
-    en_restitution: 'bg-red-100 text-red-700',
-    a_restituer: 'bg-red-100 text-red-700',
-    probleme: 'bg-red-100 text-red-700',
+    en_attente: 'bg-white/90 text-amber-800 border border-amber-200/80',
+    acceptee: 'bg-blue-50 text-blue-700 border border-blue-200/70',
+    recuperee: 'bg-indigo-50 text-indigo-700 border border-indigo-200/70',
+    en_route: 'bg-white/95 text-brand-dark border border-peach-border',
+    livree: 'bg-emerald-50 text-emerald-700 border border-emerald-200/70',
+    annulee: 'bg-neutral-100 text-neutral-600',
+    restitution: 'bg-red-50 text-red-700 border border-red-200/70',
+    en_restitution: 'bg-red-50 text-red-700 border border-red-200/70',
+    a_restituer: 'bg-red-50 text-red-700 border border-red-200/70',
+    probleme: 'bg-red-50 text-red-700 border border-red-200/70',
   };
   return (
-    <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${colors[status] ?? 'bg-neutral-100 text-neutral-600'}`}>
+    <span className={`text-[11px] font-bold px-2.5 py-1 rounded-full whitespace-nowrap shrink-0 ${colors[status] ?? 'bg-neutral-100 text-neutral-600'}`}>
       {labels[status] ?? `Statut inconnu : ${status}`}
     </span>
   );
@@ -298,9 +292,55 @@ export function StatusBadge({ status }: { status: DeliveryStatus }) {
 /** Badge vitesse de la course : URGENT bien visible, STANDARD discret. */
 export function SpeedBadge({ speed }: { speed: DeliverySpeed }) {
   return speed === 'urgent' ? (
-    <span className="text-[11px] font-black bg-red-600 text-white px-2 py-0.5 rounded-full">⚡ URGENT</span>
+    <span className="text-[11px] font-extrabold bg-red-600 text-white px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">⚡ URGENT</span>
   ) : (
-    <span className="text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2 py-0.5 rounded-full">STANDARD</span>
+    <span className="text-[11px] font-bold bg-neutral-100 text-neutral-600 px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">STANDARD</span>
+  );
+}
+
+/** Stepper horizontal 4 étapes inspiré du mockup (pêche/orange). */
+export function DeliveryProgressStepper({ status }: { status: DeliveryStatus }) {
+  if (status === 'annulee' || status === 'a_restituer') return null;
+  const idx =
+    status === 'livree' ? 3
+      : status === 'recuperee' || status === 'en_route' ? 2
+        : status === 'acceptee' ? 1
+          : 0;
+  const steps = [
+    { key: 'attente', Icon: Check },
+    { key: 'acceptee', Icon: Truck },
+    { key: 'route', Icon: Package },
+    { key: 'livree', Icon: Home },
+  ];
+  return (
+    <div className="flex items-center w-full">
+      {steps.map(({ key, Icon }, i) => {
+        const done = i < idx || status === 'livree';
+        const active = i === idx && status !== 'livree';
+        return (
+          <div key={key} className={`flex items-center ${i < steps.length - 1 ? 'flex-1' : ''}`}>
+            <div
+              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition ${
+                done
+                  ? 'bg-brand text-white shadow-sm'
+                  : active
+                    ? 'bg-brand text-white ring-4 ring-brand/20 shadow-sm'
+                    : 'bg-white text-neutral-700 border border-neutral-200/80'
+              }`}
+            >
+              {done && i < idx ? <Check className="w-4 h-4 stroke-[2.8]" /> : <Icon className="w-4 h-4" />}
+            </div>
+            {i < steps.length - 1 && (
+              <div
+                className={`flex-1 h-0 border-t-2 border-dashed mx-1.5 ${
+                  i < idx || status === 'livree' ? 'border-brand' : 'border-neutral-300/80'
+                }`}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -328,15 +368,19 @@ export function Stars({ value, onRate, size = 18 }: { value: number; onRate?: (n
 
 export function AddressLine({ icon, label, sub }: { icon: 'pickup' | 'dropoff'; label: string; sub?: string }) {
   return (
-    <div className="flex items-start gap-2">
+    <div className="flex items-start gap-2.5">
       {icon === 'pickup' ? (
-        <Package className="w-4 h-4 mt-0.5 text-neutral-700 shrink-0" />
+        <span className="w-7 h-7 rounded-full bg-neutral-100 flex items-center justify-center shrink-0 mt-0.5">
+          <Package className="w-3.5 h-3.5 text-ink" />
+        </span>
       ) : (
-        <MapPin className="w-4 h-4 mt-0.5 text-brand shrink-0" />
+        <span className="w-7 h-7 rounded-full bg-peach flex items-center justify-center shrink-0 mt-0.5">
+          <MapPin className="w-3.5 h-3.5 text-brand" />
+        </span>
       )}
       <div className="min-w-0">
-        <div className="text-sm font-medium text-neutral-800 leading-snug">{label}</div>
-        {sub && <div className="text-xs text-neutral-500">{sub}</div>}
+        {sub && <div className="text-[11px] font-semibold text-neutral-400 leading-tight">{sub}</div>}
+        <div className="text-sm font-semibold text-ink leading-snug">{label}</div>
       </div>
     </div>
   );
@@ -344,9 +388,11 @@ export function AddressLine({ icon, label, sub }: { icon: 'pickup' | 'dropoff'; 
 
 export function EmptyState({ text }: { text: string }) {
   return (
-    <div className="text-center py-10 px-6">
-      <Package className="w-10 h-10 mx-auto text-neutral-300" />
-      <p className="mt-3 text-sm text-neutral-500">{text}</p>
+    <div className="bg-white border border-neutral-200/70 rounded-3xl text-center py-10 px-6 shadow-card">
+      <div className="w-12 h-12 rounded-2xl bg-peach flex items-center justify-center mx-auto">
+        <Package className="w-6 h-6 text-brand" />
+      </div>
+      <p className="mt-3 text-sm font-medium text-neutral-500">{text}</p>
     </div>
   );
 }
