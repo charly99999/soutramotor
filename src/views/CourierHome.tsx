@@ -1076,7 +1076,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   return (
     <div>
       {/* Carte + statut */}
-      <div className="relative">
+      <div className="relative" style={{ borderRadius: 24, overflow: 'hidden', boxShadow: '0 12px 26px rgba(30,18,6,0.08)' }}>
         <MapView
           center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
           zoom={city.zoom}
