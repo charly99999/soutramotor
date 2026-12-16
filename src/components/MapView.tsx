@@ -28,6 +28,8 @@ interface Props {
   zoom?: number;
   markers: MapMarker[];
   route?: [LatLng, LatLng] | null; // ligne droite retrait → destination (pas un itinéraire routier)
+  /** Tracé routier réel (liste de points) : l'itinéraire suivi par le livreur. */
+  path?: LatLng[] | null;
   onClick?: (pos: LatLng) => void;
   onMarkerDragEnd?: (id: string, pos: LatLng) => void;
   /** Point vers lequel recentrer la carte (géocodage, géolocalisation…).
@@ -65,12 +67,13 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean): L.DivIcon {
   });
 }
 
-export default function MapView({ center, zoom = 13, markers, route, onClick, onMarkerDragEnd, focus, height = 260, fitRoute }: Props) {
+export default function MapView({ center, zoom = 13, markers, route, path, onClick, onMarkerDragEnd, focus, height = 260, fitRoute }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
   const markerRefs = useRef<Map<string, L.Marker>>(new Map());
   const routeRef = useRef<L.Polyline | null>(null);
+  const pathRef = useRef<L.Polyline | null>(null);
   const clickRef = useRef(onClick);
   clickRef.current = onClick;
   const dragRef = useRef(onMarkerDragEnd);
@@ -156,6 +159,7 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
       window.removeEventListener('offline', onOffline);
       markerRefs.current.clear();
       routeRef.current = null;
+      pathRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -245,8 +249,18 @@ export default function MapView({ center, zoom = 13, markers, route, onClick, on
       group.removeLayer(routeRef.current);
       routeRef.current = null;
     }
+    // Itinéraire routier réel du livreur (tracé continu, pas la ligne droite)
+    const validPath = Array.isArray(path) ? path.filter(validPoint) : [];
+    if (validPath.length >= 2) {
+      const pathLatLngs = validPath.map((p) => [p.lat, p.lng] as L.LatLngExpression);
+      if (pathRef.current) pathRef.current.setLatLngs(pathLatLngs);
+      else pathRef.current = L.polyline(pathLatLngs, { color: '#FF6B00', weight: 5, opacity: 0.85, lineJoin: 'round' }).addTo(group);
+    } else if (pathRef.current) {
+      group.removeLayer(pathRef.current);
+      pathRef.current = null;
+    }
     firstRender.current = false;
-  }, [markers, route, fitRoute]);
+  }, [markers, route, path, fitRoute]);
 
   // Recentrage demandé par le parent (point géocodé ou position GPS)
   useEffect(() => {
