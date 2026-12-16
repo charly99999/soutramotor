@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, X } from 'lucide-react';
+import { Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, User, X } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime } from '../store';
 import type { Delivery, DeliverySpeed, DispatchStatus, LatLng, SavedAddress } from '../types';
 import { CITIES } from '../data';
@@ -8,11 +8,12 @@ import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile from './ClientProfile';
+import ClientDashboard from './ClientDashboard';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
 import { formatAccuracy, getCurrentPositionWithFallback } from '../lib/geolocation';
 
-type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
+type Tab = 'accueil' | 'nouvelle' | 'mes-livraisons' | 'profil';
 
 /** Départ et destination confondus (même point à 50 m près ou même libellé). */
 function samePlace(a: LatLng | null, b: LatLng | null, labelA: string, labelB: string): boolean {
@@ -211,7 +212,7 @@ function useCreatedDispatchStatus(created: Delivery | null) {
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile } = useStore();
-  const [tab, setTab] = useState<Tab>('nouvelle');
+  const [tab, setTab] = useState<Tab>('accueil');
   // Demande express (v10) par défaut : « Je cherche un livreur » — position,
   // destination, prix affiché, envoi. Le formulaire détaillé reste disponible.
   const [mode, setMode] = useState<'express' | 'detaillee'>('express');
@@ -225,42 +226,22 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   const activeCount = mine.filter((d) => !['livree', 'annulee'].includes(d.status)).length;
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-3">
-        <p className="text-xs text-neutral-500 font-semibold">
-          {activeCount > 0 ? `${activeCount} livraison(s) en cours` : 'Aucune livraison en cours'}
-        </p>
-        <RefreshButton />
-      </div>
-      <div className="s-hero mb-4">
-        <p className="s-hero-kicker">SOUTRAMOTOR</p>
-        <h2 className="s-hero-title">Votre colis, livré vite.</h2>
-        <p className="s-hero-sub">Un livreur vérifié, suivi sur la carte.</p>
-        <div className="s-hero-chips">
-          <span>{activeCount > 0 ? activeCount + ' en cours' : 'Prêt à commander'}</span>
-          <span>0 % commission</span>
+    <div className="pb-28">
+      {tab === 'accueil' ? (
+        <ClientDashboard
+          mine={mine}
+          name={currentProfile?.name ?? ''}
+          activeCount={activeCount}
+          onNew={() => setTab('nouvelle')}
+          onOpen={openDelivery}
+          onSeeAll={() => setTab('mes-livraisons')}
+        />
+      ) : (
+        <div className="flex items-center justify-between mb-3">
+          <button onClick={() => setTab('accueil')} className="s-back">← Accueil</button>
+          <RefreshButton />
         </div>
-      </div>
-      <div className="grid grid-cols-3 gap-1 p-1 bg-white border border-neutral-200 rounded-2xl mb-4">
-        <button
-          onClick={() => setTab('nouvelle')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'nouvelle' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
-        >
-          Nouvelle
-        </button>
-        <button
-          onClick={() => setTab('mes-livraisons')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'mes-livraisons' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
-        >
-          Mes livraisons{activeCount > 0 ? ` (${activeCount})` : ''}
-        </button>
-        <button
-          onClick={() => setTab('profil')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'profil' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
-        >
-          Profil
-        </button>
-      </div>
+      )}
 
       {/* Formulaire conservé au changement d'onglet : monté en permanence,
           simplement masqué — plus de saisie perdue en allant voir ses
@@ -1566,6 +1547,12 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       <p className="text-[11px] text-neutral-400 text-center flex items-center justify-center gap-1">
         <MapPin className="w-3 h-3" /> Un code de confirmation à 6 chiffres sera généré pour sécuriser la remise du colis.
       </p>
+      <nav className="s-tabbar">
+        <button onClick={() => setTab('accueil')} className={tab === 'accueil' ? 'active' : ''}><Home className="w-4 h-4" />Accueil</button>
+        <button onClick={() => setTab('nouvelle')} className={tab === 'nouvelle' ? 'active' : ''}><Plus className="w-4 h-4" />Envoi</button>
+        <button onClick={() => setTab('mes-livraisons')} className={tab === 'mes-livraisons' ? 'active' : ''}><Package className="w-4 h-4" />Courses</button>
+        <button onClick={() => setTab('profil')} className={tab === 'profil' ? 'active' : ''}><User className="w-4 h-4" />Profil</button>
+      </nav>
     </div>
   );
 }
