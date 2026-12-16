@@ -356,6 +356,8 @@ export interface RoadRoute {
   /** Durée routière de base en minutes, AVANT coefficient de pointe. */
   durationMin: number;
   source: 'osrm' | 'estimation';
+  /** Tracé routier réel (points lat/lng), absent quand OSRM n'a pas répondu. */
+  geometry?: LatLng[];
 }
 
 /** Vitesse moyenne prudente d'une moto en ville, pour le repli sans OSRM. */
@@ -364,11 +366,11 @@ export const FALLBACK_URBAN_SPEED_KMH = 25;
 /** Itinéraire routier OSRM : distance ET durée réelles. Repli honnête. */
 export async function roadRoute(a: LatLng, b: LatLng, opts: GeoFetchOptions = {}): Promise<RoadRoute> {
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
     const res = await fetchWithTimeout(url, {}, opts);
     if (res.ok) {
       const data = (await res.json()) as {
-        routes?: { distance?: number; duration?: number }[];
+        routes?: { distance?: number; duration?: number; geometry?: { coordinates?: [number, number][] } }[];
       };
       const route = data.routes?.[0];
       if (
@@ -376,10 +378,17 @@ export async function roadRoute(a: LatLng, b: LatLng, opts: GeoFetchOptions = {}
         typeof route.distance === 'number' && route.distance > 0 &&
         typeof route.duration === 'number' && route.duration > 0
       ) {
+        const coords = route.geometry?.coordinates;
+        const geometry = Array.isArray(coords) && coords.length > 1
+          ? coords
+              .filter((c) => Array.isArray(c) && c.length >= 2 && Number.isFinite(c[0]) && Number.isFinite(c[1]))
+              .map((c) => ({ lat: c[1], lng: c[0] }))
+          : undefined;
         return {
           distanceKm: route.distance / 1000,
           durationMin: route.duration / 60,
           source: 'osrm',
+          geometry,
         };
       }
     }
