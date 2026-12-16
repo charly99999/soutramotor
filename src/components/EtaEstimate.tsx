@@ -24,7 +24,9 @@ interface Props {
   label: string;
   /** Afficher le message honnête quand le GPS est absent/périmé. */
   showStaleMessage?: boolean;
+  /** Remonter l'itinéraire calculé (tracé + distance) au parent, pour la carte. */
   onRoute?: (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => void;
+  /** Afficher aussi la distance restante. */
   showDistance?: boolean;
 }
 
@@ -90,17 +92,25 @@ export default function EtaEstimate({
       .then((route) => {
         if (cancelled) return;
         const minutes = etaMinutes(route);
-        setEta({ minutes, distanceKm: route.distanceKm, peak: trafficCoefficient() > 1, rough: route.source === 'estimation' });
+        setEta({
+          minutes,
+          distanceKm: route.distanceKm,
+          peak: trafficCoefficient() > 1,
+          rough: route.source === 'estimation',
+        });
         onRouteRef.current?.({ minutes, distanceKm: route.distanceKm, geometry: route.geometry });
       })
       .catch(() => {
         if (cancelled) return;
         const km = haversineKm(courierPos, target) * 1.35;
+        const minutes = Math.max(1, Math.round(((km / FALLBACK_URBAN_SPEED_KMH) * 60) * trafficCoefficient()));
         setEta({
-          minutes: Math.max(1, Math.round(((km / FALLBACK_URBAN_SPEED_KMH) * 60) * trafficCoefficient())),
+          minutes,
+          distanceKm: km,
           peak: trafficCoefficient() > 1,
           rough: true,
         });
+        onRouteRef.current?.({ minutes, distanceKm: km });
       });
     return () => {
       cancelled = true;
@@ -123,11 +133,12 @@ export default function EtaEstimate({
   if (!eta) return null;
 
   return (
-    <div className="mt-2 bg-brand-light border border-brand/30 rounded-xl px-3 py-2.5">
-      <p className="text-sm font-black text-neutral-900">
-        🏍️ {label} dans environ {eta.minutes} min{showDistance && eta.distanceKm ? ' · ' + eta.distanceKm.toFixed(1) + ' km' : ''}
+    <div className="mt-2.5 bg-peach border border-peach-border rounded-2xl px-4 py-3">
+      <p className="text-sm font-extrabold text-ink tabular-nums">
+        🏍️ {label} dans environ {eta.minutes} min
+        {showDistance && eta.distanceKm ? ' · ' + eta.distanceKm.toFixed(1) + ' km' : ''}
       </p>
-      <p className="text-[11px] text-neutral-500 mt-0.5">
+      <p className="text-[11px] text-neutral-600 mt-0.5 leading-relaxed">
         {eta.rough
           ? 'Estimation approximative (service d’itinéraire injoignable) d’après la position GPS du livreur'
           : 'Estimation d’après la position GPS du livreur et le trajet routier'}
