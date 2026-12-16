@@ -242,6 +242,12 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
           <RefreshButton />
         </div>
       )}
+      <nav className="s-tabbar">
+        <button onClick={() => setTab('accueil')} className={tab === 'accueil' ? 'active' : ''}><Home className="w-4 h-4" />Accueil</button>
+        <button onClick={() => setTab('nouvelle')} className={tab === 'nouvelle' ? 'active' : ''}><Plus className="w-4 h-4" />Envoi</button>
+        <button onClick={() => setTab('mes-livraisons')} className={tab === 'mes-livraisons' ? 'active' : ''}><Package className="w-4 h-4" />Courses</button>
+        <button onClick={() => setTab('profil')} className={tab === 'profil' ? 'active' : ''}><User className="w-4 h-4" />Profil</button>
+      </nav>
 
       {/* Formulaire conservé au changement d'onglet : monté en permanence,
           simplement masqué — plus de saisie perdue en allant voir ses
@@ -1547,12 +1553,6 @@ function CreateDeliveryForm({ onCreated }: { onCreated: (d: Delivery) => void })
       <p className="text-[11px] text-neutral-400 text-center flex items-center justify-center gap-1">
         <MapPin className="w-3 h-3" /> Un code de confirmation à 6 chiffres sera généré pour sécuriser la remise du colis.
       </p>
-      <nav className="s-tabbar">
-        <button onClick={() => setTab('accueil')} className={tab === 'accueil' ? 'active' : ''}><Home className="w-4 h-4" />Accueil</button>
-        <button onClick={() => setTab('nouvelle')} className={tab === 'nouvelle' ? 'active' : ''}><Plus className="w-4 h-4" />Envoi</button>
-        <button onClick={() => setTab('mes-livraisons')} className={tab === 'mes-livraisons' ? 'active' : ''}><Package className="w-4 h-4" />Courses</button>
-        <button onClick={() => setTab('profil')} className={tab === 'profil' ? 'active' : ''}><User className="w-4 h-4" />Profil</button>
-      </nav>
     </div>
   );
 }
