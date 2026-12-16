@@ -232,22 +232,31 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
         </p>
         <RefreshButton />
       </div>
-      <div className="grid grid-cols-3 gap-1 p-1 bg-neutral-100 rounded-2xl mb-4">
+      <div className="s-hero mb-4">
+        <p className="s-hero-kicker">SOUTRAMOTOR</p>
+        <h2 className="s-hero-title">Votre colis, livré vite.</h2>
+        <p className="s-hero-sub">Un livreur vérifié, suivi sur la carte.</p>
+        <div className="s-hero-chips">
+          <span>{activeCount > 0 ? activeCount + ' en cours' : 'Prêt à commander'}</span>
+          <span>0 % commission</span>
+        </div>
+      </div>
+      <div className="grid grid-cols-3 gap-1 p-1 bg-white border border-neutral-200 rounded-2xl mb-4">
         <button
           onClick={() => setTab('nouvelle')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'nouvelle' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'nouvelle' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
         >
           Nouvelle
         </button>
         <button
           onClick={() => setTab('mes-livraisons')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'mes-livraisons' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'mes-livraisons' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
         >
           Mes livraisons{activeCount > 0 ? ` (${activeCount})` : ''}
         </button>
         <button
           onClick={() => setTab('profil')}
-          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'profil' ? 'bg-neutral-900 text-white shadow' : 'text-neutral-500'}`}
+          className={`min-w-0 px-1 py-2.5 rounded-xl font-bold text-[12px] leading-tight ${tab === 'profil' ? 'bg-brand text-white shadow' : 'text-neutral-500'}`}
         >
           Profil
         </button>
@@ -268,7 +277,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
             </button>
             <button
               onClick={() => setMode('detaillee')}
-              className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition ${mode === 'detaillee' ? 'bg-neutral-900 text-white shadow' : 'bg-white border-2 border-neutral-200 text-neutral-600'}`}
+              className={`py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition ${mode === 'detaillee' ? 'bg-brand text-white shadow' : 'bg-white border-2 border-neutral-200 text-neutral-600'}`}
             >
               <Package className="w-4 h-4" /> Demande détaillée
             </button>
