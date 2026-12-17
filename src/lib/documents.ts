@@ -1,8 +1,9 @@
 import { requireSupabase } from './supabase';
 
 /**
- * Documents livreur (photo + CNIE recto/verso) : stockés dans le bucket privé
- * « courier-docs », jamais en base. La base ne garde que le chemin de l'objet.
+ * Documents livreur (photo + CNIE recto/verso) : les images sont stockées
+ * dans l'espace privé « courier-docs », jamais en base. La base ne reçoit
+ * qu'un lien signé court, lisible par l'admin, le livreur et la vérification.
  * Les anciennes valeurs (data URL base64) restent lisibles telles quelles.
  */
 export const COURIER_DOCS_BUCKET = 'courier-docs';
@@ -22,9 +23,9 @@ function shortHash(input: string): string {
 }
 
 /**
- * Envoie une image (data URL) dans le bucket privé et renvoie son chemin.
- * En cas d'échec, renvoie la valeur d'origine : l'inscription n'est jamais
- * bloquée par le stockage.
+ * Envoie une image (data URL) dans l'espace privé et renvoie le lien signé
+ * à enregistrer en base. En cas d'échec, renvoie la valeur d'origine :
+ * l'inscription n'est jamais bloquée par le stockage.
  */
 export async function uploadCourierDocument(
   dataUrl: string | null | undefined,
@@ -56,23 +57,23 @@ export async function uploadCourierDocument(
       cacheControl: '3600',
     });
     if (error) return dataUrl;
-    return path;
+    const { data: url, error: urlError } = await sb.rpc('soutra_doc_url', { p_path: path });
+    if (urlError || typeof url !== 'string' || !url) return dataUrl;
+    return url;
   } catch {
     return dataUrl;
   }
 }
 
-/** Transforme un chemin de stockage en lien signé temporaire pour l'affichage. */
+/** Transforme un ancien chemin de stockage en lien signé temporaire. */
 export async function resolveDocumentUrl(value: string | null | undefined): Promise<string | null> {
   if (!value) return null;
   if (!isStoredPath(value)) return value;
   try {
     const sb = requireSupabase();
-    const { data, error } = await sb.storage
-      .from(COURIER_DOCS_BUCKET)
-      .createSignedUrl(value, 3600);
-    if (error || !data?.signedUrl) return null;
-    return data.signedUrl;
+    const { data, error } = await sb.rpc('soutra_doc_url', { p_path: value });
+    if (error || typeof data !== 'string' || !data) return null;
+    return data;
   } catch {
     return null;
   }
