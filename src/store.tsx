@@ -1752,7 +1752,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     promise = (async (): Promise<string> => {
       try {
         const { data, error } = await withServerTimeout(
-          sb.functions.invoke('verify-courier-documents', { body: {} }), 60_000,
+          sb.functions.invoke('verify-courier-documents-v2', { body: {} }), 60_000,
         );
         await refresh();
         if (error) {
