@@ -8,6 +8,7 @@ import type { ReportStatus } from '../types';
 import { SUBSCRIPTION_PRICE } from '../types';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
 import { frenchServerError, supabase } from '../lib/supabase';
+import { resolveDocumentUrl } from '../lib/documents';
 
 // ─── Admin SOUTRAMOTOR (correction audit 2026-12-14) ─────────────────────────
 // Principes appliqués ici :
@@ -495,10 +496,17 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       const idCard = pickStr(o, ['id_card_url', 'idCardUrl', 'id_card', 'identity_url', 'document_url', 'piece_url']);
       const idCardBack = pickStr(o, ['id_card_back_url', 'idCardBackUrl']);
       const dossierHash = pickStr(o, ['dossier_hash', 'dossierHash']);
+      // Pièces stockées dans l'espace privé : lien signé (1 h) au moment de
+      // l'affichage. Les anciennes valeurs data URL restent affichables.
+      const [photoView, idCardView, idCardBackView] = await Promise.all([
+        resolveDocumentUrl(photo),
+        resolveDocumentUrl(idCard),
+        resolveDocumentUrl(idCardBack),
+      ]);
       setDocs((d) => ({
         ...d,
         [c.id]: {
-          photo, idCard, idCardBack,
+          photo: photoView, idCard: idCardView, idCardBack: idCardBackView,
           viewed: false, loaded: emptyLoaded(), loadFailed: '',
           fingerprint: `${photo ?? ''}|${idCard ?? ''}|${idCardBack ?? ''}|${dossierHash ?? ''}`,
           dossierHash,
@@ -512,9 +520,9 @@ function CouriersAdmin({ busy, run, ok, fail, refreshStore }: AdminCtx) {
       // Repli honnête si la RPC n'est pas encore appliquée mais que la fiche
       // chargée contient encore les images (ancien schéma).
       const local = state.couriers.find((x) => x.id === c.id);
-      const photo = c.photo_url ?? local?.photoUrl ?? null;
-      const idCard = c.id_card_url ?? local?.idCardUrl ?? null;
-      const idCardBack = c.id_card_back_url ?? local?.idCardBackUrl ?? null;
+      const photo = await resolveDocumentUrl(c.photo_url ?? local?.photoUrl ?? null);
+      const idCard = await resolveDocumentUrl(c.id_card_url ?? local?.idCardUrl ?? null);
+      const idCardBack = await resolveDocumentUrl(c.id_card_back_url ?? local?.idCardBackUrl ?? null);
       if (photo || idCard) {
         setDocs((d) => ({
           ...d,
