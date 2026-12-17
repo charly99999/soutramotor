@@ -20,7 +20,6 @@ import {
 } from '../components/ui';
 import { isPositionStale, positionAgeLabel } from '../store';
 import { requireSupabase } from '../lib/supabase';
-import { uploadCourierDocument } from '../lib/documents';
 import { streetLabelForPoint } from '../lib/places';
 import { buildShareLink } from '../lib/shareLocation';
 import { formatAccuracy } from '../lib/geolocation';
@@ -114,20 +113,8 @@ export function CourierRegister() {
     setError(''); setNotice('');
     setSaving(true);
     try {
-      // Les photos partent d'abord dans l'espace privé : la base ne reçoit
-      // qu'un chemin. Si l'envoi échoue, on garde l'image locale pour que
-      // l'inscription reste possible.
-      setNotice('Envoi des photos…');
-      const [photoStored, idCardStored, idCardBackStored] = await Promise.all([
-        uploadCourierDocument(photoUrl, 'photo'),
-        uploadCourierDocument(idCardUrl, 'cnie-recto'),
-        uploadCourierDocument(idCardBackUrl, 'cnie-verso'),
-      ]);
       const result = await registerCourier({
-        name, phone, plate: plate.toUpperCase(), city, zone,
-        photoUrl: photoStored ?? photoUrl,
-        idCardUrl: idCardStored ?? idCardUrl,
-        idCardBackUrl: idCardBackStored ?? idCardBackUrl,
+        name, phone, plate: plate.toUpperCase(), city, zone, photoUrl, idCardUrl, idCardBackUrl,
         referralCode: sponsorCode.trim() || undefined,
       });
       if (result.status === 'error') setError(result.message ?? 'L’enregistrement a échoué. Réessaie.');
