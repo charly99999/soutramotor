@@ -8,7 +8,7 @@ import { requireSupabase } from './supabase';
  */
 export const COURIER_DOCS_BUCKET = 'courier-docs';
 
-export type CourierDocKind = 'photo' | 'cnie-recto' | 'cnie-verso';
+export type CourierDocKind = 'photo' | 'cnie-recto' | 'cnie-verso' | 'vehicule';
 
 export function isStoredPath(value: string | null | undefined): boolean {
   return Boolean(value) && !/^(data:|https?:|blob:)/i.test(String(value));
