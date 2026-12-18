@@ -11,6 +11,7 @@ import { isNativeShell, isStandalone } from './lib/install';
 import ClientHome from './views/ClientHome';
 import { useDeliveryNotifications } from './views/ClientProfile';
 import CourierHome from './views/CourierHome';
+import CourierOnboarding from './views/CourierOnboarding';
 import AdminHome from './views/AdminHome';
 import DeliveryDetail from './views/DeliveryDetail';
 import PublicTracking from './views/PublicTracking';
@@ -396,7 +397,7 @@ function Shell() {
           ) : currentProfile.role === 'admin' ? (
             <AdminHome />
           ) : currentProfile.role === 'courier' ? (
-            <CourierHome openDelivery={openDelivery} />
+            currentCourier ? <CourierHome openDelivery={openDelivery} /> : <CourierOnboarding />
           ) : (
             <ClientHome openDelivery={openDelivery} />
           )}
