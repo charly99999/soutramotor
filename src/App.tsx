@@ -295,6 +295,15 @@ function Shell() {
 
   const openDelivery = (d: Delivery) => setSelectedDelivery(d);
   const usesBottomDock = !selectedDelivery && (currentProfile.role === 'client' || currentProfile.role === 'courier');
+  // Compte livreur tout juste créé, dossier pas encore rempli : parcours guidé.
+  // Un livreur plus ancien garde son espace habituel, même si le chargement
+  // de sa fiche tarde : jamais de dossier écrasé par erreur.
+  const createdMs = Date.parse(currentProfile.createdAt);
+  const courierNeedsOnboarding =
+    currentProfile.role === 'courier'
+    && !currentCourier
+    && Number.isFinite(createdMs)
+    && Date.now() - createdMs < 24 * 3600 * 1000;
 
   return (
     <div className="min-h-screen bg-canvas">
@@ -397,7 +406,7 @@ function Shell() {
           ) : currentProfile.role === 'admin' ? (
             <AdminHome />
           ) : currentProfile.role === 'courier' ? (
-            currentCourier ? <CourierHome openDelivery={openDelivery} /> : <CourierOnboarding />
+            courierNeedsOnboarding ? <CourierOnboarding /> : <CourierHome openDelivery={openDelivery} />
           ) : (
             <ClientHome openDelivery={openDelivery} />
           )}
