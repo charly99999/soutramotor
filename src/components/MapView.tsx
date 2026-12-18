@@ -37,6 +37,8 @@ interface Props {
   focus?: { pos: LatLng; nonce: number } | null;
   height?: number;
   fitRoute?: boolean;
+  /** "dark" : fond de carte sombre, comme les applications de VTC. */
+  theme?: 'light' | 'dark';
 }
 
 function validPoint(pos: LatLng | null | undefined): pos is LatLng {
@@ -67,7 +69,7 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean): L.DivIcon {
   });
 }
 
-export default function MapView({ center, zoom = 13, markers, route, path, onClick, onMarkerDragEnd, focus, height = 260, fitRoute }: Props) {
+export default function MapView({ center, zoom = 13, markers, route, path, onClick, onMarkerDragEnd, focus, height = 260, fitRoute, theme = 'light' }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -94,6 +96,9 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
     // au lieu de rester grise. Couverture : toute la Côte d'Ivoire, rues
     // d'Abidjan incluses, jusqu'au zoom 20 (niveau rue).
     const PROVIDERS: { url: string; attribution: string }[] = [
+      ...(theme === 'dark'
+        ? [{ url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attribution: '© OpenStreetMap, © CARTO' }]
+        : []),
       { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap' },
       { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', attribution: '© OpenStreetMap France' },
       { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attribution: '© OpenStreetMap, © CARTO' },
