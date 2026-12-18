@@ -222,6 +222,24 @@ export default function LoginView({
             </div>
           )}
 
+          {mode === 'signup' && role === 'courier' && (
+            <div className="mt-4">
+              <div className="flex items-center gap-2">
+                {[1, 2, 3].map((n) => (
+                  <div key={n} className="flex-1">
+                    <div className={`h-1.5 rounded-full ${n === 1 ? 'bg-brand' : 'bg-neutral-200'}`} />
+                    <div className={`text-[10px] font-bold mt-1.5 ${n === 1 ? 'text-ink' : 'text-neutral-400'}`}>
+                      {n === 1 ? 'Compte' : n === 2 ? 'Documents' : 'Véhicule'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-neutral-500 font-semibold mt-2">
+                Étape 1 sur 3 · Ton compte. Ensuite : tes documents, puis ta moto.
+              </p>
+            </div>
+          )}
+
           {mode === 'signup' && (
             <label className="block mt-5">
               <span className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ton nom</span>
