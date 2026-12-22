@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  BadgeCheck, Bike, Check, Clock, Home, MapPin, MessageCircle, Package, RefreshCw, Star, Truck,
+  BadgeCheck, Check, Clock, Home, MapPin, MessageCircle, Package, RefreshCw, Star, Truck,
 } from 'lucide-react';
 import type { DeliverySpeed, DeliveryStatus } from '../types';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
@@ -245,9 +245,12 @@ export function AccountSecurity() {
 export function Logo({ light = false }: { light?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <div className="bg-brand rounded-2xl p-2 shadow-sm">
-        <Bike className="w-5 h-5 text-white" strokeWidth={2.4} />
-      </div>
+      <img
+        src="/logo-elephant.webp"
+        alt=""
+        aria-hidden="true"
+        className="w-10 h-10 rounded-2xl object-cover shrink-0 shadow-sm"
+      />
       <div className="leading-none">
         <div className={`font-display font-extrabold text-lg tracking-tight ${light ? 'text-white' : 'text-ink'}`}>
           SOUTRA<span className="text-brand">MOTOR</span>
