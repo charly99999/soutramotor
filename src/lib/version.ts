@@ -5,7 +5,7 @@
 // publiÃ©e dans /apk/version.json et propose le nouvel APK Ã  tÃ©lÃ©charger.
 // â Ã incrÃ©menter uniquement lors d'une nouvelle gÃ©nÃ©ration d'APK
 //   (voir DEPLOIEMENT.md, section Â« Mises Ã  jour de l'APK Â»).
-export const APP_VERSION = '1.4.5';
+export const APP_VERSION = '1.4.7';
 
 /**
  * Version de la COQUILLE native rÃ©ellement installÃ©e : posÃ©e par l'APK
