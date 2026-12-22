@@ -101,9 +101,7 @@ async function fileToCourierAvatarDataUrl(file: File): Promise<string> {
 export function GeminiDisclosure() {
   return (
     <p className="text-[11px] text-neutral-500 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 leading-relaxed">
-      🤖 Avant l’envoi, sache-le : ta photo et ta pièce d’identité (recto + verso) seront transmises à
-      <b> Google Gemini</b> pour une comparaison automatique (visage, nom, lisibilité). Si l’IA a un doute,
-      l’administration SOUTRAMOTOR tranche. Aucun bouton à lancer : la vérification est automatique dès l’envoi.
+      Avant l’envoi, votre photo et votre pièce d’identité (recto et verso) sont transmises à un prestataire technique de vérification d’identité, uniquement pour une comparaison automatique. En cas de doute, l’administration SOUTRAMOTOR tranche. La vérification est automatique dès l’envoi.
     </p>
   );
 }
