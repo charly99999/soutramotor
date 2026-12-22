@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, Bell, Bike, Briefcase, Building2, Camera, ChevronRight, Clock, FileText,
   HelpCircle, Home, KeyRound, LifeBuoy, LogOut, Mail, MapPin, Pencil, Plus, Settings,
-  ShieldCheck, Star, Trash2,
+  ShieldCheck, Star, Trash2, Wallet,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
 import { enablePushNotifications, unregisterPushToken } from '../lib/push';
@@ -55,7 +55,7 @@ async function fileToAvatarDataUrl(file: File): Promise<string> {
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
 
-export type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal';
+export type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal' | 'notifications' | 'portefeuille' | 'transactions';
 
 const NOTIF_KEY = 'soutramotor.notifications';
 
@@ -228,10 +228,13 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
           <ArrowLeft className="w-4 h-4" /> Mon profil
         </button>
         {section === 'historique' && <HistorySection openDelivery={openDelivery} />}
+        {section === 'portefeuille' && <ClientWalletSection />}
+        {section === 'transactions' && <ClientTransactionsSection openDelivery={openDelivery} />}
         {section === 'adresses' && <AddressesSection />}
         {section === 'assistance' && <SupportSection />}
         {section === 'entreprise' && <BusinessSection />}
         {section === 'parametres' && <SettingsSection onLogout={logout} />}
+        {section === 'notifications' && <SettingsSection onLogout={logout} />}
         {section === 'securite' && <SecuritySection />}
         {section === 'livreur' && <BecomeCourierSection />}
         {section === 'legal' && <LegalSection />}
@@ -240,21 +243,24 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
   }
 
   const items: { key: Section; icon: typeof Clock; label: string; sub: string }[] = [
-    { key: 'historique', icon: Clock, label: 'Historique', sub: 'Vos livraisons passées et vos notes' },
+    { key: 'historique', icon: Clock, label: 'Mes livraisons', sub: 'En cours, passées et vos notes' },
+    { key: 'portefeuille', icon: Wallet, label: 'Mon portefeuille', sub: 'Suivi de tes dépenses de livraison' },
+    { key: 'transactions', icon: FileText, label: 'Mes transactions', sub: 'Montants et dates de tes courses' },
     { key: 'adresses', icon: MapPin, label: 'Mes adresses', sub: 'Maison, Bureau… en un toucher' },
+    { key: 'notifications', icon: Bell, label: 'Notifications', sub: 'Alertes de courses et suivi de colis' },
     { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
-    { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, notifications (app ouverte), déconnexion' },
+    { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, application, déconnexion' },
     { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
     { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU, données personnelles, pièces d’identité' },
   ];
 
   return (
     <div>
-      <div className="bg-ink rounded-3xl p-5 flex items-center gap-4 shadow-card">
+      <div className="mk-profile-hero">
         {currentProfile.avatarUrl ? (
-          <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="w-14 h-14 rounded-full object-cover shrink-0 ring-4 ring-white/10" />
+          <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="w-16 h-16 rounded-full object-cover shrink-0 ring-4 ring-white/25" />
         ) : (
-          <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/10">
+          <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/25">
             {currentProfile.name.charAt(0).toUpperCase()}
           </div>
         )}
@@ -297,6 +303,69 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
       <p className="text-center text-[11px] text-neutral-400 mt-4">
         SOUTRAMOTOR — 0 % de commission, prix calculés automatiquement.
       </p>
+    </div>
+  );
+}
+
+function ClientWalletSection() {
+  const { state, currentProfile } = useStore();
+  if (!currentProfile) return null;
+  const mine = state.deliveries.filter((d) => d.clientId === currentProfile.id);
+  const done = mine.filter((d) => d.status === 'livree');
+  const active = mine.filter((d) => !['livree', 'annulee'].includes(d.status));
+  const cancelled = mine.filter((d) => d.status === 'annulee');
+  const total = done.reduce((sum, d) => sum + d.price, 0);
+  return (
+    <div className="space-y-3">
+      <div className="mk-wallet">
+        <div className="mk-wallet-head">
+          <div className="mk-wallet-head-title"><Wallet className="w-5 h-5 text-[#FFB673]" /> Mon portefeuille</div>
+          <span className="mk-wallet-zero">0 % commission</span>
+        </div>
+        <div className="mk-wallet-label">Total des livraisons terminées</div>
+        <div className="mk-wallet-amount">{formatPrice(total)}</div>
+        <div className="mk-wallet-sub">{done.length} livraison(s) terminée(s)</div>
+        <div className="mk-wallet-grid">
+          <div className="mk-wallet-cell"><span>Terminées</span><b>{done.length}</b></div>
+          <div className="mk-wallet-cell"><span>En cours</span><b>{active.length}</b></div>
+          <div className="mk-wallet-cell"><span>Annulées</span><b>{cancelled.length}</b></div>
+        </div>
+        <p className="mk-wallet-note">
+          SOUTRAMOTOR ne garde pas ton argent : chaque course se règle directement avec le livreur à la remise du colis. Ce portefeuille est un suivi de tes dépenses de livraison.
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function ClientTransactionsSection({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
+  const { state, currentProfile } = useStore();
+  if (!currentProfile) return null;
+  const mine = state.deliveries
+    .filter((d) => d.clientId === currentProfile.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-neutral-500 leading-relaxed">
+        Montants de tes courses, de la plus récente à la plus ancienne. Le paiement se fait directement auprès du livreur ; aucune opération bancaire n’est effectuée dans l’application.
+      </p>
+      {mine.length === 0 ? (
+        <EmptyState text="Aucune transaction pour le moment. Tes courses apparaîtront ici." />
+      ) : mine.map((d) => (
+        <button key={d.id} type="button" onClick={() => openDelivery(d)}
+          className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition flex items-start gap-3">
+          <span className="bg-peach border border-peach-border/60 rounded-2xl p-2.5 shrink-0"><FileText className="w-5 h-5 text-brand" /></span>
+          <span className="flex-1 min-w-0">
+            <span className="flex items-center justify-between gap-2">
+              <b className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</b>
+              <StatusBadge status={d.status} />
+            </span>
+            <span className="block text-xs text-neutral-600 truncate mt-1">{d.pickupLabel} → {d.dropoffLabel}</span>
+            <span className="block text-[11px] text-neutral-400 mt-0.5 tabular-nums">{formatDateTime(d.createdAt)} · {d.parcelDescription}</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-neutral-300 shrink-0 mt-1" />
+        </button>
+      ))}
     </div>
   );
 }
