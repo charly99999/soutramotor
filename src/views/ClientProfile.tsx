@@ -5,7 +5,7 @@ import {
   ShieldCheck, Star, Trash2, Wallet,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
-import { enablePushNotifications, unregisterPushToken } from '../lib/push';
+import { enablePushNotifications, pushPlatform, unregisterPushToken } from '../lib/push';
 import type { AddressLabel, Delivery } from '../types';
 import AssistantChat from '../components/AssistantChat';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
@@ -60,14 +60,20 @@ export type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entre
 const NOTIF_KEY = 'soutramotor.notifications';
 
 export function notificationsSupported(): boolean {
-  return typeof window !== 'undefined' && 'Notification' in window;
+  if (typeof window === 'undefined') return false;
+  if (pushPlatform() === 'android') return true;
+  return 'Notification' in window;
 }
 export function notificationsEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (pushPlatform() === 'android') {
+    try { return Boolean(window.localStorage.getItem('soutra-push-token')); } catch { return false; }
+  }
   if (!notificationsSupported() || Notification.permission !== 'granted') return false;
   try { return window.localStorage.getItem(NOTIF_KEY) === 'on'; } catch { return false; }
 }
 function showBrowserNotification(title: string, body: string, tag = 'soutramotor') {
-  if (!notificationsEnabled()) return;
+  if (pushPlatform() === 'android' || !notificationsEnabled()) return;
   try {
     const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag });
     n.onclick = () => { window.focus(); n.close(); };
@@ -234,7 +240,7 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
         {section === 'assistance' && <SupportSection />}
         {section === 'entreprise' && <BusinessSection />}
         {section === 'parametres' && <SettingsSection onLogout={logout} />}
-        {section === 'notifications' && <SettingsSection onLogout={logout} />}
+        {section === 'notifications' && <SettingsSection onLogout={logout} notifOnly />}
         {section === 'securite' && <SecuritySection />}
         {section === 'livreur' && <BecomeCourierSection />}
         {section === 'legal' && <LegalSection />}
@@ -986,7 +992,7 @@ function BusinessSection() {
 
 // ─── Paramètres ──────────────────────────────────────────────────────────────
 
-function SettingsSection({ onLogout }: { onLogout: () => void }) {
+function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () => void; notifOnly?: boolean }) {
   const store = useStore();
   const { currentProfile } = store;
   const [name, setName] = useState(currentProfile?.name ?? '');
@@ -997,10 +1003,12 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
   const [avatarMsg, setAvatarMsg] = useState('');
   const [avatarErr, setAvatarErr] = useState('');
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const native = pushPlatform() === 'android';
   const supported = notificationsSupported();
-  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
-    supported ? Notification.permission : 'unsupported',
-  );
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (native) return 'default';
+    return supported ? Notification.permission : 'unsupported';
+  });
   const [notif, setNotif] = useState<boolean>(() => notificationsEnabled());
   const [notifMsg, setNotifMsg] = useState('');
 
@@ -1011,10 +1019,24 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
       return;
     }
     if (notif) {
-      void unregisterPushToken();
+      await unregisterPushToken();
       setNotif(false);
       try { window.localStorage.setItem(NOTIF_KEY, 'off'); } catch { /* préférence non conservée */ }
       setNotifMsg('Notifications coupées pour cet appareil.');
+      return;
+    }
+    if (native) {
+      setNotifMsg('Demande d’autorisation Android en cours…');
+      const push = await enablePushNotifications();
+      if (push.permission === 'denied') setPermission('denied');
+      if (push.registered) {
+        setNotif(true);
+        try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
+        setNotifMsg(push.message || '✅ Alertes activées sur ce téléphone : sonnerie et vibration, même écran verrouillé.');
+      } else {
+        setNotif(false);
+        setNotifMsg(push.message || 'Autorisation Android non accordée : les alertes restent coupées. Autorise les notifications SOUTRAMOTOR dans les réglages du téléphone puis réessaie.');
+      }
       return;
     }
     let perm = Notification.permission;
@@ -1093,6 +1115,7 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
 
   return (
     <div className="space-y-4">
+      {!notifOnly && (<>
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
         <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Photo de profil</div>
         <div className="flex items-center gap-3.5 mt-3">
@@ -1156,26 +1179,33 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
           Pour le mot de passe et l’e-mail de récupération, allez dans Profil → Sécurité.
         </p>
       </div>
+      </>)}
 
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
         <div className="flex items-center gap-3">
           <div className="flex-1">
             <div className="font-bold text-sm text-ink flex items-center gap-1.5">
-              <Bell className="w-4 h-4 text-brand" /> Notifications quand l’application est ouverte
+              <Bell className="w-4 h-4 text-brand" /> Notifications et alertes
             </div>
             <div className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
-              Alerte du navigateur quand un livreur accepte votre course, récupère le colis,
-              part en livraison, la termine, ou quand une restitution / un problème de code est enregistré.
-              <b> Application fermée, aucune alerte n’est envoyée</b> pour
-              le moment — gardez l’application ouverte pendant votre livraison.
-              {permission === 'denied' && ' Permission actuellement refusée dans ce navigateur.'}
-              {permission === 'unsupported' && ' Non disponible dans ce navigateur.'}
+              {native ? (
+                <>
+                  Reçois une alerte quand un livreur accepte ta course, récupère le colis, part en livraison, la termine, ou en cas de restitution ou de problème de code. Sur Android, active le bouton ci-contre pour autoriser SOUTRAMOTOR : les alertes sonnent et vibrent même téléphone verrouillé ou application fermée.
+                  {permission === 'denied' && ' Permission refusée dans Android : ouvre Réglages › Applications › SOUTRAMOTOR › Notifications, puis reviens activer le bouton.'}
+                </>
+              ) : (
+                <>
+                  Reçois une alerte quand un livreur accepte ta course, récupère le colis, part en livraison, la termine, ou en cas de restitution ou de problème de code. Sur le site, accepte les notifications dans le navigateur ; sur iPhone, installe d’abord l’application sur l’écran d’accueil.
+                  {permission === 'denied' && ' Permission actuellement refusée dans ce navigateur.'}
+                  {permission === 'unsupported' && ' Non disponible dans ce navigateur.'}
+                </>
+              )}
             </div>
           </div>
           <button
             onClick={() => void toggleNotif()}
             className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-emerald-500' : 'bg-neutral-300'}`}
-            aria-label="Activer ou couper les notifications quand l’application est ouverte"
+            aria-label="Activer ou couper les notifications et alertes"
             aria-pressed={notif}
           >
             <span className={`block w-5 h-5 bg-white rounded-full shadow transition-transform ${notif ? 'translate-x-5' : ''}`} />
@@ -1184,12 +1214,14 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
         {notifMsg && <p className="text-xs font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-3">{notifMsg}</p>}
       </div>
 
+      {!notifOnly && (
       <button
         onClick={onLogout}
         className="w-full py-3.5 rounded-full border border-red-200 bg-white text-red-600 font-bold text-sm flex items-center justify-center gap-2 hover:bg-red-50 transition"
       >
         <LogOut className="w-4 h-4" /> Se déconnecter
       </button>
+      )}
     </div>
   );
 }
