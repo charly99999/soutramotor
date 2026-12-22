@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowRight, Briefcase, ChevronRight, Home, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, User, X,
+  ArrowRight, Briefcase, ChevronRight, ChevronLeft, Gift, Home, LayoutGrid, Loader2, LocateFixed, MapPin, Package, Plus, RefreshCw, Rocket, ShieldCheck, ShoppingCart, User, Utensils, Wrench, X,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime } from '../store';
 import type { Delivery, DeliverySpeed, DispatchStatus, LatLng, SavedAddress } from '../types';
@@ -265,6 +265,9 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   // Demande express (v10) par défaut : « Je cherche un livreur » — position,
   // destination, prix affiché, envoi. Le formulaire détaillé reste disponible.
   const [mode, setMode] = useState<'express' | 'detaillee'>('express');
+  // Écran d'accueil façon maquette (bandeau + services) puis écran de commande.
+  const [stage, setStage] = useState<'home' | 'form'>('home');
+  const [quickParcel, setQuickParcel] = useState<{ text: string; n: number } | null>(null);
   const mine = useMemo(
     () =>
       state.deliveries
@@ -275,6 +278,19 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   const activeDeliveries = mine.filter((d) => !['livree', 'annulee'].includes(d.status));
   const activeCount = activeDeliveries.length;
   const featured = activeDeliveries[0] ?? null;
+
+  // Le menu latéral (en-tête) pilote les onglets de cet écran.
+  useEffect(() => {
+    const onTab = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (detail === 'nouvelle' || detail === 'mes-livraisons' || detail === 'profil') {
+        setTab(detail);
+        if (detail === 'nouvelle') setStage('home');
+      }
+    };
+    window.addEventListener('soutra:client-tab', onTab);
+    return () => window.removeEventListener('soutra:client-tab', onTab);
+  }, []);
 
   return (
     <div>
@@ -290,7 +306,61 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
           livraisons ou son profil. Sécurité : un seul formulaire, dans
           Profil → Sécurité (ClientProfile), avec mot de passe actuel. */}
       <div className={tab === 'nouvelle' ? '' : 'hidden'}>
-        <div>
+        {stage === 'home' && (
+          <div className="space-y-4">
+            <div className="mk-hero">
+              <div className="relative z-10 max-w-[62%]">
+                <p className="mk-hero-title">Livraison express<br />de tous vos colis</p>
+                <p className="mk-hero-sub">Partout en Côte d’Ivoire</p>
+              </div>
+              <img src="/logo-elephant.webp" alt="" aria-hidden="true" className="mk-hero-art" />
+            </div>
+
+            {featured && <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />}
+
+            <div>
+              <h2 className="mk-section-title">Que souhaitez-vous livrer ?</h2>
+              <div className="mk-tiles">
+                {([
+                  { label: 'Colis express', text: 'Colis express', Icon: Package },
+                  { label: 'Repas', text: 'Repas', Icon: Utensils },
+                  { label: 'Courses & achats', text: 'Courses et achats', Icon: ShoppingCart },
+                  { label: 'Cadeaux', text: 'Cadeau', Icon: Gift },
+                  { label: 'Services', text: 'Service / document', Icon: Wrench },
+                  { label: 'Autres', text: '', Icon: LayoutGrid },
+                ] as { label: string; text: string; Icon: typeof Package }[]).map(({ label, text, Icon }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => { if (text) setQuickParcel({ text, n: Date.now() }); setMode('express'); setStage('form'); }}
+                    className="mk-tile"
+                  >
+                    <span className="mk-tile-icon"><Icon className="w-5 h-5" /></span>
+                    <span className="mk-tile-label">{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="mk-trust">
+              <ShieldCheck className="w-5 h-5 shrink-0 text-emerald-600" />
+              <div>
+                <b>Livraison sécurisée</b> et en temps réel
+                <br />
+                <span className="font-normal text-[11.5px] text-emerald-800/80">Code de confirmation à la remise du colis</span>
+              </div>
+            </div>
+
+            <button type="button" onClick={() => { setMode('express'); setStage('form'); }} className="mk-cta">
+              Commander une livraison <ArrowRight className="w-5 h-5" />
+            </button>
+          </div>
+        )}
+
+        <div className={stage === 'form' ? '' : 'hidden'}>
+          <button type="button" onClick={() => setStage('home')} className="mk-back">
+            <ChevronLeft className="w-4 h-4" /> Accueil
+          </button>
           {featured && (
             <div className="mb-4">
               <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />
@@ -311,7 +381,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
             </button>
           </div>
           <div className={mode === 'express' ? '' : 'hidden'}>
-            <ExpressRequestForm onCreated={(d) => openDelivery(d)} />
+            <ExpressRequestForm onCreated={(d) => openDelivery(d)} prefill={quickParcel} />
           </div>
           <div className={mode === 'detaillee' ? '' : 'hidden'}>
             <CreateDeliveryForm onCreated={(d) => openDelivery(d)} />
@@ -375,35 +445,29 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
       {/* Dock de navigation sombre flottant inspiré de l’écran 2 du mockup */}
       <nav aria-label="Navigation client" className="fixed bottom-3 inset-x-0 z-40 pointer-events-none">
         <div className="max-w-md mx-auto px-4">
-          <div className="bg-ink rounded-full p-1.5 shadow-dock flex items-center justify-between gap-1 pointer-events-auto border border-white/10">
+          <div className="mk-dock pointer-events-auto">
             <button
               type="button"
-              onClick={() => setTab('nouvelle')}
-              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                tab === 'nouvelle' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
-              }`}
+              onClick={() => { setTab('nouvelle'); setStage('home'); }}
+              className={`mk-dock-btn ${tab === 'nouvelle' ? 'is-active' : ''}`}
             >
-              <Home className="w-4 h-4 shrink-0" />
-              <span>Nouvelle</span>
+              <Home className="w-5 h-5" />
+              <span>Accueil</span>
             </button>
             <button
               type="button"
               onClick={() => setTab('mes-livraisons')}
-              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                tab === 'mes-livraisons' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
-              }`}
+              className={`mk-dock-btn ${tab === 'mes-livraisons' ? 'is-active' : ''}`}
             >
-              <Package className="w-4 h-4 shrink-0" />
-              <span className="truncate">Livraisons{activeCount > 0 ? ` (${activeCount})` : ''}</span>
+              <Package className="w-5 h-5" />
+              <span className="truncate">Mes livraisons{activeCount > 0 ? ` (${activeCount})` : ''}</span>
             </button>
             <button
               type="button"
               onClick={() => setTab('profil')}
-              className={`flex-1 min-w-0 py-2.5 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-1.5 transition whitespace-nowrap ${
-                tab === 'profil' ? 'bg-brand text-white shadow-sm' : 'text-neutral-300 hover:text-white'
-              }`}
+              className={`mk-dock-btn ${tab === 'profil' ? 'is-active' : ''}`}
             >
-              <User className="w-4 h-4 shrink-0" />
+              <User className="w-5 h-5" />
               <span>Profil</span>
             </button>
           </div>
@@ -567,7 +631,7 @@ function SpeedChoice({
 
 // ─── Demande express (v10) : « Je cherche un livreur » ───────────────────────
 
-function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void }) {
+function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) => void; prefill?: { text: string; n: number } | null }) {
   const { createDelivery, state, currentProfile, resetCreateDeliveryFingerprint } = useStore();
   const [cityName, setCityName] = useState('Abidjan');
   const city = CITIES.find((c) => c.name === cityName) ?? CITIES[0];
@@ -577,6 +641,10 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   const [pickupLabel, setPickupLabel] = useState('');
   const [dropoffLabel, setDropoffLabel] = useState('');
   const [parcel, setParcel] = useState('');
+  // Service choisi sur l'accueil (Colis express, Repas, Cadeaux…) : remplit la description.
+  useEffect(() => {
+    if (prefill && prefill.n) setParcel(prefill.text);
+  }, [prefill?.n]);
   const [recipientMode, setRecipientMode] = useState<'me' | 'other' | null>(null);
   const [recipientName, setRecipientName] = useState('');
   const [recipientPhone, setRecipientPhone] = useState('');
