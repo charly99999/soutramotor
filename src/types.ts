@@ -85,6 +85,8 @@ export interface Profile {
   role: Role;
   /** E-mail de récupération (mot de passe oublié), soi uniquement. */
   recoveryEmail: string | null;
+  /** Photo de profil (petite image compressée en data URL). */
+  avatarUrl?: string | null;
   createdAt: string; // ISO
 }
 
