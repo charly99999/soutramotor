@@ -149,3 +149,41 @@ body{
   content:"";position:absolute;left:0;right:0;bottom:0;height:34%;pointer-events:none;
   background:linear-gradient(180deg, rgba(249,115,22,0) 0%, rgba(249,115,22,.55) 100%);
 }
+
+
+/* Accueil séduisant : grande identité visuelle, mascotte et CTA dominant */
+.mk-hero--home{
+  min-height:210px;padding:24px 20px 26px;align-items:flex-start;
+  background:radial-gradient(120% 110% at 88% 12%, #FFC46B 0%, rgba(255,196,107,0) 42%), linear-gradient(135deg,#FF9A2E 0%,#FF7A00 46%,#E84E00 100%);
+  box-shadow:0 22px 44px rgba(255,110,0,.34);
+  border:1px solid rgba(255,255,255,.28);
+}
+.mk-hero--home .mk-hero-title{font-size:27px;line-height:1.04;letter-spacing:-.02em;}
+.mk-hero--home .mk-hero-sub{margin-top:9px;font-size:13.5px;max-width:190px;line-height:1.28;}
+.mk-hero-glow{position:absolute;width:230px;height:230px;right:-62px;bottom:-78px;border-radius:999px;background:rgba(255,255,255,.2);filter:blur(2px);pointer-events:none;}
+.mk-hero-kicker{display:inline-flex;align-items:center;gap:6px;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.32);padding:5px 9px;border-radius:999px;margin-bottom:10px;white-space:nowrap;}
+.mk-hero-mascot{position:absolute;right:6px;bottom:4px;width:184px;height:184px;z-index:2;}
+.mk-hero--home .mk-hero-art{position:absolute;inset:0;width:100%;height:100%;border:5px solid rgba(255,255,255,.72);box-shadow:0 18px 32px rgba(90,30,0,.34),0 0 0 7px rgba(255,255,255,.14);border-radius:999px;object-fit:cover;}
+.mk-hero-badge{position:absolute;left:-14px;bottom:14px;background:#0B0B0F;color:#fff;font-size:10.5px;font-weight:800;padding:5px 9px;border-radius:999px;box-shadow:0 8px 16px rgba(0,0,0,.25);white-space:nowrap;border:2px solid #fff;}
+.mk-hero-chips{display:flex;gap:8px;overflow-x:auto;padding:1px 1px 2px;scrollbar-width:none;}
+.mk-hero-chips::-webkit-scrollbar{display:none;}
+.mk-chip{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;background:#fff;border:1px solid #F4E6D8;color:#5C4A3A;font-size:11px;font-weight:700;padding:7px 10px;border-radius:999px;box-shadow:0 5px 12px rgba(60,30,0,.05);}
+.mk-chip svg{color:#FF7A00;}
+.mk-chip-price{color:#FF7A00;font-weight:800;}
+.mk-cta-hero{
+  position:relative;padding:9px 12px 9px 10px;min-height:64px;font-size:16px;
+  box-shadow:0 20px 38px rgba(255,106,0,.38),0 0 0 4px rgba(255,122,0,.12);
+  animation:mkPulse 2.8s ease-in-out infinite;
+}
+.mk-cta-icon{width:42px;height:42px;border-radius:999px;background:#fff;color:#FF7A00;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 6px 14px rgba(90,30,0,.16);}
+@keyframes mkPulse{0%,100%{transform:scale(1);}50%{transform:scale(1.018);}}
+@media (prefers-reduced-motion:reduce){.mk-cta-hero{animation:none;}}
+
+/* Étapes de la commande */
+.mk-steps{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #F4E6D8;border-radius:999px;padding:6px;box-shadow:0 8px 20px rgba(60,30,0,.06);}
+.mk-step{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;padding:6px 4px;border-radius:999px;font-size:11px;font-weight:800;color:#9A8B7C;white-space:nowrap;}
+.mk-step-dot{width:22px;height:22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:#FFF1E2;color:#B45309;font-size:11px;font-weight:800;flex-shrink:0;}
+.mk-step.is-active{background:#FFF1E2;color:#F25C00;}
+.mk-step.is-active .mk-step-dot{background:#FF7A00;color:#fff;}
+.mk-step.is-done{color:#15803D;}
+.mk-step.is-done .mk-step-dot{background:#DCFCE7;color:#15803D;}
