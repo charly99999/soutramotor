@@ -309,28 +309,30 @@ function Shell() {
     <div className="min-h-screen bg-canvas">
       <div className="max-w-md mx-auto bg-canvas min-h-screen shadow-xl flex flex-col">
         {/* En-tête épuré inspiré de l’écran 2 du mockup */}
-        <header className="bg-white/95 backdrop-blur border-b border-neutral-200/70 px-4 py-3 flex items-center justify-between gap-3 sticky top-0 z-40">
+        <header className="y-appbar text-white border-b border-white/10 px-3.5 py-3 flex items-center justify-between gap-3 sticky top-0 z-40">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-peach border border-peach-border flex items-center justify-center font-display font-extrabold text-brand text-base shrink-0">
-              {currentProfile.name.charAt(0).toUpperCase()}
-            </div>
+            <img
+              src="/logo-elephant.webp"
+              alt="Logo SOUTRAMOTOR"
+              className="w-10 h-10 rounded-2xl object-cover shrink-0 ring-2 ring-brand/60"
+            />
             <div className="min-w-0">
-              <div className="text-[11px] font-semibold text-neutral-500 leading-tight truncate">
+              <div className="font-display font-extrabold text-[15px] tracking-tight leading-none text-white">
+                SOUTRA<span className="text-brand">MOTOR</span>
+              </div>
+              <div className="text-[11px] font-semibold text-neutral-300 leading-tight truncate mt-1">
                 {currentProfile.role === 'admin'
                   ? 'Administration'
                   : currentProfile.role === 'courier'
                     ? `Espace livreur${currentCourier ? ` · ${currentCourier.zone}, ${currentCourier.city}` : ''}`
-                    : 'Espace client'}
-              </div>
-              <div className="font-display text-ink font-extrabold text-[15px] leading-tight truncate mt-0.5">
-                Bonjour, {currentProfile.name}
+                    : 'Espace client'}{' · '}{currentProfile.name}
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={() => void refreshData()}
-              className="w-9 h-9 rounded-full bg-white border border-neutral-200/90 shadow-sm text-ink hover:border-brand flex items-center justify-center transition"
+              className="y-appbar-btn w-9 h-9 rounded-full border flex items-center justify-center transition"
               title="Actualiser"
               aria-label="Actualiser"
             >
@@ -338,7 +340,7 @@ function Shell() {
             </button>
             <button
               onClick={() => { void logout(); setSelectedDelivery(null); }}
-              className="w-9 h-9 rounded-full bg-white border border-neutral-200/90 shadow-sm text-ink hover:border-red-300 hover:text-red-600 flex items-center justify-center transition"
+              className="y-appbar-btn w-9 h-9 rounded-full border flex items-center justify-center transition hover:!text-red-300"
               title="Se déconnecter"
               aria-label="Se déconnecter"
             >
