@@ -257,7 +257,7 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
     { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
     { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, application, déconnexion' },
     { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
-    { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU, données personnelles, pièces d’identité' },
+    { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU et données personnelles' },
   ];
 
   return (
