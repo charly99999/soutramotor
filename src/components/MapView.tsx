@@ -76,12 +76,13 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
   const markerRefs = useRef<Map<string, L.Marker>>(new Map());
   const routeRef = useRef<L.Polyline | null>(null);
   const pathRef = useRef<L.Polyline | null>(null);
+  const pathCasingRef = useRef<L.Polyline | null>(null);
   const clickRef = useRef(onClick);
   clickRef.current = onClick;
   const dragRef = useRef(onMarkerDragEnd);
   dragRef.current = onMarkerDragEnd;
-  const firstRender = useRef(true);
   const lastFocusNonce = useRef(0);
+  const lastFitKey = useRef('');
   const [tilesFailed, setTilesFailed] = useState(false);
   const [tilesLoaded, setTilesLoaded] = useState(false);
   const [offline, setOffline] = useState(() => typeof navigator !== 'undefined' && !navigator.onLine);
@@ -165,6 +166,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       markerRefs.current.clear();
       routeRef.current = null;
       pathRef.current = null;
+      pathCasingRef.current = null;
       map.remove();
       mapRef.current = null;
     };
@@ -242,13 +244,8 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       if (routeRef.current) routeRef.current.setLatLngs(latLngs);
       else {
         routeRef.current = L.polyline(latLngs, {
-          color: '#FF6B00', weight: 4, dashArray: '8 8', opacity: 0.9,
+          color: '#FFB27A', weight: 3, dashArray: '6 8', opacity: 0.95,
         }).addTo(group);
-      }
-      if (fitRoute && firstRender.current) {
-        map.fitBounds(L.latLngBounds(latLngs[0] as L.LatLngExpression, latLngs[1] as L.LatLngExpression), {
-          padding: [40, 40],
-        });
       }
     } else if (routeRef.current) {
       group.removeLayer(routeRef.current);
@@ -258,13 +255,39 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
     const validPath = Array.isArray(path) ? path.filter(validPoint) : [];
     if (validPath.length >= 2) {
       const pathLatLngs = validPath.map((p) => [p.lat, p.lng] as L.LatLngExpression);
+      if (pathCasingRef.current) pathCasingRef.current.setLatLngs(pathLatLngs);
+      else pathCasingRef.current = L.polyline(pathLatLngs, { color: '#FFFFFF', weight: 9, opacity: 0.95, lineJoin: 'round' }).addTo(group);
       if (pathRef.current) pathRef.current.setLatLngs(pathLatLngs);
-      else pathRef.current = L.polyline(pathLatLngs, { color: '#FF6B00', weight: 5, opacity: 0.85, lineJoin: 'round' }).addTo(group);
-    } else if (pathRef.current) {
-      group.removeLayer(pathRef.current);
-      pathRef.current = null;
+      else pathRef.current = L.polyline(pathLatLngs, { color: '#FF6B00', weight: 5, opacity: 0.95, lineJoin: 'round' }).addTo(group);
+    } else {
+      if (pathRef.current) { group.removeLayer(pathRef.current); pathRef.current = null; }
+      if (pathCasingRef.current) { group.removeLayer(pathCasingRef.current); pathCasingRef.current = null; }
     }
-    firstRender.current = false;
+    // Cadrage automatique sur le trajet réel : retrait, destination, itinéraire du livreur et positions GPS.
+    if (fitRoute) {
+      const pts: LatLng[] = [];
+      if (validRoute) pts.push(validRoute[0], validRoute[1]);
+      validPath.forEach((p) => pts.push(p));
+      markers.forEach((mk) => { if (validPoint(mk.pos)) pts.push(mk.pos); });
+      if (pts.length >= 1) {
+        const lastPath = validPath.length ? validPath[validPath.length - 1] : null;
+        const key = [
+          validRoute ? `${validRoute[0].lat.toFixed(3)},${validRoute[0].lng.toFixed(3)}>${validRoute[1].lat.toFixed(3)},${validRoute[1].lng.toFixed(3)}` : '',
+          validPath.length,
+          lastPath ? `${lastPath.lat.toFixed(3)},${lastPath.lng.toFixed(3)}` : '',
+          markers.map((mk) => `${mk.pos.lat.toFixed(3)},${mk.pos.lng.toFixed(3)}`).join(';'),
+        ].join('|');
+        if (key !== lastFitKey.current) {
+          lastFitKey.current = key;
+          const bounds = L.latLngBounds(pts.map((p) => [p.lat, p.lng] as L.LatLngExpression));
+          if (bounds.getNorthEast().equals(bounds.getSouthWest())) {
+            map.setView([pts[0].lat, pts[0].lng], Math.max(map.getZoom(), 15), { animate: true });
+          } else {
+            map.fitBounds(bounds, { padding: [54, 54], maxZoom: 17, animate: true });
+          }
+        }
+      }
+    }
   }, [markers, route, path, fitRoute]);
 
   // Recentrage demandé par le parent (point géocodé ou position GPS)
