@@ -450,9 +450,13 @@ function Shell() {
             <div className="mk-sheet relative" onClick={(e) => e.stopPropagation()}>
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div className="flex items-center gap-3 min-w-0">
+                  {currentProfile.avatarUrl ? (
+                    <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="mk-avatar object-cover" />
+                  ) : (
                   <div className="mk-avatar">
                     {(currentProfile.name || 'S').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')}
                   </div>
+                  )}
                   <div className="min-w-0">
                     <div className="font-display font-extrabold text-ink text-[15px] truncate">{currentProfile.name}</div>
                     <span className="mk-vip mt-1">★ Client VIP</span>
