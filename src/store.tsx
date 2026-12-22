@@ -667,6 +667,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const gpsWatchRef = useRef<(() => void) | null>(null);
   const heartbeatRef = useRef<number | null>(null);
   const lastFixRef = useRef<{ lat: number; lng: number; at: number; accuracyM: number | null } | null>(null);
+  // Dernière position réellement transmise : sert à envoyer tout de suite
+  // quand le livreur avance (au lieu d'attendre le créneau de 4 s).
+  const lastSentPosRef = useRef<{ lat: number; lng: number } | null>(null);
+  // Dernier redémarrage automatique du suivi GPS (garde-fou anti-boucle).
+  const lastGpsRestartRef = useRef(0);
   const paymentTimersRef = useRef<number[]>([]);
   /** Verrou IA (C-3) : un seul appel verify-courier-documents à la fois. */
   const aiPromiseRef = useRef<Promise<string> | null>(null);
@@ -1325,9 +1330,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       || stateRef.current.deliveries.some(
         (d) => d.courierId === me.id && ACTIVE_STATUSES.includes(d.status),
       );
-    if (gpsTransmissible && at - Date.now() <= 5_000 && Date.now() - lastPosSentRef.current >= POSITION_SEND_MS) {
-      lastPosSentRef.current = Date.now();
-      void sendHeartbeat(lat, lng);
+    if (gpsTransmissible && at - Date.now() <= 5_000) {
+      const sinceSend = Date.now() - lastPosSentRef.current;
+      const prevSent = lastSentPosRef.current;
+      // Distance réelle parcourue depuis la dernière transmission (mètres).
+      const movedM = prevSent ? haversineKm(prevSent, { lat, lng }) * 1000 : Infinity;
+      // Envoi immédiat si le livreur a avancé de 25 m ou plus (le client voit
+      // la moto progresser sans attendre), sinon au moins toutes les 4 s ;
+      // jamais plus d'un envoi toutes les 1,5 s pour ne pas saturer le serveur.
+      const movedEnough = movedM >= 25 && sinceSend >= 1_500;
+      if (sinceSend >= POSITION_SEND_MS || movedEnough) {
+        lastPosSentRef.current = Date.now();
+        lastSentPosRef.current = { lat, lng };
+        void sendHeartbeat(lat, lng);
+      }
     }
   };
 
@@ -1375,12 +1391,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     if (!heartbeatRef.current) {
       heartbeatRef.current = window.setInterval(() => {
         const fix = lastFixRef.current;
+        const now = Date.now();
         // Seulement un fix récent (< 60 s) : sinon silence honnête.
-        if (fix && Date.now() - fix.at <= 60_000 && Date.now() - fix.at >= -5_000) void sendHeartbeat(fix.lat, fix.lng);
-        else if (fix) {
+        if (fix && now - fix.at <= 60_000 && now - fix.at >= -5_000) {
+          void sendHeartbeat(fix.lat, fix.lng);
+          return;
+        }
+        if (fix) {
           // Position périmée : l'écran ne doit plus dire « Ma position GPS ✓ ».
           setGpsStatus((st) => (st === 'ok' ? 'unavailable' : st));
           setGpsError('Ta position GPS ne se met plus à jour : vérifie que la localisation de l’appareil est activée et sors à l’air libre. Sans position transmise, tu ne reçois pas les offres proches.');
+        }
+        // Chien de garde : sur certains téléphones, Android coupe le suivi
+        // en silence (veille, changement de réseau). Sans nouveau fix depuis
+        // 45 s, on relance le suivi tout seul, au plus une fois par minute.
+        const lastAt = fix ? fix.at : 0;
+        if (now - lastAt >= 45_000 && now - lastGpsRestartRef.current >= 60_000) {
+          lastGpsRestartRef.current = now;
+          gpsWatchRef.current?.();
+          gpsWatchRef.current = null;
+          startGps();
         }
       }, HEARTBEAT_MS);
     }
