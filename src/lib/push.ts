@@ -114,7 +114,7 @@ async function installNativeListeners(): Promise<void> {
  */
 export async function reparerCanauxAndroid(): Promise<void> {
   if (!isNativeShell()) return;
-  const drapeau = 'soutra-canaux-son-v3';
+  const drapeau = 'soutra-canaux-son-v4';
   try {
     if (window.localStorage.getItem(drapeau) === 'ok') return;
   } catch {
@@ -139,6 +139,7 @@ export async function reparerCanauxAndroid(): Promise<void> {
       importance: 5,
       visibility: 1,
       vibration: true,
+      sound: 'default',
     });
     await PushNotifications.createChannel({
       id: 'soutramotor_suivi',
@@ -147,6 +148,7 @@ export async function reparerCanauxAndroid(): Promise<void> {
       importance: 4,
       visibility: 1,
       vibration: true,
+      sound: 'default',
     });
     try {
       window.localStorage.setItem(drapeau, 'ok');
@@ -180,6 +182,7 @@ async function registerNative(): Promise<PushStatus> {
       importance: 5,
       visibility: 1,
       vibration: true,
+      sound: 'default',
     });
     await PushNotifications.createChannel({
       id: 'soutramotor_suivi',
@@ -188,6 +191,7 @@ async function registerNative(): Promise<PushStatus> {
       importance: 4,
       visibility: 1,
       vibration: true,
+      sound: 'default',
     });
   } catch { /* Android < 8 : pas de canaux, l'alerte reste prioritaire */ }
   const token = await new Promise<string | null>((resolve) => {
