@@ -746,6 +746,7 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
   const [pickupLabel, setPickupLabel] = useState('');
   const [dropoffLabel, setDropoffLabel] = useState('');
   const [parcel, setParcel] = useState('');
+  const [step, setStep] = useState(1);
   // Service choisi sur l'accueil (Colis express, Repas, Cadeaux…) : remplit la description.
   useEffect(() => {
     if (prefill && prefill.n) { setParcel(prefill.text); setStep(1); }
@@ -770,7 +771,6 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const submitLock = useRef(false);
-  const [step, setStep] = useState(1);
   const [parcelPhoto, setParcelPhoto] = useState<string | null>(null);
   const [parcelPhotoErr, setParcelPhotoErr] = useState('');
   const parcelPhotoRef = useRef<HTMLInputElement>(null);
