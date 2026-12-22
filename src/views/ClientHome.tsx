@@ -9,7 +9,7 @@ import { deliveryDistanceError, finalPriceForRoute, geocodeAddressDetailed, have
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, DeliveryProgressStepper, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
-import ClientProfile from './ClientProfile';
+import ClientProfile, { type Section as ProfileSection } from './ClientProfile';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
 import { formatAccuracy, getCurrentPositionWithFallback } from '../lib/geolocation';
@@ -267,6 +267,8 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   const [mode, setMode] = useState<'express' | 'detaillee'>('express');
   // Écran d'accueil façon maquette (bandeau + services) puis écran de commande.
   const [stage, setStage] = useState<'home' | 'form'>('home');
+  // Rubrique du profil à ouvrir depuis le menu latéral (adresses, notifications, assistance).
+  const [profileTarget, setProfileTarget] = useState<{ section: ProfileSection; n: number }>({ section: 'menu', n: 0 });
   const [quickParcel, setQuickParcel] = useState<{ text: string; n: number } | null>(null);
   const mine = useMemo(
     () =>
@@ -283,9 +285,15 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   useEffect(() => {
     const onTab = (e: Event) => {
       const detail = (e as CustomEvent<string>).detail;
-      if (detail === 'nouvelle' || detail === 'mes-livraisons' || detail === 'profil') {
+      if (detail === 'nouvelle' || detail === 'mes-livraisons') {
         setTab(detail);
         if (detail === 'nouvelle') setStage('home');
+      } else if (detail === 'profil') {
+        setTab('profil');
+        setProfileTarget({ section: 'menu', n: Date.now() });
+      } else if (detail.startsWith('profil:')) {
+        setTab('profil');
+        setProfileTarget({ section: detail.slice(7) as ProfileSection, n: Date.now() });
       }
     };
     window.addEventListener('soutra:client-tab', onTab);
@@ -390,7 +398,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
       </div>
 
       {tab === 'profil' ? (
-        <ClientProfile openDelivery={openDelivery} />
+        <ClientProfile openDelivery={openDelivery} initialSection={profileTarget.section} sectionNonce={profileTarget.n} />
       ) : tab === 'mes-livraisons' ? (
         <div className="space-y-3">
           {featured && <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />}
@@ -464,7 +472,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
             </button>
             <button
               type="button"
-              onClick={() => setTab('profil')}
+              onClick={() => { setTab('profil'); setProfileTarget({ section: 'menu', n: Date.now() }); }}
               className={`mk-dock-btn ${tab === 'profil' ? 'is-active' : ''}`}
             >
               <User className="w-5 h-5" />
