@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      APP_VERSION: 1.4.6
+      APP_VERSION: 1.4.7
     steps:
       - uses: actions/checkout@v4
         with:
@@ -76,7 +76,7 @@ jobs:
       - name: Publish APK download on the official website
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk public/apk/soutramotor.apk
-          printf '{"latestApkVersion":"%s","apkUrl":"/apk/soutramotor.apk?v=%s"}\n' "$APP_VERSION" > public/apk/version.json
+          printf '{"latestApkVersion":"%s","apkUrl":"/apk/soutramotor.apk?v=%s"}\n' "$APP_VERSION" "$APP_VERSION" > public/apk/version.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add public/apk/soutramotor.apk public/apk/version.json
