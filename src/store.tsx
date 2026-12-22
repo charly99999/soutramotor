@@ -102,7 +102,7 @@ function newReferralCode(name: string): string {
 
 interface ProfileRow {
   id: string; phone?: string | null; name: string; role: Role; is_admin: boolean;
-  recovery_email?: string | null; created_at: string;
+  recovery_email?: string | null; avatar_url?: string | null; created_at: string;
 }
 interface CourierRow {
   id: string; plate: string; city: string; zone: string;
@@ -185,7 +185,7 @@ interface CodeCacheEntry { code: string | null; token: string | null }
 interface ContactCacheEntry { contact: DeliveryContact; at: number }
 
 // Colonnes explicites — jamais de select('*') sur les tables sensibles.
-const PROFILE_COLS = 'id, name, role, is_admin, created_at';
+const PROFILE_COLS = 'id, name, role, is_admin, avatar_url, created_at';
 const COURIER_COLS =
   'id, plate, city, zone, verified, online, suspended, last_seen_at, verification_refused_at, verification_status, verification_method, verification_score, verification_checked_at, rating_avg, rating_count, created_at, referral_code, cancellations_count';
 const COURIER_COLS_LEGACY =
@@ -213,6 +213,7 @@ function mapProfile(r: ProfileRow): Profile {
     id: r.id, phone: r.phone ?? '', name: r.name,
     role: r.is_admin ? 'admin' : r.role,
     recoveryEmail: r.recovery_email ?? null,
+    avatarUrl: r.avatar_url ?? null,
     createdAt: r.created_at,
   };
 }
@@ -561,6 +562,8 @@ interface Store {
   getMyConfirmationCode: (id: string) => Promise<string | null>;
   // Profil / adresses / assistance / entreprise
   updateMyName: (name: string) => Promise<boolean>;
+  /** Photo de profil : petite image compressée (data URL) ou null pour la retirer. */
+  updateMyAvatar: (avatarUrl: string | null) => Promise<boolean>;
   addAddress: (a: { label: AddressLabel; city: string; addressText: string; point: LatLng | null }) => Promise<boolean>;
   updateAddress: (id: string, a: { label: AddressLabel; city: string; addressText: string; point: LatLng | null }) => Promise<boolean>;
   deleteAddress: (id: string) => Promise<boolean>;
@@ -2227,6 +2230,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       ).catch(() => ({ data: null, error: new Error('timeout') }));
       if (error || !data?.length) return false;
       await refresh();
+      return true;
+    },
+
+    async updateMyAvatar(avatarUrl) {
+      const me = myProfile();
+      if (!me) return false;
+      if (avatarUrl !== null) {
+        if (typeof avatarUrl !== 'string' || avatarUrl.length > 400000
+          || !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(avatarUrl)) return false;
+      }
+      const { data, error } = await withServerTimeout(
+        sb.from('profiles').update({ avatar_url: avatarUrl }).eq('id', me.id).select('id'),
+      ).catch(() => ({ data: null, error: new Error('timeout') }));
+      if (error || !data?.length) return false;
+      profileRef.current = { ...me, avatarUrl };
+      setState((st) => ({
+        ...st,
+        profiles: st.profiles.map((p) => (p.id === me.id ? { ...p, avatarUrl } : p)),
+      }));
       return true;
     },
 
