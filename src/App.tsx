@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { LogOut, MapPinOff, RefreshCw, ServerOff, WifiOff } from 'lucide-react';
+import { Bell, ChevronRight, Info, LifeBuoy, LogOut, MapPin, MapPinOff, Menu, Package as PackageIcon, RefreshCw, ServerOff, Share2, WifiOff, X } from 'lucide-react';
 import { StoreProvider, useStore } from './store';
 import { isSupabaseConfigured } from './lib/supabase';
 import type { Delivery } from './types';
@@ -173,6 +173,13 @@ function Shell() {
   const { state, currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
   useDeliveryNotifications();
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
+  // Menu latéral de l'espace client (écran 5 de la maquette).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const goClientTab = (t: string) => {
+    setMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: t }));
+  };
   // Page de présentation publique : affichée aux visiteurs non connectés.
   // L'app installée (PWA/APK) va directement à la connexion, comme avant.
   const [landingIntent, setLandingIntent] = useState<LandingIntent | null>(null);
@@ -309,6 +316,28 @@ function Shell() {
     <div className="min-h-screen bg-canvas">
       <div className="max-w-md mx-auto bg-canvas min-h-screen shadow-xl flex flex-col">
         {/* En-tête épuré inspiré de l’écran 2 du mockup */}
+        {currentProfile.role === 'client' ? (
+          <header className="mk-appbar sticky top-0 z-40 px-4 py-3 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Ouvrir le menu"
+              className="mk-appbar-icon"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="mk-wordmark">SOUTRA<span>MOTOR</span></div>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: 'profil' }))}
+              aria-label="Notifications"
+              className="mk-appbar-icon"
+            >
+              <Bell className="w-5 h-5" />
+              <span className="mk-bell-dot" />
+            </button>
+          </header>
+        ) : (
         <header className="y-appbar text-white border-b border-white/10 px-3.5 py-3 flex items-center justify-between gap-3 sticky top-0 z-40">
           <div className="flex items-center gap-3 min-w-0">
             <img
@@ -348,6 +377,7 @@ function Shell() {
             </button>
           </div>
         </header>
+        )}
 
         <ApkUpdateBanner />
         <GlobalOfferBanner visible={selectedDelivery !== null} onOpen={() => setSelectedDelivery(null)} />
@@ -413,6 +443,98 @@ function Shell() {
             <ClientHome openDelivery={openDelivery} />
           )}
         </main>
+
+        {/* Menu latéral client (écran 5 de la maquette) */}
+        {currentProfile.role === 'client' && menuOpen && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex justify-end" onClick={() => setMenuOpen(false)}>
+            <div className="mk-sheet relative" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="mk-avatar">
+                    {(currentProfile.name || 'S').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display font-extrabold text-ink text-[15px] truncate">{currentProfile.name}</div>
+                    <span className="mk-vip mt-1">★ Client VIP</span>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setMenuOpen(false)} aria-label="Fermer le menu" className="mk-appbar-icon">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('mes-livraisons')}>
+                  <span className="mk-menu-item-icon"><PackageIcon className="w-[18px] h-[18px]" /></span>
+                  Mes courses
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil')}>
+                  <span className="mk-menu-item-icon"><MapPin className="w-[18px] h-[18px]" /></span>
+                  Mes adresses
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil')}>
+                  <span className="mk-menu-item-icon"><Bell className="w-[18px] h-[18px]" /></span>
+                  Notifications
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil')}>
+                  <span className="mk-menu-item-icon"><LifeBuoy className="w-[18px] h-[18px]" /></span>
+                  Assistance
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
+                  <span className="mk-menu-item-icon"><Info className="w-[18px] h-[18px]" /></span>
+                  À propos de SOUTRAMOTOR
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button
+                  type="button"
+                  className="mk-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    const url = 'https://www.soutramotor.com';
+                    try {
+                      if (navigator.share) void navigator.share({ title: 'SOUTRAMOTOR', text: 'SOUTRAMOTOR — Livraison moto rapide en Côte d’Ivoire', url }).catch(() => {});
+                      else void navigator.clipboard?.writeText(url);
+                    } catch { /* rien */ }
+                  }}
+                >
+                  <span className="mk-menu-item-icon"><Share2 className="w-[18px] h-[18px]" /></span>
+                  Partager l’application
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item !text-red-600" onClick={() => { setMenuOpen(false); void logout(); setSelectedDelivery(null); }}>
+                  <span className="mk-menu-item-icon !bg-red-50 !text-red-600"><LogOut className="w-[18px] h-[18px]" /></span>
+                  Se déconnecter
+                </button>
+              </div>
+
+              <div className="mk-menu-footer">
+                <img src="/logo-elephant.webp" alt="SOUTRAMOTOR" />
+                <b>SOUTRAMOTOR</b>
+                <p>Toujours à vos côtés !</p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {aboutOpen && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center px-6" onClick={() => setAboutOpen(false)}>
+            <div className="bg-white rounded-3xl p-5 max-w-sm w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <img src="/logo-elephant.webp" alt="SOUTRAMOTOR" className="w-16 h-16 rounded-full object-cover mx-auto shadow-lg" />
+              <h3 className="font-display font-extrabold text-ink text-center mt-3">SOUTRAMOTOR</h3>
+              <p className="text-xs text-neutral-600 text-center leading-relaxed mt-2">
+                Livraison moto rapide, sécurisée et partout en Côte d’Ivoire : Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa.
+                0 % de commission pour les livreurs, abonnement à 2 000 F/mois.
+              </p>
+              <button type="button" onClick={() => setAboutOpen(false)} className="mk-cta mt-4">
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
 
         <footer className={`px-4 pt-1 ${usesBottomDock ? 'pb-24' : 'pb-6'}`}>
           <InstallAppSection />
