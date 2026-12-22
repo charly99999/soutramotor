@@ -127,7 +127,7 @@ interface DeliveryRow {
   id: string; client_id: string; courier_id: string | null; city: string;
   pickup_label: string; pickup_lat: number; pickup_lng: number;
   dropoff_label: string; dropoff_lat: number; dropoff_lng: number;
-  parcel_description: string; price: number;
+  parcel_description: string; parcel_photo_url?: string | null; price: number;
   // Dispatch par vagues (migration parallèle) : absentes avant elle,
   // repli propre dans mapDelivery / queryDeliveries.
   speed?: string | null;
@@ -193,7 +193,7 @@ const COURIER_COLS_LEGACY =
 const SUBSCRIPTION_COLS =
   'id, courier_id, amount, status, starts_at, ends_at, payment_method, requested_at, validated_at, created_at';
 const DELIVERY_COLS =
-  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at, pickup_confirmed_at';
+  'id, client_id, courier_id, city, pickup_label, pickup_lat, pickup_lng, dropoff_label, dropoff_lat, dropoff_lng, parcel_description, parcel_photo_url, price, speed, dispatch_wave, dispatch_open, recipient_name, status, created_at, pending_since, accepted_at, picked_up_at, delivered_at, code_attempts, code_help_requested_at, delivery_proof_url, client_confirmed, closed_by_admin, admin_close_reason, priority, cancelled_by_courier_id, cancelled_by_courier_at, stuck_flagged_at, restitution_requested_at, restitution_reason, restitution_confirmed_at, restitution_closed_at, pickup_confirmed_at';
 const DELIVERY_COLS_LEGACY = DELIVERY_COLS
   .replace('pending_since, ', '')
   .replace('speed, dispatch_wave, dispatch_open, ', '')
@@ -361,6 +361,7 @@ function mapDelivery(
     pickupLabel: r.pickup_label, pickup,
     dropoffLabel: r.dropoff_label, dropoff,
     parcelDescription: r.parcel_description,
+    parcelPhotoUrl: r.parcel_photo_url ?? null,
     price: r.price,
     // Dispatch : repli honnête si les colonnes n'existent pas encore —
     // standard, aucune vague, demande ouverte (ancien comportement :
@@ -505,6 +506,8 @@ export interface CreateDeliveryInput {
   dropoffLabel: string;
   dropoff: LatLng;
   parcelDescription: string;
+  /** Photo optionnelle du colis (compressée en data URL). */
+  parcelPhotoUrl?: string | null;
   price: number;
   /** Vitesse choisie par le client ; défaut 'standard' (relances anciennes). */
   speed?: DeliverySpeed;
@@ -1929,6 +1932,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if ((input.parcelDescription ?? '').length > 300) {
         throw new Error('La description du colis est trop longue (300 caractères maximum).');
       }
+      if (input.parcelPhotoUrl) {
+        if (input.parcelPhotoUrl.length > 500000 || !/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(input.parcelPhotoUrl)) {
+          throw new Error('La photo du colis est invalide ou trop lourde. Retire-la puis réessaie.');
+        }
+      }
       // C16 : ville choisie respectée + distance maximale raisonnable.
       const distanceError = deliveryDistanceError(input.city, input.pickup, input.dropoff);
       if (distanceError) throw new Error(distanceError);
@@ -1947,7 +1955,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       // double tap) = même idempotency_key, jamais deux demandes.
       const signature = JSON.stringify([
         me.id, input.city, input.pickup, input.dropoff, input.pickupLabel,
-        input.dropoffLabel, input.parcelDescription, effectivePrice, speed,
+        input.dropoffLabel, input.parcelDescription, input.parcelPhotoUrl ?? '', effectivePrice, speed,
         input.recipientName, input.recipientPhone,
       ]);
       if (createInFlightRef.current?.signature === signature) {
@@ -1984,6 +1992,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           dropoff_lat: input.dropoff.lat,
           dropoff_lng: input.dropoff.lng,
           parcel_description: input.parcelDescription,
+          ...(input.parcelPhotoUrl ? { parcel_photo_url: input.parcelPhotoUrl } : {}),
           price: effectivePrice,
           speed,
           recipient_name: input.recipientName,
@@ -2063,7 +2072,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           city: input.city,
           pickupLabel: input.pickupLabel, pickup: input.pickup,
           dropoffLabel: input.dropoffLabel, dropoff: input.dropoff,
-          parcelDescription: input.parcelDescription, price: effectivePrice,
+          parcelDescription: input.parcelDescription, parcelPhotoUrl: input.parcelPhotoUrl ?? null, price: effectivePrice,
           speed, dispatchWave: 0, dispatchOpen: false,
           recipientName: input.recipientName, recipientPhone: input.recipientPhone,
           id,
