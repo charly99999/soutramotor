@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, Bike, Briefcase, Building2, ChevronRight, Clock, FileText,
-  HelpCircle, Home, KeyRound, LifeBuoy, LogOut, Mail, MapPin, Plus, Settings,
+  ArrowLeft, Bell, Bike, Briefcase, Building2, Camera, ChevronRight, Clock, FileText,
+  HelpCircle, Home, KeyRound, LifeBuoy, LogOut, Mail, MapPin, Pencil, Plus, Settings,
   ShieldCheck, Star, Trash2,
 } from 'lucide-react';
 import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
@@ -22,6 +22,35 @@ function errText(e: unknown): string {
   if (typeof e === 'string') return frenchServerError(e, e);
   const o = e as AnyRow;
   return frenchServerError(o.message ?? o.error_description ?? o.details ?? e);
+}
+
+/** Redimensionne la photo de profil en carré 320×320 et la compresse en JPEG. */
+async function fileToAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choisissez une image.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Image trop lourde (8 Mo maximum).');
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Lecture de l’image impossible.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Image illisible. Choisissez une autre photo.'));
+    image.src = dataUrl;
+  });
+  const size = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Retouche image indisponible sur ce téléphone.');
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+  const out = canvas.toDataURL('image/jpeg', 0.82);
+  if (out.length > 400000) throw new Error('Photo trop lourde après compression. Choisissez une autre image.');
+  return out;
 }
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
@@ -222,9 +251,13 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
   return (
     <div>
       <div className="bg-ink rounded-3xl p-5 flex items-center gap-4 shadow-card">
-        <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/10">
-          {currentProfile.name.charAt(0).toUpperCase()}
-        </div>
+        {currentProfile.avatarUrl ? (
+          <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="w-14 h-14 rounded-full object-cover shrink-0 ring-4 ring-white/10" />
+        ) : (
+          <div className="w-14 h-14 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/10">
+            {currentProfile.name.charAt(0).toUpperCase()}
+          </div>
+        )}
         <div className="min-w-0">
           <div className="font-display text-white font-extrabold text-lg truncate">{currentProfile.name}</div>
           <div className="text-neutral-300 text-sm tabular-nums">{currentProfile.phone}</div>
@@ -233,6 +266,14 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
           </div>
         </div>
       </div>
+
+      <button
+        type="button"
+        onClick={() => setSection('parametres')}
+        className="w-full mt-3 inline-flex items-center justify-center gap-2 bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 font-bold text-sm text-ink shadow-sm hover:border-brand transition"
+      >
+        <Pencil className="w-4 h-4 text-brand" /> Modifier mon profil
+      </button>
 
       <div className="bg-white border border-neutral-200/80 rounded-3xl mt-4 overflow-hidden shadow-card">
         {items.map(({ key, icon: Icon, label, sub }, i) => (
@@ -883,6 +924,10 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
   const [saved, setSaved] = useState(false);
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState('');
+  const [avatarErr, setAvatarErr] = useState('');
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const supported = notificationsSupported();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(
     supported ? Notification.permission : 'unsupported',
@@ -943,11 +988,89 @@ function SettingsSection({ onLogout }: { onLogout: () => void }) {
     }
   };
 
+  const saveAvatarFile = async (file: File) => {
+    setAvatarMsg('');
+    setAvatarErr('');
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      const ok = await store.updateMyAvatar(dataUrl);
+      if (ok) setAvatarMsg('✅ Photo de profil mise à jour.');
+      else setAvatarErr('La photo n’a pas pu être enregistrée. Vérifiez votre connexion et réessayez.');
+    } catch (e) {
+      setAvatarErr(`Photo refusée : ${errText(e)}`);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const removeAvatar = async () => {
+    setAvatarMsg('');
+    setAvatarErr('');
+    setAvatarBusy(true);
+    try {
+      const ok = await store.updateMyAvatar(null);
+      if (ok) setAvatarMsg('Photo retirée.');
+      else setAvatarErr('La photo n’a pas pu être retirée. Réessayez.');
+    } catch (e) {
+      setAvatarErr(`Retrait impossible : ${errText(e)}`);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   const inputCls =
     'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
   return (
     <div className="space-y-4">
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Photo de profil</div>
+        <div className="flex items-center gap-3.5 mt-3">
+          {currentProfile?.avatarUrl ? (
+            <img src={currentProfile.avatarUrl} alt="Photo de profil" className="w-16 h-16 rounded-full object-cover shrink-0 border border-neutral-200" />
+          ) : (
+            <div className="w-16 h-16 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0">
+              {(currentProfile?.name || 'S').charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div className="flex-1 min-w-0 space-y-2">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarBusy}
+              className="w-full inline-flex items-center justify-center gap-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 px-3 rounded-full text-sm transition"
+            >
+              <Camera className="w-4 h-4" /> {avatarBusy ? 'Enregistrement…' : currentProfile?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo'}
+            </button>
+            {currentProfile?.avatarUrl && (
+              <button
+                type="button"
+                onClick={() => void removeAvatar()}
+                disabled={avatarBusy}
+                className="w-full text-xs font-bold text-red-600 py-1 disabled:opacity-50"
+              >
+                Retirer la photo
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void saveAvatarFile(f);
+          }}
+        />
+        {avatarMsg && <p className="text-emerald-600 text-xs font-semibold mt-2">{avatarMsg}</p>}
+        {avatarErr && <p className="text-red-600 text-xs font-semibold mt-2">{avatarErr}</p>}
+        <p className="text-[11px] text-neutral-400 mt-2">La photo est recadrée en carré et compressée. Elle s’affiche dans votre profil et le menu.</p>
+      </div>
+
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
         <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Nom affiché</div>
         <input value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setSaved(false); }} placeholder="Nom affiché (80 caractères maximum)" className={`${inputCls} mt-2`} />
