@@ -62,7 +62,7 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean): L.DivIcon {
   const s = styles[kind];
   const bg = stale ? '#737373' : s.bg;
   return L.divIcon({
-    className: 'soutra-marker',
+    className: `soutra-marker soutra-marker-${kind}`,
     html: `<div style="width:34px;height:34px;border-radius:50% 50% 50% 4px;background:${bg};border:2px ${stale ? 'dashed' : 'solid'} #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:16px;transform:rotate(-45deg);opacity:${stale ? '0.75' : '1'}"><span style="transform:rotate(45deg)">${s.emoji}</span></div>`,
     iconSize: [34, 34],
     iconAnchor: [17, 32],
