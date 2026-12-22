@@ -319,7 +319,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
             {featured && <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />}
 
             <div>
-              <h2 className="mk-section-title">Que souhaitez-vous livrer ?</h2>
+              <h2 className="mk-section-title">Que voulez-vous livrer ?</h2>
               <div className="mk-tiles">
                 {([
                   { label: 'Colis express', text: 'Colis express', Icon: Package },
