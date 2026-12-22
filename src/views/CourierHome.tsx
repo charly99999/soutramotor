@@ -853,6 +853,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   const delivered = myRuns.filter((d) => d.status === 'livree');
   const gainsToday = delivered.filter((d) => isToday(d.deliveredAt)).reduce((s, d) => s + d.price, 0);
   const gainsWeek = delivered.filter((d) => isThisWeek(d.deliveredAt)).reduce((s, d) => s + d.price, 0);
+  const deliveredTodayCount = delivered.filter((d) => isToday(d.deliveredAt)).length;
   // Statistiques (lot V4)
   const deliveredThisMonth = delivered.filter((d) => isThisMonth(d.deliveredAt));
   const gainsTotal = delivered.reduce((s, d) => s + d.price, 0);
@@ -1546,24 +1547,26 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
         {tab === 'gains' && (
           <div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="bg-ink rounded-3xl p-4 shadow-card">
-                <Wallet className="w-5 h-5 text-brand" />
-                <div className="font-display text-white font-extrabold text-xl mt-2 tabular-nums">{formatPrice(gainsToday)}</div>
-                <div className="text-neutral-400 text-xs">Montant des courses terminées aujourd’hui (100 dernières courses chargées)</div>
+            <div className="mk-wallet">
+              <div className="mk-wallet-head">
+                <div className="mk-wallet-head-title"><Wallet className="w-5 h-5 text-[#FFB673]" /> Mon portefeuille</div>
+                <span className="mk-wallet-zero">0 % commission</span>
               </div>
-              <div className="bg-brand rounded-3xl p-4 shadow-card">
-                <Banknote className="w-5 h-5 text-white" />
-                <div className="font-display text-white font-extrabold text-xl mt-2 tabular-nums">{formatPrice(gainsWeek)}</div>
-                <div className="text-white/85 text-xs">Montant des courses terminées, 7 jours (100 dernières courses chargées)</div>
+              <div className="mk-wallet-label">Gains aujourd’hui</div>
+              <div className="mk-wallet-amount">{formatPrice(gainsToday)}</div>
+              <div className="mk-wallet-sub">
+                {deliveredTodayCount} course{deliveredTodayCount > 1 ? 's' : ''} terminée{deliveredTodayCount > 1 ? 's' : ''} aujourd’hui
               </div>
+              <div className="mk-wallet-grid">
+                <div className="mk-wallet-cell"><span>7 jours</span><b>{formatPrice(gainsWeek)}</b></div>
+                <div className="mk-wallet-cell"><span>Ce mois</span><b>{formatPrice(gainsMonth)}</b></div>
+                <div className="mk-wallet-cell"><span>Total</span><b>{formatPrice(gainsTotal)}</b></div>
+              </div>
+              <p className="mk-wallet-note">
+                💵 Le client te paie directement, en espèces ou par son Wave : SOUTRAMOTOR prend <b>0 %</b> et ne touche jamais cet argent.
+                Ce portefeuille compte les courses terminées dans l’application (100 dernières chargées) pour te montrer ce que tu gagnes par jour et par mois.
+              </p>
             </div>
-            <p className="text-xs text-neutral-600 mt-3 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5">
-              ✅ SOUTRAMOTOR prend <b>0 % de commission</b> : le client te paie directement.
-              Les montants ci-dessus sont ceux des courses terminées dans l’application :
-              SOUTRAMOTOR ne constate pas le paiement, vérifie donc que tu as bien été payé à chaque remise.
-              Seul l’abonnement de {formatPrice(SUBSCRIPTION_PRICE)}/mois te donne accès aux demandes.
-            </p>
 
             {/* Statistiques du livreur */}
             <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5 flex items-center gap-2">
