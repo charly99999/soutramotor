@@ -329,7 +329,7 @@ function Shell() {
             <div className="mk-wordmark">SOUTRA<span>MOTOR</span></div>
             <button
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: 'profil:parametres' }))}
+              onClick={() => window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: 'profil:notifications' }))}
               aria-label="Notifications"
               className="mk-appbar-icon"
             >
@@ -478,7 +478,7 @@ function Shell() {
                   Mes adresses
                   <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
                 </button>
-                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil:parametres')}>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil:notifications')}>
                   <span className="mk-menu-item-icon"><Bell className="w-[18px] h-[18px]" /></span>
                   Notifications
                   <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
