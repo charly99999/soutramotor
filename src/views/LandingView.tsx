@@ -53,7 +53,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
     <div className="min-h-screen bg-canvas">
       <div className="max-w-3xl mx-auto shadow-2xl bg-canvas min-h-screen flex flex-col">
         {/* ── Barre supérieure sombre épurée ── */}
-        <header className="bg-ink/95 backdrop-blur border-b border-white/10 px-4 py-3.5 flex items-center justify-between sticky top-0 z-40">
+        <header className="y-appbar backdrop-blur border-b border-white/10 px-4 py-3.5 flex items-center justify-between sticky top-0 z-40">
           <Logo light />
           <button
             onClick={enterLogin}
@@ -63,16 +63,10 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
           </button>
         </header>
 
-        {/* ── Hero sombre inspiré de l’écran 1 du mockup ── */}
-        <section className="relative bg-ink text-white px-5 pt-6 pb-8 overflow-hidden">
-          {/* Halo orange discret en arrière-plan */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-96 h-96 rounded-full bg-brand/20 blur-3xl"
-          />
-
+        {/* ── Affiche d’accueil pleine largeur (écran 1 de la maquette) ── */}
+        <section className="y-poster relative text-white px-4 pt-4 pb-7 overflow-hidden">
           <div className="relative max-w-lg mx-auto">
-            <div className="relative rounded-3xl overflow-hidden bg-gradient-to-b from-neutral-900 to-ink border border-white/10 shadow-2xl">
+            <div className="y-poster-frame">
               <img
                 src="/mascotte.webp"
                 alt="La mascotte SOUTRAMOTOR : l’éléphant orange et sa moto"
@@ -81,27 +75,36 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
                 height={685}
                 loading="eager"
               />
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-ink via-ink/60 to-transparent" />
             </div>
 
-            <div className="mt-5 text-left">
-              <span className="inline-flex items-center gap-1.5 bg-white/10 border border-white/10 text-brand text-[11px] font-extrabold px-3 py-1.5 rounded-full">
-                <Zap className="w-3.5 h-3.5" /> 0 % DE COMMISSION POUR LES LIVREURS
-              </span>
-              <h1 className="font-display font-extrabold text-[36px] sm:text-[42px] leading-[1.06] tracking-tight mt-4 text-white">
-                SOUTRAMOTOR<br />EST LÀ !
+            <div className="text-center mt-5">
+              <h1 className="y-wordmark text-[40px] sm:text-[46px]">
+                SOUTRA<span className="text-brand">MOTOR</span>
               </h1>
-              <p className="font-semibold text-base sm:text-lg mt-2 text-neutral-200">
-                Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa 🇨🇮
+              <p className="font-semibold text-[15px] sm:text-base text-white mt-2 leading-snug">
+                Livraison rapide, sécurisée et partout en Côte d’Ivoire
               </p>
-              <p className="text-neutral-400 text-sm leading-relaxed mt-2">
-                Envoie ton colis et suis le livreur sur la carte quand il partage
-                sa position GPS. Pour les livreurs : tu gardes <b className="text-white">100 % du prix de tes courses</b>.
+              <p className="text-neutral-400 text-[13px] leading-relaxed mt-2 max-w-md mx-auto">
+                Envoie ton colis et suis le livreur sur la carte quand il partage sa position GPS.
+                Pour les livreurs : tu gardes <b className="text-white">100 % du prix de tes courses</b>.
               </p>
             </div>
 
-            {/* CTAs en pilule avec icône blanche à gauche et flèche à droite */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-6">
+            <div className="mt-5 grid grid-cols-4 gap-2 text-center">
+              {[
+                { icon: Zap, label: 'Rapidité' },
+                { icon: ShieldCheck, label: 'Sécurité' },
+                { icon: BadgeCheck, label: 'Confiance' },
+                { icon: Navigation, label: 'Côte d’Ivoire' },
+              ].map(({ icon: Icon, label }) => (
+                <div key={label} className="rounded-2xl bg-white/5 border border-white/10 py-2.5 px-1">
+                  <Icon className="w-[18px] h-[18px] mx-auto text-brand" />
+                  <div className="text-[10px] font-bold text-white mt-1 leading-tight">{label}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-5">
               <button
                 onClick={enterClient}
                 className="bg-brand hover:bg-brand-dark text-white font-bold p-1.5 pr-4 rounded-full text-sm flex items-center justify-between gap-2 shadow-lg active:scale-[0.99] transition"
@@ -109,7 +112,7 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
                 <span className="w-10 h-10 rounded-full bg-white text-ink flex items-center justify-center shrink-0">
                   <Package className="w-5 h-5 text-brand" />
                 </span>
-                <span className="font-display font-extrabold text-[15px] whitespace-nowrap">Envoyer un colis</span>
+                <span className="font-display font-extrabold text-[15px] whitespace-nowrap">Commander maintenant</span>
                 <ArrowRight className="w-4 h-4 shrink-0" />
               </button>
               <button
@@ -122,6 +125,12 @@ export default function LandingView({ onEnter }: { onEnter: (intent: LandingInte
                 <span className="font-display font-extrabold text-[15px] whitespace-nowrap">Je suis livreur</span>
                 <ArrowRight className="w-4 h-4 shrink-0 text-neutral-300" />
               </button>
+            </div>
+
+            <div className="flex justify-center gap-1.5 mt-4" aria-hidden="true">
+              <span className="w-5 h-1.5 rounded-full bg-brand" />
+              <span className="w-1.5 h-1.5 rounded-full bg-white/30" />
+              <span className="w-1.5 h-1.5 rounded-full bg-white/30" />
             </div>
 
             <button
