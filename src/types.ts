@@ -169,6 +169,8 @@ export interface Delivery {
   dropoffLabel: string;
   dropoff: LatLng;
   parcelDescription: string;
+  /** Photo optionnelle du colis (petite image compressée en data URL). */
+  parcelPhotoUrl?: string | null;
   price: number; // FCFA — 100 % pour le livreur, 0 % de commission
   /** Vitesse choisie par le client ('standard' par défaut, anciennes demandes incluses). */
   speed: DeliverySpeed;
