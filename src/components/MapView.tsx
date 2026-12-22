@@ -21,6 +21,8 @@ export interface MapMarker {
   ageLabel?: string;
   /** Position périmée : marqueur gris, pas présenté comme « en direct ». */
   stale?: boolean;
+  /** Photo de profil du livreur (data URL) pour un marqueur personnalisé. */
+  avatarUrl?: string | null;
 }
 
 interface Props {
@@ -52,7 +54,7 @@ function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
-function iconFor(kind: MapMarker['kind'], stale?: boolean): L.DivIcon {
+function iconFor(kind: MapMarker['kind'], stale?: boolean, avatarUrl?: string | null): L.DivIcon {
   const styles: Record<MapMarker['kind'], { bg: string; emoji: string }> = {
     pickup: { bg: '#111111', emoji: '📦' },
     dropoff: { bg: '#FF6B00', emoji: '📍' },
@@ -61,11 +63,14 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean): L.DivIcon {
   };
   const s = styles[kind];
   const bg = stale ? '#737373' : s.bg;
+  const inner = kind === 'courier' && avatarUrl && !stale
+    ? `<img src="${escapeHtml(avatarUrl)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;transform:rotate(45deg);border:1.5px solid #fff">`
+    : `<span style="transform:rotate(45deg)">${s.emoji}</span>`;
   return L.divIcon({
     className: `soutra-marker soutra-marker-${kind}`,
-    html: `<div style="width:34px;height:34px;border-radius:50% 50% 50% 4px;background:${bg};border:2px ${stale ? 'dashed' : 'solid'} #fff;box-shadow:0 2px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;font-size:16px;transform:rotate(-45deg);opacity:${stale ? '0.75' : '1'}"><span style="transform:rotate(45deg)">${s.emoji}</span></div>`,
-    iconSize: [34, 34],
-    iconAnchor: [17, 32],
+    html: `<div style="width:40px;height:40px;border-radius:50% 50% 50% 5px;background:${bg};border:2.5px ${stale ? 'dashed' : 'solid'} #fff;box-shadow:0 5px 12px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:18px;transform:rotate(-45deg);opacity:${stale ? '0.75' : '1'}">${inner}</div>`,
+    iconSize: [40, 40],
+    iconAnchor: [20, 38],
   });
 }
 
@@ -205,7 +210,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       let marker = markerRefs.current.get(m.id);
       if (!marker) {
         marker = L.marker([m.pos.lat, m.pos.lng], {
-          icon: iconFor(m.kind, m.stale),
+          icon: iconFor(m.kind, m.stale, m.avatarUrl),
           draggable: !!m.draggable,
         });
         marker.on('dragend', () => {
@@ -218,7 +223,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
         markerRefs.current.set(m.id, marker);
       } else {
         marker.setLatLng([m.pos.lat, m.pos.lng]);
-        marker.setIcon(iconFor(m.kind, m.stale));
+        marker.setIcon(iconFor(m.kind, m.stale, m.avatarUrl));
         if (m.draggable) marker.dragging?.enable();
         else marker.dragging?.disable();
       }
