@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      APP_VERSION: 1.4.8
+      APP_VERSION: 1.4.9
     steps:
       - uses: actions/checkout@v4
         with:
