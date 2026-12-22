@@ -1554,66 +1554,59 @@ function LegalSection() {
     {
       title: '1. Le service',
       body: [
-        'SOUTRAMOTOR met en relation des clients qui veulent envoyer un colis et des livreurs moto indépendants, dans les villes couvertes par l’application (Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa). SOUTRAMOTOR fournit l’application de mise en relation, le calcul du prix, le suivi et le code de confirmation ; la livraison elle-même est réalisée par le livreur.',
-        'Le prix d’une livraison est calculé automatiquement selon la distance (600 F de prise en charge + 90 F/km, minimum 800 F) et affiché avant la publication. 100 % du prix revient au livreur : SOUTRAMOTOR ne prélève aucune commission sur les courses. Les livreurs paient un abonnement de 2 000 F/mois pour utiliser l’application.',
+        'SOUTRAMOTOR met en relation des clients et des livreurs moto indépendants dans les villes couvertes par l’application (Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa). La plateforme assure la mise en relation, le calcul du prix, le suivi et le code de confirmation ; la livraison est effectuée par le livreur.',
+        'Le prix est calculé selon la distance (600 F de prise en charge + 90 F/km, minimum 800 F) et affiché avant publication. La totalité du prix revient au livreur ; SOUTRAMOTOR ne prélève aucune commission sur les courses. Les livreurs paient un abonnement de 2 000 F/mois.',
       ],
     },
     {
       title: '2. Votre compte',
       body: [
-        'Votre compte est identifié par votre numéro de téléphone et protégé par votre mot de passe. Vous êtes responsable de la confidentialité de votre mot de passe et de l’exactitude des informations fournies (nom, numéro, adresses, destinataire). Un seul compte par personne ; le même compte peut servir de client puis de livreur.',
+        'Le compte est identifié par le numéro de téléphone et protégé par un mot de passe. L’utilisateur est responsable de la confidentialité de ses identifiants et de l’exactitude des informations fournies. Un seul compte par personne ; il peut être utilisé comme client ou comme livreur.',
         'SOUTRAMOTOR peut suspendre un compte en cas de fraude, de colis détourné, de comportement dangereux ou d’abus répétés. Un livreur suspendu ne peut plus accepter de course, même en payant un abonnement, jusqu’à décision de l’administration.',
       ],
     },
     {
       title: '3. Livraisons et code de confirmation',
       body: [
-        'Chaque livraison génère un code de confirmation à 6 chiffres, à communiquer uniquement au destinataire. La saisie du code par le livreur à la remise, ou la confirmation de réception par le client, clôture la course. Ne transportez pas de produits interdits par la loi, dangereux, ou dont la valeur n’a pas été déclarée au livreur ; déclarez honnêtement le contenu du colis.',
-        'En cas de problème (retard, colis perdu ou abîmé, code bloqué), signalez-le dans l’application ou au support WhatsApp le plus tôt possible, avec la livraison concernée.',
+        'Chaque livraison génère un code de confirmation à six chiffres, communiqué uniquement au destinataire. La saisie du code ou la confirmation de réception par le client clôture la course. Les produits illégaux ou dangereux sont interdits ; le contenu du colis doit être déclaré avec exactitude.',
+        'En cas de retard, de perte, de dommage ou de code bloqué, signalez la livraison concernée depuis l’application ou au support WhatsApp.',
       ],
     },
     {
       title: '4. Livreurs : documents et vérification',
       body: [
-        'Pour accepter des courses, un livreur doit fournir une photo et une pièce d’identité (CNI ou permis de conduire), une plaque de moto, une ville et une zone d’activité, et avoir un abonnement actif. Le badge « identité vérifiée » concerne uniquement l’identité : un contrôle automatique par intelligence artificielle compare la photo et la pièce (visage, nom, lisibilité) et peut valider le dossier ; en cas de doute, l’administration tranche. La plaque est déclarée par le livreur (format plausible seulement), elle n’est pas vérifiée par le badge. Le badge peut être retiré si les informations deviennent fausses ou périmées.',
-        'Le livreur est responsable de sa conduite, de son véhicule, de ses assurances et du respect du code de la route.',
+        'Pour accepter des courses, le livreur doit fournir une photo, une pièce d’identité (CNI ou permis), une plaque de moto, une ville, une zone d’activité et un abonnement actif. Le badge « identité vérifiée » atteste du contrôle de l’identité ; il peut être retiré si les informations ne sont plus valides.',
+        'Le livreur reste responsable de sa conduite, de son véhicule, de ses assurances et du respect du Code de la route.',
       ],
     },
     {
       title: '5. Données personnelles collectées',
       body: [
-        'Nous collectons : nom, numéro de téléphone, e-mail de récupération si vous l’ajoutez, adresses de retrait et de destination, informations sur le colis et le destinataire, historique des livraisons et des notes, messages de support. Pour les livreurs, en plus : plaque, ville, zone, photo, pièce d’identité et position GPS pendant l’activité.',
-        'Ces données servent uniquement à faire fonctionner le service : créer les courses, mettre client et livreur en relation, suivre la livraison, sécuriser la remise par code, gérer les abonnements et le support, prévenir la fraude.',
+        'Nous collectons les données nécessaires au service : identité, coordonnées, adresses, informations sur le colis et le destinataire, historique des livraisons et messages de support. Pour les livreurs, nous collectons également la plaque, la zone d’activité, la photo, la pièce d’identité et la position GPS pendant l’activité.',
+        'Ces données servent à exécuter les livraisons, sécuriser les échanges, gérer les abonnements, assurer le support et prévenir la fraude. Elles ne sont pas vendues.',
       ],
     },
     {
-      title: '6. Qui voit quoi',
-      body: [
-        'Le client et le livreur d’une course voient les informations nécessaires à cette course (nom, téléphone de contact, adresses, position du livreur pendant la livraison). Le lien de suivi partagé affiche le statut, les adresses et la position, sans le code de confirmation.',
-        'La photo et la pièce d’identité des livreurs sont réservées au contrôle d’identité : elles ne sont pas montrées aux clients ni aux autres livreurs. Pour la vérification automatique, elles sont transmises de façon sécurisée à notre prestataire d’intelligence artificielle (Google Gemini), uniquement pour comparer la photo et la pièce ; l’administration peut aussi les consulter en cas de doute ou de litige. Nous ne vendons pas vos données personnelles.',
-      ],
-    },
-    {
-      title: '7. Position GPS',
+      title: '6. Position GPS',
       body: [
         'La position du livreur est partagée lorsqu’il est en ligne / en course, pour proposer les demandes proches et permettre le suivi. Si le GPS ne transmet plus, l’application cesse d’afficher une position « en direct » plutôt que d’inventer une heure d’arrivée.',
       ],
     },
     {
-      title: '8. Paiements',
+      title: '7. Paiements',
       body: [
         'L’abonnement livreur se paie en ligne (Mobile Money via notre prestataire de paiement). L’activation est automatique après confirmation du paiement par le prestataire. En cas de paiement débité sans activation, contactez le support avec la référence de la transaction : nous rapprochons le paiement et activons ou remboursons selon le cas.',
         'Le prix de la course est payé au livreur selon les modalités convenues entre le client et le livreur ; SOUTRAMOTOR ne détient pas cet argent.',
       ],
     },
     {
-      title: '9. Vos droits',
+      title: '8. Vos droits',
       body: [
         'Vous pouvez demander l’accès, la correction ou la suppression de vos données personnelles, et la fermeture de votre compte, via le support WhatsApp. Certaines informations peuvent être conservées le temps nécessaire aux obligations légales, comptables et à la résolution des litiges en cours.',
       ],
     },
     {
-      title: '10. Contact',
+      title: '9. Contact',
       body: [
         'Support SOUTRAMOTOR : bouton WhatsApp dans Profil → Assistance, ou signalement dans l’application. Décrivez le problème et la livraison concernée pour une réponse rapide.',
       ],
@@ -1624,8 +1617,7 @@ function LegalSection() {
       <div className="bg-ink rounded-3xl p-5 shadow-card">
         <div className="flex items-center gap-2 text-brand font-display font-extrabold"><FileText className="w-5 h-5" /> CONDITIONS ET CONFIDENTIALITÉ</div>
         <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
-          En utilisant SOUTRAMOTOR, vous acceptez les conditions ci-dessous. Elles sont écrites
-          simplement, sans piège : ce que nous faisons, ce que nous collectons, qui voit quoi.
+          En utilisant SOUTRAMOTOR, vous acceptez les conditions ci-dessous.
         </p>
       </div>
       {blocks.map((b) => (
@@ -1641,7 +1633,7 @@ function LegalSection() {
         💬 Question sur mes données — WhatsApp
       </a>
       <p className="text-[11px] text-neutral-400 text-center">
-        SOUTRAMOTOR — livraison moto en Côte d’Ivoire, 0 % de commission.
+        SOUTRAMOTOR — Conditions d’utilisation et confidentialité.
       </p>
     </div>
   );
