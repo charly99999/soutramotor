@@ -69,6 +69,34 @@ export function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (
   reader.readAsDataURL(file);
 }
 
+/** Photo de profil carrée 320 px, compressée pour être affichée au client. */
+async function fileToCourierAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choisis une image.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Image trop lourde (8 Mo maximum).');
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Lecture de l’image impossible.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Image illisible. Choisis une autre photo.'));
+    image.src = raw;
+  });
+  const size = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Retouche image indisponible sur ce téléphone.');
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+  const out = canvas.toDataURL('image/jpeg', 0.82);
+  if (out.length > 400000) throw new Error('Photo trop lourde après compression. Choisis une autre image.');
+  return out;
+}
+
 /** Divulgation avant envoi des documents (transparence IA). */
 export function GeminiDisclosure() {
   return (
@@ -476,6 +504,9 @@ function OfferCard({
             <AddressLine icon="pickup" label={delivery.pickupLabel} />
             <AddressLine icon="dropoff" label={delivery.dropoffLabel} />
             <p className="text-xs text-neutral-500 pt-1 border-t border-neutral-100">📦 {delivery.parcelDescription}</p>
+            {delivery.parcelPhotoUrl && (
+              <img src={delivery.parcelPhotoUrl} alt="Photo du colis" className="w-full h-28 rounded-xl object-cover border border-neutral-200" />
+            )}
           </div>
           <div className="flex flex-wrap gap-1.5 mt-3">
             <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
@@ -1092,6 +1123,23 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         </div>
       </div>
 
+      <div className="cv-availability-wrap mt-3">
+        <button type="button" onClick={() => void toggleOnline()} disabled={onlineBusy} className={`cv-availability ${currentCourier.online ? 'is-online' : ''}`}>
+          <span className="cv-availability-icon">
+            {currentCourier.online ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
+          </span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="cv-availability-title">{onlineBusy ? 'Mise à jour…' : currentCourier.online ? 'Tu es en ligne' : 'Passer en ligne'}</span>
+            <span className="cv-availability-sub">
+              {currentCourier.online
+                ? gpsReal ? 'Les clients proches te voient et les courses arrivent ici.' : 'Vérifie ta position GPS pour recevoir les courses proches.'
+                : 'Disponible pour les nouvelles courses autour de toi.'}
+            </span>
+          </span>
+          <span className="cv-availability-pill">{currentCourier.online ? 'EN LIGNE' : 'HORS LIGNE'}</span>
+        </button>
+      </div>
+
       {!docsComplete && <CompleteCourierDocs />}
 
       <div className="flex items-center justify-between gap-2 mt-3.5">
@@ -1218,33 +1266,24 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         )}
       </div>
 
-      {/* Interrupteurs : en ligne + « Ma position GPS » */}
-      <div className="grid grid-cols-2 gap-2.5 mt-3">
-        <button
-          onClick={() => void toggleOnline()}
-          disabled={onlineBusy}
-          className={`py-3 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-2 disabled:opacity-60 text-center leading-tight shadow-sm transition ${currentCourier.online ? 'bg-ink text-white' : 'bg-white border border-neutral-200 text-neutral-700'}`}
-        >
-          {currentCourier.online ? <Pause className="w-4 h-4 shrink-0" /> : <Play className="w-4 h-4 shrink-0" />}
-          {onlineBusy ? 'Patiente…' : onlineLabel}
-        </button>
-        <button
-          onClick={onGpsButton}
-          aria-expanded={gpsPanelOpen}
-          className={`py-3 px-3 rounded-full font-bold text-xs flex items-center justify-center gap-2 text-center leading-tight shadow-sm transition ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-white border border-neutral-200 text-neutral-700'}`}
-        >
-          <Navigation className="w-4 h-4 shrink-0" />
-          {gpsReal
-            ? '📍 Ma position GPS ✓'
-            : gpsStatus === 'requesting'
-              ? '📍 Recherche de ma position…'
-              : gpsDenied
-                ? '📍 Ma position GPS : refusée'
-                : gpsStatus === 'unavailable'
-                  ? '📍 Ma position GPS : introuvable'
-                  : '📍 Ma position GPS'}
-        </button>
-      </div>
+      {/* Position GPS — le grand bouton de disponibilité est juste au-dessus */}
+      <button
+        type="button"
+        onClick={onGpsButton}
+        aria-expanded={gpsPanelOpen}
+        className={`w-full mt-3 py-3 px-4 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 text-center leading-tight shadow-sm transition ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-white border border-neutral-200 text-neutral-700'}`}
+      >
+        <Navigation className="w-4 h-4 shrink-0" />
+        {gpsReal
+          ? '📍 Ma position GPS ✓'
+          : gpsStatus === 'requesting'
+            ? '📍 Recherche de ma position…'
+            : gpsDenied
+              ? '📍 Ma position GPS : refusée'
+              : gpsStatus === 'unavailable'
+                ? '📍 Ma position GPS : introuvable'
+                : '📍 Ma position GPS'}
+      </button>
       <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
         « Ma position GPS » : touche pour voir à quoi ça sert, si les clients proches te voient,
         et relancer ou partager ta localisation.
@@ -1453,7 +1492,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                     <AddressLine icon="pickup" label={d.pickupLabel} />
                     <AddressLine icon="dropoff" label={d.dropoffLabel} />
                   </div>
-                  <p className="text-xs text-neutral-500 mt-2">{d.parcelDescription}</p>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {d.parcelPhotoUrl && <img src={d.parcelPhotoUrl} alt="Photo du colis" className="w-12 h-12 rounded-xl object-cover border border-neutral-200 shrink-0" />}
+                    <p className="text-xs text-neutral-500 min-w-0 flex-1">{d.parcelDescription}</p>
+                  </div>
                   {(zoneMatch || distKm !== null) && (
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {zoneMatch && (
@@ -1534,6 +1576,10 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
                   <div className="space-y-1.5">
                     <AddressLine icon="pickup" label={d.pickupLabel} />
                     <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {d.parcelPhotoUrl && <img src={d.parcelPhotoUrl} alt="Photo du colis" className="w-11 h-11 rounded-xl object-cover border border-neutral-200 shrink-0" />}
+                    <p className="text-xs text-neutral-500 min-w-0 flex-1"><b className="text-ink">Colis :</b> {d.parcelDescription}</p>
                   </div>
                   <div className="flex items-center justify-between mt-2.5 text-xs text-neutral-500">
                     <span className="flex items-center gap-1"><MapIcon className="w-3.5 h-3.5" /> {d.city}</span>
@@ -2091,6 +2137,10 @@ function CourierProfilePanel() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [saving, setSaving] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState('');
+  const [avatarErr, setAvatarErr] = useState('');
+  const avatarRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const idRef = useRef<HTMLInputElement>(null);
   const idBackRef = useRef<HTMLInputElement>(null);
@@ -2216,6 +2266,20 @@ function CourierProfilePanel() {
     }
   };
 
+  const saveCourierAvatar = async (file: File) => {
+    setAvatarMsg(''); setAvatarErr(''); setAvatarBusy(true);
+    try {
+      const url = await fileToCourierAvatarDataUrl(file);
+      const ok = await store.updateMyAvatar(url);
+      if (ok) setAvatarMsg('✅ Photo de profil enregistrée : elle est visible par le client pendant la course.');
+      else setAvatarErr('La photo n’a pas pu être enregistrée. Vérifie ta connexion et réessaie.');
+    } catch (e) {
+      setAvatarErr(e instanceof Error ? e.message : 'Photo refusée.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
   const inputCls =
     'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
   const reportLabel = (st: string) => st === 'resolu' ? 'Résolu' : st === 'en_cours' ? 'En cours' : 'Nouveau';
@@ -2226,6 +2290,21 @@ function CourierProfilePanel() {
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display font-extrabold text-ink">Mon profil livreur</h3>
           <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+        </div>
+        <div className="mt-3 flex items-center gap-3 bg-canvas border border-neutral-200/70 rounded-2xl p-3">
+          <img src={currentProfile?.avatarUrl || '/mascotte.webp'} alt="Photo de profil livreur" className="w-16 h-16 rounded-full object-cover border-2 border-white shadow shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-extrabold text-ink">Photo de profil visible par le client</div>
+            <p className="text-[11px] text-neutral-500 leading-snug mt-0.5">Elle s’affiche sur la carte de suivi et sur ta fiche pendant la course.</p>
+            {avatarMsg && <p className="text-[11px] font-semibold text-emerald-700 mt-1">{avatarMsg}</p>}
+            {avatarErr && <p className="text-[11px] font-semibold text-red-600 mt-1">{avatarErr}</p>}
+          </div>
+          <button type="button" onClick={() => avatarRef.current?.click()} disabled={avatarBusy}
+            className="bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white text-xs font-bold px-3.5 py-2.5 rounded-full shrink-0 shadow-sm transition">
+            {avatarBusy ? '…' : currentProfile?.avatarUrl ? 'Changer' : 'Choisir'}
+          </button>
+          <input ref={avatarRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void saveCourierAvatar(f); }} />
         </div>
         <p className="text-xs text-neutral-500 mt-1.5 leading-relaxed">
           Téléphone du compte : {currentCourier.phone} (identifiant de connexion, non modifiable ici).
