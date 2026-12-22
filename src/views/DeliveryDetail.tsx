@@ -728,7 +728,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           route={[delivery.pickup, delivery.dropoff]}
           path={courierPath}
           fitRoute
-          height={290}
+          height={Math.min(480, Math.max(340, typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.5) : 400))}
         />
       </div>
 
