@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bike, Camera, CheckCircle2, Flag, KeyRound, LifeBuoy, Navigation, Phone, RefreshCw, Share2, User, XCircle } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Flag, KeyRound, LifeBuoy, Navigation, Phone, RefreshCw, Share2, User, XCircle } from 'lucide-react';
 import { useStore, formatPrice, formatDateTime, isExpiredDelivery, isPositionStale, isSubscriptionActive, pendingMinutesLeft, positionAgeLabel, publicTrackingUrl, subscriptionOf, MAX_CODE_ATTEMPTS, PENDING_EXPIRY_MINUTES } from '../store';
 import type { Delivery, DispatchStatus, LatLng } from '../types';
 import { CITIES } from '../data';
@@ -119,8 +119,10 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const [unlockMsg, setUnlockMsg] = useState('');
   // Tracé routier réel livreur → cible (calculé par EtaEstimate, dessiné sur la carte)
   const [courierPath, setCourierPath] = useState<LatLng[] | null>(null);
+  const [etaInfo, setEtaInfo] = useState<{ minutes: number; distanceKm: number } | null>(null);
   const handleRoute = (info: { minutes: number; distanceKm: number; geometry?: LatLng[] } | null) => {
     setCourierPath(info?.geometry ?? null);
+    setEtaInfo(info ? { minutes: info.minutes, distanceKm: info.distanceKm } : null);
   };
   const [confirmError, setConfirmError] = useState('');
   const [helpBusy, setHelpBusy] = useState(false);
@@ -294,6 +296,8 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
   const courierName = contact?.courierName || courier?.name || '';
   const courierPhone = contact?.courierPhone || courier?.phone || '';
   const courierPlate = contact?.courierPlate || courier?.plate || '';
+  const courierProfile = delivery.courierId ? state.profiles.find((p) => p.id === delivery.courierId) ?? null : null;
+  const courierAvatar = courierProfile?.avatarUrl ?? null;
   const codeLocked = delivery.codeAttempts >= MAX_CODE_ATTEMPTS &&
     !['livree', 'annulee'].includes(delivery.status);
   const knownStatus = ['en_attente', 'acceptee', 'recuperee', 'en_route', 'a_restituer', 'livree', 'annulee'].includes(statusStr);
@@ -323,6 +327,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           label: courierName ? `Livreur : ${courierName}` : 'Livreur',
           ageLabel: positionAgeLabel(courier?.positionUpdatedAt),
           stale: isPositionStale(courier?.positionUpdatedAt),
+          avatarUrl: courierAvatar,
         }]
       : []),
   ];
@@ -728,8 +733,20 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           route={[delivery.pickup, delivery.dropoff]}
           path={courierPath}
           fitRoute
-          height={Math.min(480, Math.max(340, typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.5) : 400))}
+          height={Math.min(760, Math.max(460, typeof window !== 'undefined' ? Math.round(window.innerHeight * 0.66) : 520))}
         />
+        {etaInfo && ['acceptee', 'recuperee', 'en_route'].includes(delivery.status) && (
+          <div className="gps-hud" aria-live="polite">
+            <div className="gps-hud-chip">
+              <span>Distance restante</span>
+              <b>{etaInfo.distanceKm < 1 ? `${Math.round(etaInfo.distanceKm * 1000)} m` : `${etaInfo.distanceKm.toFixed(1).replace('.', ',')} km`}</b>
+            </div>
+            <div className="gps-hud-chip gps-hud-chip--eta">
+              <span>Temps estimé</span>
+              <b>{etaInfo.minutes} min</b>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Feuille blanche superposée (Screen 3) */}
@@ -770,6 +787,12 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
           <div className="text-sm text-neutral-600 border-t border-neutral-100 pt-3 mt-4">
             <span className="font-bold text-ink">Colis :</span> {delivery.parcelDescription}
           </div>
+          {delivery.parcelPhotoUrl && (
+            <div className="mt-3">
+              <div className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide mb-1.5">Photo du colis</div>
+              <img src={delivery.parcelPhotoUrl} alt="Photo du colis" className="w-full max-h-56 rounded-2xl object-cover border border-neutral-200" />
+            </div>
+          )}
         </div>
       </div>
 
@@ -1173,18 +1196,20 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
       {/* Livreur assigné — carte partenaire façon Screen 3 */}
       {isClient && showCourier && delivery.courierId && (
         courierName || courierPhone ? (
-          <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card flex items-center gap-3">
-            <div className="bg-peach border border-peach-border rounded-full p-3 shrink-0">
-              <Bike className="w-6 h-6 text-brand" />
+          <div className="mk-courier-card bg-white border border-neutral-200/80 rounded-3xl p-4 mt-3.5 shadow-card flex items-center gap-3">
+            <div className="mk-courier-avatar shrink-0">
+              <img src={courierAvatar || '/mascotte.webp'} alt={courierAvatar ? `Photo de ${courierName || 'ton livreur'}` : 'Mascotte SOUTRAMOTOR'} />
             </div>
             <div className="flex-1 min-w-0">
               <div className="font-display font-extrabold text-ink">{courierName || 'Ton livreur'}</div>
-              <div className="mt-0.5">
+              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
                 <CourierVerificationBadge
                   verified={contact?.courierVerified ?? courier?.verified}
                   docsComplete={Boolean(courier?.photoUrl && courier?.idCardUrl && courier?.idCardBackUrl)}
                 />
+                <StatusBadge status={delivery.status} />
               </div>
+              {courierPhone && <div className="text-xs font-bold text-ink mt-1 tabular-nums">{courierPhone}</div>}
               <div className="text-xs text-neutral-500 mt-1">
                 {[courierPlate, contact?.courierZone || courier?.zone, contact?.courierCity || courier?.city]
                   .filter(Boolean).join(' — ')}
@@ -1199,8 +1224,9 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               )}
             </div>
             {courierPhone && (
-              <a href={`tel:${courierPhone}`} className="bg-brand hover:bg-brand-dark text-white rounded-full p-3 shadow-sm shrink-0 transition" aria-label="Appeler le livreur">
+              <a href={`tel:${courierPhone}`} className="bg-brand hover:bg-brand-dark text-white rounded-2xl px-3 py-3 shadow-sm shrink-0 transition flex flex-col items-center gap-0.5" aria-label="Appeler le livreur">
                 <Phone className="w-5 h-5" />
+                <span className="text-[10px] font-extrabold">Appeler</span>
               </a>
             )}
           </div>
@@ -1461,7 +1487,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             <button
               onClick={() => void advance('acceptee')}
               disabled={advanceBusy}
-              className="w-full bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
+              className="mk-action-big w-full bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
             >
               {advanceBusy ? 'Enregistrement…' : '📦 J’ai récupéré le colis'}
             </button>
@@ -1470,7 +1496,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
             <button
               onClick={() => void advance('recuperee')}
               disabled={advanceBusy}
-              className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition"
+              className="mk-action-big w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition"
             >
               {advanceBusy ? 'Enregistrement…' : '🏍️ Je suis en route vers le destinataire'}
             </button>
@@ -1507,7 +1533,7 @@ export default function DeliveryDetail({ deliveryId, back, openDelivery }: { del
               <button
                 onClick={() => void tryComplete()}
                 disabled={code.length !== 6 || completing || codeLocked}
-                className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
+                className="mk-action-big w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full transition"
               >
                 {completing ? 'Vérification du code…' : `Valider la livraison — course de ${formatPrice(delivery.price)}`}
               </button>
