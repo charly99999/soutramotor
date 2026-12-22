@@ -316,13 +316,30 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
       <div className={tab === 'nouvelle' ? '' : 'hidden'}>
         {stage === 'home' && (
           <div className="space-y-4">
-            <div className="mk-hero">
-              <div className="relative z-10 max-w-[62%]">
+            <div className="mk-hero mk-hero--home">
+              <div className="mk-hero-glow" aria-hidden="true" />
+              <div className="relative z-10 max-w-[56%]">
+                <span className="mk-hero-kicker">Livraison moto · Côte d’Ivoire</span>
                 <p className="mk-hero-title">Livraison express<br />de tous vos colis</p>
-                <p className="mk-hero-sub">Partout en Côte d’Ivoire</p>
+                <p className="mk-hero-sub">Partout en Côte d’Ivoire, en quelques minutes.</p>
               </div>
-              <img src="/logo-elephant.webp" alt="" aria-hidden="true" className="mk-hero-art" />
+              <div className="mk-hero-mascot">
+                <img src="/logo-elephant.webp" alt="Mascotte SOUTRAMOTOR" className="mk-hero-art" />
+                <span className="mk-hero-badge">0 % commission</span>
+              </div>
             </div>
+
+            <div className="mk-hero-chips">
+              <span className="mk-chip"><ShieldCheck className="w-3.5 h-3.5" /> Sécurisé</span>
+              <span className="mk-chip"><Rocket className="w-3.5 h-3.5" /> Rapide</span>
+              <span className="mk-chip"><span className="mk-chip-price">2 000 F</span> / mois livreur</span>
+            </div>
+
+            <button type="button" onClick={() => { setQuickParcel({ text: '', n: Date.now() }); setMode('express'); setStage('form'); }} className="mk-cta mk-cta-hero">
+              <span className="mk-cta-icon"><Rocket className="w-5 h-5" /></span>
+              <span className="flex-1 text-left">Commander une livraison</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
 
             {featured && <FeaturedActiveCard delivery={featured} onOpen={() => openDelivery(featured)} />}
 
@@ -359,9 +376,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
               </div>
             </div>
 
-            <button type="button" onClick={() => { setMode('express'); setStage('form'); }} className="mk-cta">
-              Commander une livraison <ArrowRight className="w-5 h-5" />
-            </button>
+
           </div>
         )}
 
@@ -651,7 +666,7 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
   const [parcel, setParcel] = useState('');
   // Service choisi sur l'accueil (Colis express, Repas, Cadeaux…) : remplit la description.
   useEffect(() => {
-    if (prefill && prefill.n) setParcel(prefill.text);
+    if (prefill && prefill.n) { setParcel(prefill.text); setStep(1); }
   }, [prefill?.n]);
   const [recipientMode, setRecipientMode] = useState<'me' | 'other' | null>(null);
   const [recipientName, setRecipientName] = useState('');
@@ -673,6 +688,7 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
   const [error, setError] = useState('');
   const [sending, setSending] = useState(false);
   const submitLock = useRef(false);
+  const [step, setStep] = useState(1);
 
   const programmaticLabel = useRef<{ pickup: string; dropoff: string }>({ pickup: '', dropoff: '' });
   const labelGen = useRef<{ pickup: number; dropoff: number }>({ pickup: 0, dropoff: 0 });
@@ -882,6 +898,22 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
   const canSubmit =
     missing.length === 0 && price !== null && !sending && !distanceLoading && !geocoding && !identical && !distErr;
 
+  const goNext = () => {
+    setError('');
+    if (step === 1) {
+      if (!pickup || !dropoff) return setError('Choisis le départ et la destination.');
+      if (identical) return setError('Le départ et la destination sont au même endroit : corrige l’une des deux adresses.');
+      if (distErr) return setError(distErr);
+      if (distanceLoading || geocoding) return setError('Le prix est encore en cours de calcul : patiente une seconde.');
+      setStep(2);
+      return;
+    }
+    if (!parcel.trim()) return setError('Dis ce qu’il faut livrer (ex. documents, repas, petit carton).');
+    if (recipientMode === null) return setError('Choisis qui reçoit le colis : « Pour moi » ou « Autre personne ».');
+    if (!recipientName.trim() || !recipientPhone.trim()) return setError('Renseigne le nom et le téléphone du destinataire.');
+    setStep(3);
+  };
+
   const submit = async () => {
     if (sending || submitLock.current) return;
     if (identical) return setError('Le départ et la destination sont au même endroit (moins de 200 m) : corrige l’une des deux adresses.');
@@ -942,7 +974,7 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
       statusError={dispatchStatusError}
       onRefresh={() => { void refreshDispatchStatus(); }}
       onOpen={() => onCreated(currentCreated)}
-      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); }}
+      onNew={() => { resetCreateDeliveryFingerprint(); setCreated(null); setStep(1); }}
     />;
   }
   return (
@@ -969,7 +1001,21 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
         </div>
       </div>
 
+      <div className="mk-steps" aria-label="Étapes de la commande">
+        {[
+          { n: 1, label: 'Trajet' },
+          { n: 2, label: 'Colis' },
+          { n: 3, label: 'Prix' },
+        ].map(({ n, label }) => (
+          <div key={n} className={`mk-step ${step === n ? 'is-active' : ''} ${step > n ? 'is-done' : ''}`}>
+            <span className="mk-step-dot">{step > n ? '✓' : n}</span>
+            <span>{label}</span>
+          </div>
+        ))}
+      </div>
+
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-4">
+        <div className={step === 1 ? 'space-y-4' : 'hidden'}>
         <div>
           <label className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Ville</label>
           <div className="flex flex-wrap gap-1.5 mt-1.5">
@@ -1072,11 +1118,14 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
                 else setDropoffLabel(label);
               });
             }}
-            height={200}
+            height={260}
           />
           <p className="text-[11px] text-neutral-400 mt-1.5">Touchez la carte pour placer un point, ou glissez les marqueurs pour les ajuster.</p>
         </div>
 
+        </div>
+
+        <div className={step === 2 ? 'space-y-4' : 'hidden'}>
         <div>
           <input
             value={parcel} maxLength={300}
@@ -1108,7 +1157,47 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
           onChange={setSpeed}
           calculating={distanceLoading || Boolean(geocoding)}
         />
+        </div>
       </div>
+
+      {step < 3 && (
+        <div className="flex items-center gap-2">
+          {step > 1 && (
+            <button type="button" onClick={() => { setError(''); setStep(step - 1); }} className="px-4 py-3.5 rounded-full bg-white border border-neutral-200 text-ink font-bold text-sm">
+              Retour
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => goNext()}
+            className="flex-1 flex items-center justify-center gap-2 bg-ink hover:bg-neutral-800 text-white font-display font-extrabold text-sm py-3.5 px-5 rounded-full shadow-lg transition"
+          >
+            {step === 1 ? 'Continuer — le colis' : 'Continuer — le prix'} <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+      {error && step < 3 && <p className="text-red-600 text-sm font-semibold">{error}</p>}
+
+      <div className={step === 3 ? 'space-y-4' : 'hidden'}>
+        <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-neutral-500 uppercase tracking-wide">
+            <Package className="w-4 h-4 text-brand" /> Récapitulatif
+          </div>
+          <div className="flex items-start gap-2 text-sm">
+            <span className="w-6 h-6 rounded-full bg-ink text-white flex items-center justify-center text-[11px] font-bold shrink-0">A</span>
+            <div className="min-w-0"><div className="text-[11px] text-neutral-400 font-semibold">Départ</div><div className="font-bold text-ink break-words">{pickupLabel || 'Non renseigné'}</div></div>
+          </div>
+          <div className="flex items-start gap-2 text-sm">
+            <span className="w-6 h-6 rounded-full bg-brand text-white flex items-center justify-center text-[11px] font-bold shrink-0">B</span>
+            <div className="min-w-0"><div className="text-[11px] text-neutral-400 font-semibold">Destination</div><div className="font-bold text-ink break-words">{dropoffLabel || 'Non renseignée'}</div></div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 border-t border-neutral-100 pt-3 text-xs">
+            <div className="bg-canvas rounded-2xl p-3"><div className="text-neutral-400 font-semibold">Colis</div><div className="font-bold text-ink mt-0.5 break-words">{parcel || '—'}</div></div>
+            <div className="bg-canvas rounded-2xl p-3"><div className="text-neutral-400 font-semibold">Destinataire</div><div className="font-bold text-ink mt-0.5 break-words">{recipientName || '—'}</div></div>
+            <div className="bg-canvas rounded-2xl p-3"><div className="text-neutral-400 font-semibold">Distance</div><div className="font-bold text-ink mt-0.5 tabular-nums">{distanceKm !== null ? `${distanceKm.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} km` : '—'}</div></div>
+            <div className="bg-canvas rounded-2xl p-3"><div className="text-neutral-400 font-semibold">Tarif estimé</div><div className="font-extrabold text-brand mt-0.5 tabular-nums">{price !== null ? formatPrice(price) : 'Calcul…'}</div></div>
+          </div>
+        </div>
 
       {distErr && (
         <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5">
@@ -1143,6 +1232,7 @@ function ExpressRequestForm({ onCreated, prefill }: { onCreated: (d: Delivery) =
       <p className="text-[11px] text-neutral-400 text-center">
         Un code de confirmation à 6 chiffres sécurisera la remise du colis au destinataire.
       </p>
+      </div>
     </div>
   );
 }
