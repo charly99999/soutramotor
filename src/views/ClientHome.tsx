@@ -871,15 +871,26 @@ function ExpressRequestForm({ onCreated }: { onCreated: (d: Delivery) => void })
   }
   return (
     <div className="space-y-4">
-      <div className="bg-ink rounded-3xl p-5 shadow-card">
-        <p className="font-display text-white font-extrabold flex items-center gap-2">
-          <Rocket className="w-5 h-5 text-brand" /> Je cherche un livreur
-        </p>
-        <p className="text-neutral-400 text-xs mt-1.5 leading-relaxed">
-          Indique où tu es et où la livraison doit arriver : ta demande est proposée
-          d’abord aux livreurs abonnés en ligne les plus proches de toi, puis élargie
-          si besoin. Le livreur qui accepte vient vers toi et t’appelle.
-        </p>
+      <div className="y-express-hero">
+        <img
+          src="/logo-elephant.webp"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-6 -bottom-8 w-40 h-40 rounded-full object-cover opacity-90 ring-4 ring-white/15"
+        />
+        <div className="relative pr-24">
+          <p className="font-display text-white font-extrabold text-lg flex items-center gap-2">
+            <Rocket className="w-5 h-5 text-white shrink-0" /> Livraison express
+          </p>
+          <p className="text-white text-xs font-semibold mt-1 leading-snug">
+            De tous vos colis, partout en Côte d’Ivoire.
+          </p>
+          <p className="text-white/85 text-[11px] mt-1.5 leading-relaxed">
+            Indique où tu es et où la livraison doit arriver : ta demande est proposée
+            d’abord aux livreurs abonnés en ligne les plus proches de toi, puis élargie
+            si besoin. Le livreur qui accepte vient vers toi et t’appelle.
+          </p>
+        </div>
       </div>
 
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-4">
