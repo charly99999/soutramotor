@@ -5,6 +5,7 @@ import App from './App';
 import './index.css';
 import './styles/premium2026.css';
 import './styles/yango2026.css';
+import './styles/mockup2026.css';
 
 // Service worker PWA : mises à jour automatiques de la coquille de l'app
 // (les données, elles, viennent de Supabase en temps réel).
