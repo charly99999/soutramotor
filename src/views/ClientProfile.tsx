@@ -26,7 +26,7 @@ function errText(e: unknown): string {
 
 // ─── Profil client complet (lot V4) ──────────────────────────────────────────
 
-type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal';
+export type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal';
 
 const NOTIF_KEY = 'soutramotor.notifications';
 
@@ -179,9 +179,12 @@ const FAQ: { q: string; a: string }[] = [
   },
 ];
 
-export default function ClientProfile({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
+export default function ClientProfile({ openDelivery, initialSection, sectionNonce }: { openDelivery: (d: Delivery) => void; initialSection?: Section; sectionNonce?: number }) {
   const { state, currentProfile, logout } = useStore();
   const [section, setSection] = useState<Section>('menu');
+  useEffect(() => {
+    if (initialSection && sectionNonce) setSection(initialSection);
+  }, [initialSection, sectionNonce]);
   void state;
 
   if (!currentProfile) return null;
