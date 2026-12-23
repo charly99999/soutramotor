@@ -1,1653 +1,1653 @@
-iiiiii { iiiiiiiii, iiiiiii, iiiiii, iiiiiiii } iiii iiiiiii;
-iiiiii {
-  iiiiiiiii, iiii, iiii, iiiiiiiii, iiiiiiiii, iiiiii, iiiiiiiiiiii, iiiii, iiiiiiii,
-  iiiiiiiiii, iiii, iiiiiiii, iiiiiiii, iiiiii, iiii, iiiiii, iiiiii, iiii, iiiiiiii,
-  iiiiiiiiiii, iiii, iiiiii, iiiiii,
-} iiii iiiiiiiiiiiiii;
-iiiiii { iiiiiiii, iiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiiiii } iiii iii/iiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiii, iiiiiiiiiiiiiiiiiii } iiii iii/iii/iiiii;
-iiiiii iiiiiiiiiiiiiiiiii iiii iii/iiiiiiiiii/iiiiiiiiiiiiiiiiiii;
-iiiiii iiii { iiiiiiiiiiii, iiiiiiii } iiii iii/iiiiii;
-iiiiii iiiiiiiiiiiii iiii iii/iiiiiiiiii/iiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiii } iiii iii/iiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiii } iiii iii/iii/iiii;
-iiiiii { iiiiiiiiiiiiiiii, iiiiiiiiiiiii } iiii ii/iiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiii, iiiiiiii, iiiiiiiiiiiiii } iiii iii/iii/iiiiiiiii;
-iiiiii { iiiiii } iiii iii/iiiii;
-iiiiii { iiiiiiiiiii, iiiiiiiiii, iiiii, iiiiiiiiiii } iiii iii/iiiiiiiiii/iii;
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowLeft, Bell, Bike, Briefcase, Building2, Camera, ChevronRight, Clock, FileText,
+  HelpCircle, Home, KeyRound, LifeBuoy, LogOut, Mail, MapPin, Pencil, Plus, Settings,
+  ShieldCheck, Star, Trash2, Wallet,
+} from 'lucide-react';
+import { useStore, formatPrice, formatDate, formatDateTime } from '../store';
+import { enablePushNotifications, pushPlatform, unregisterPushToken } from '../lib/push';
+import NotificationCenter from '../components/NotificationCenter';
+import type { AddressLabel, Delivery } from '../types';
+import AssistantChat from '../components/AssistantChat';
+import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
+import { geocodeAddressDetailed } from '../lib/geo';
+import { GeminiDisclosure, fileToDataUrl } from './CourierHome';
+import { frenchServerError, supabase, syntheticEmail } from '../lib/supabase';
+import { CITIES } from '../data';
+import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
 
-// iiiiiiiiiiiiiiiiiiiiiiii @iiiiiiiiiiiiiiiii/iiiiiiiiiiiiiii
-iiii iiiiii = iiiiii<iiiiii, iii>;
-iiiiiiii iiiiiiiii: iiiiiiii: iiiiii {
-  ii iiii iiiiii iiiiiii iiiiiiiiii;
-  ii iiiiiii i === iiiiiiiii iiiiii iiiiiiiiiiiiiiiiiii, ii;
-  iiiii i = i ii iiiiii;
-  iiiiii iiiiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiii ?? iiiiiiiii ?? ii;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyRow = Record<string, any>;
+function errText(e: unknown): string {
+  if (!e) return 'Erreur inconnue.';
+  if (typeof e === 'string') return frenchServerError(e, e);
+  const o = e as AnyRow;
+  return frenchServerError(o.message ?? o.error_description ?? o.details ?? e);
 }
 
-/ii iiiiiiiiiiiii ii iiiii ii iiiiii ii iiiiÃ© iiiÃiii ii ii iiiiiiiii ii iiiii i/
-iiiii iiiiiiii iiiiiiiiiiiiiiiiiiiiiiii: iiiii: iiiiiii<iiiiii> {
-  ii iiiiiiiiiiiiiiiiiiiiiiiiiiiii/iii iiiii iii iiiiiiiiiiiiiiiii iii iiiiiiii;
-  ii iiiiiiiiii > i i iiii i iiiii iiiii iii iiiiiiiiiiii iiii iiiiii ii ii iiiiiiiiiii;
-  iiiii iiiiiii = iiiii iii iiiiiii<iiiiii>iiiiiiiii, iiiiiii => {
-    iiiii iiiiii = iii iiiiiiiiiiii;
-    iiiiiiiiiiiii = ii => iiiiiiiiiiiiiiiiiiiiiiiiiiii || iiii;
-    iiiiiiiiiiiiii = ii => iiiiiiiiii iiiiiiiiiiiiii ii iâiiiii iiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiii;
-  }i;
-  iiiii iii = iiiii iii iiiiiii<iiiiiiiiiiiiiiii>iiiiiiiii, iiiiiii => {
-    iiiii iiiii = iii iiiiiii;
-    iiiiiiiiiiii = ii => iiiiiiiiiiiiii;
-    iiiiiiiiiiiii = ii => iiiiiiiiii iiiiiiiiiiii iiiiiiiiii iiiiiiiiii iii iiiii iiiiiiiii;
-    iiiiiiiii = iiiiiii;
-  }i;
-  iiiii iiii = iii;
-  iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiiiiiiiiii = iiii;
-  iiiiiiiiiiiii = iiii;
-  iiiii iii = iiiiiiiiiiiiiiiiiiiiiii;
-  ii iiiiii iiiii iii iiiiiiiiiiiiiii iiiii iiiiiiiiiiii iii ii iÃ©iÃ©iiiiiiii;
-  iiiii iiii = iiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii;
-  iiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiii i iiiii / i, iiiiiiiiiiiiiiiiii i iiiii / i, iiii, iiii, i, i, iiii, iiiii;
-  iiiii iii = iiiiiiiiiiiiiiiiiiiiiii/iiiii, iiiii;
-  ii iiiiiiiiiii > iiiiiii iiiii iii iiiiiiiiiiii iiii iiiiii iiiÃ¨i iiiiiiiiiiii iiiiiiiiii iii iiiii iiiiiiii;
-  iiiiii iii;
+/** Redimensionne la photo de profil en carré 320×320 et la compresse en JPEG. */
+async function fileToAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choisissez une image.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Image trop lourde (8 Mo maximum).');
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Lecture de l’image impossible.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Image illisible. Choisissez une autre photo.'));
+    image.src = dataUrl;
+  });
+  const size = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Retouche image indisponible sur ce téléphone.');
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+  const out = canvas.toDataURL('image/jpeg', 0.82);
+  if (out.length > 400000) throw new Error('Photo trop lourde après compression. Choisissez une autre image.');
+  return out;
 }
 
-// âââ iiiiii iiiiii iiiiiii iiii iii ââââââââââââââââââââââââââââââââââââââââââ
+// ─── Profil client complet (lot V4) ──────────────────────────────────────────
 
-iiiiii iiii iiiiiii = iiiiii | iiiiiiiiiiii | iiiiiiiiii | iiiiiiiiiiii | iiiiiiiiiiii | iiiiiiiiiiii | iiiiiiiiii | iiiiiiiii | iiiiiii | iiiiiiiiiiiiiii | iiiiiiiiiiiiii | iiiiiiiiiiiiii;
+export type Section = 'menu' | 'historique' | 'adresses' | 'assistance' | 'entreprise' | 'parametres' | 'securite' | 'livreur' | 'legal' | 'notifications' | 'portefeuille' | 'transactions';
 
-iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiii;
+const NOTIF_KEY = 'soutramotor.notifications';
 
-iiiiii iiiiiiii iiiiiiiiiiiiiiiiiiiiiiii: iiiiiii {
-  ii iiiiiii iiiiii === iiiiiiiiiiii iiiiii iiiii;
-  ii iiiiiiiiiiiiiii === iiiiiiiiii iiiiii iiii;
-  iiiiii iiiiiiiiiiiiii ii iiiiii;
+export function notificationsSupported(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (pushPlatform() === 'android') return true;
+  return 'Notification' in window;
 }
-iiiiii iiiiiiii iiiiiiiiiiiiiiiiiiiiii: iiiiiii {
-  ii iiiiiii iiiiii === iiiiiiiiiiii iiiiii iiiii;
-  ii iiiiiiiiiiiiiii === iiiiiiiiii {
-    iii { iiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii; } iiiii { iiiiii iiiii; }
+export function notificationsEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (pushPlatform() === 'android') {
+    try { return Boolean(window.localStorage.getItem('soutra-push-token')); } catch { return false; }
   }
-  ii iiiiiiiiiiiiiiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiii iiiiii iiiii;
-  iii { iiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiii; } iiiii { iiiiii iiiii; }
+  if (!notificationsSupported() || Notification.permission !== 'granted') return false;
+  try { return window.localStorage.getItem(NOTIF_KEY) === 'on'; } catch { return false; }
 }
-iiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiii: iiiiii, iiii: iiiiii, iii = iiiiiiiiiiiiii {
-  ii iiiiiiiiiiiiiii === iiiiiiiii || iiiiiiiiiiiiiiiiiiiiiiii iiiiii;
-  iii {
-    iiiii i = iii iiiiiiiiiiiiiiiiii, { iiii, iiii: i/iiiii/iiiiiiiiiiiii, iii }i;
-    iiiiiiiii = ii => { iiiiiiiiiiiiii; iiiiiiiii; };
-  } iiiii { /i iiiiiiiiii iii iiiiii iiiiiÃ© ii iiiiiiiiii : ii iiiiiiiii iii i/ }
+function showBrowserNotification(title: string, body: string, tag = 'soutramotor') {
+  if (pushPlatform() === 'android' || !notificationsEnabled()) return;
+  try {
+    const n = new Notification(title, { body, icon: '/icons/icon-192.png', tag });
+    n.onclick = () => { window.focus(); n.close(); };
+  } catch { /* navigateur qui refuse malgré la permission : on n'insiste pas */ }
 }
 
-/ii iiiiiiiii iii iiiiiiiiiii ii iiiiii ii iii iiiiiiiiii ii iiiiiiii i/
-iiiiii iiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiii {
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiiiiiiii;
-  iiii iiiiiiii = {
-    iiiiii: iiiiii;
-    iiiiiiiiiiiiiiiiiiiiii: iiiiii | iiii;
-    iiiiiiiiiiiiiiiiiiiiii: iiiiii | iiii;
-    iiiiiiiiiiiiiiiiiii: iiiiii | iiii;
-    iiiiiiiiiiii: iiiiii;
+/** Surveille les changements de statut de MES livraisons et notifie. */
+export function useDeliveryNotifications() {
+  const { state, currentProfile } = useStore();
+  type Snapshot = {
+    status: string;
+    restitutionRequestedAt: string | null;
+    restitutionConfirmedAt: string | null;
+    codeHelpRequestedAt: string | null;
+    codeAttempts: number;
   };
-  iiiii iiiiiii = iiiiii<iii<iiiiii, iiiiiiii> | iiii>iiiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiiiii iiiiii;
-    iiiii iiii = iiiiiiiiiiiiiiiiiiiiiiii
-      iii => iiiiiiiiii === iiiiiiiiiiiiiiiii || iiiiiiiiiii === iiiiiiiiiiiiiiiii,
-    i;
-    iiiii iiii = iiiiiiiiiiiiiii;
-    ii iiiiii {
-      iii iiiiii i ii iiiii {
-        iiiii iiiiii = iiiiiiiiiiiiii;
-        ii iiiiiiiii iiiiiiii;
-        iiiii iiiiiiii = iiiiiiiiii === iiiiiiiiiiiiiiiii;
-        iii iiiiiiiiiiiiii = iiiii;
-        ii iiiiiiiiiiiiii i== iiiiiiiii {
-          iiiii iiiiiiii: iiiiii<iiiiii, [iiiiii, iiiiii]> = {
-            iiiiiiii: [iðï¸ iiiiiii iiiiiÃ© ii, `iiiii iiiiiiiii iiii ${iiiiiiiiiiiiii} i Ã©iÃ© iiiiiiÃ©ii`],
-            iiiiiiiii: [ið¦ iiiii iÃ©iiiÃ©iÃ©i, iii iiiiiii i iÃ©iiiÃ©iÃ© iiiii iiiiiii],
-            iiiiiiii: [ið iiiiiii ii iiiiii, `iiiiiiiii ${iiiiiiiiiiiiii}i iiiiiiiii iii ii iiiiii`],
-            iiiiii: [iâ iiiiiiiii iiiiiiÃ©ii, iiiiii iiiii i Ã©iÃ© iiiiii iiiii ii],
-            iiiiiii: [iâ ï¸ iiiiiiiii iiiiiÃ©ii, iiiiii iiiiiii i Ã©iÃ© iiiiiÃ©i ii iiiiiiÃ©i â iiiiii iâiiiiiiiiiii iiii iiiiii],
-            iiiiiii: [iâ iiiiiii iiiiiÃ©ii, iiiiii iiiiiii iâi iiiiiiÃ© Ã  iiiii : iiiiii ii iiiiiiiii iiii ii iiiiiiii ii iiii ii iiiiiiiiiii],
-            iiiiiiiiiii: [iâ©ï¸ iiiiiiiiiii iiiiiiiiiÃ©ii, iii iiiiiiiiiii ii iiiii iii iiiiiiiiiÃ©i iiii iâiiiiiiiiiiii iiiiii ii iiiiiiiii iiii iiiiii ii iiiiiii],
+  const prevRef = useRef<Map<string, Snapshot> | null>(null);
+  useEffect(() => {
+    if (!currentProfile) return;
+    const mine = state.deliveries.filter(
+      (d) => d.clientId === currentProfile.id || d.courierId === currentProfile.id,
+    );
+    const prev = prevRef.current;
+    if (prev) {
+      for (const d of mine) {
+        const before = prev.get(d.id);
+        if (!before) continue;
+        const isClient = d.clientId === currentProfile.id;
+        let statusNotified = false;
+        if (before.status !== d.status) {
+          const messages: Record<string, [string, string]> = {
+            acceptee: ['🏍️ Livreur trouvé !', `Votre livraison vers ${d.dropoffLabel} a été acceptée.`],
+            recuperee: ['📦 Colis récupéré', 'Le livreur a récupéré votre colis.'],
+            en_route: ['🚀 Livreur en route', `Direction ${d.dropoffLabel}. Suivez-le sur la carte.`],
+            livree: ['✅ Livraison terminée', 'Votre colis a été remis. Merci !'],
+            annulee: ['⚠️ Livraison annulée', 'Votre demande a été annulée ou relancée — ouvrez l’application pour voir.'],
+            expiree: ['⌛ Demande expirée', 'Aucun livreur n’a accepté à temps : ouvrez la livraison pour la relancer si vous le souhaitez.'],
+            a_restituer: ['↩️ Restitution enregistrée', 'La restitution du colis est enregistrée dans l’application. Ouvrez la livraison pour suivre la suite.'],
           };
-          iiiii i = iiiiiiii[iiiiiiii];
-          ii iii {
-            iiiiiiiiiiiiiiiiiiiiiiiii[i], i[i], `iiiiiiiiiiii${iiii}iiiiiiii${iiiiiiii}`i;
-            iiiiiiiiiiiiii = iiii;
+          const m = messages[d.status];
+          if (m) {
+            showBrowserNotification(m[0], m[1], `soutramotor-${d.id}-status-${d.status}`);
+            statusNotified = true;
           }
         }
-        ii iiiiiiiii && iiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiii
-          && iiiiiiiiiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiiiiiiiiiiiiiiii {
-          iiiiiiiiiiiiiiiiiiiiiiii
-            iâ©ï¸ iiiiiiiiiii iiiiiiÃ©ii,
-            iii iiiiiii ii iiiiiiiiiii iii iiiiiiiiiÃ©i iiii iâiiiiiiiiiiii iiiiii ii iiiiiiiii iiii iiii ii iiiii ii ii iiiiiii,
-            `iiiiiiiiiiii${iiii}iiiiiiiiiiiiiiiiiiiiii`,
-          i;
+        if (isClient && !statusNotified && d.restitutionRequestedAt
+          && before.restitutionRequestedAt !== d.restitutionRequestedAt) {
+          showBrowserNotification(
+            '↩️ Restitution demandée',
+            'La demande de restitution est enregistrée dans l’application. Ouvrez la livraison pour voir le motif et la suite.',
+            `soutramotor-${d.id}-restitution-requested`,
+          );
         }
-        ii iiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiii
-          && iiiiiiiiiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiiiiiiiiiiiiiiii {
-          iiiiiiiiiiiiiiiiiiiiiiii
-            iâ©ï¸ iiiii iiiiiiiÃ©i,
-            iii iiiiiii i iiiiiiiÃ© iiii iâiiiiiiiiiii iiiii iiiiiiiÃ© ii iiiiii iiiiii ii iiiiiiiii iiii iÃ©iiiiiiii,
-            `iiiiiiiiiiii${iiii}iiiiiiiiiiiiiiiiiiiiii`,
-          i;
+        if (isClient && d.restitutionConfirmedAt
+          && before.restitutionConfirmedAt !== d.restitutionConfirmedAt) {
+          showBrowserNotification(
+            '↩️ Colis rapporté',
+            'Le livreur a confirmé dans l’application avoir rapporté le colis. Ouvrez la livraison pour vérifier.',
+            `soutramotor-${d.id}-restitution-confirmed`,
+          );
         }
-        ii iiiiiiiii && iiiiiiiiiiiiiiiiiiiii
-          && iiiiiiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiiiiiiiiiiiii {
-          iiiiiiiiiiiiiiiiiiiiiiii
-            ið iiiiiÃ¨ii ii iiii iiiiiiÃ©i,
-            iii iiiiiii i iiiiiiiiiÃ© ii iiiiiÃ¨ii ii iiii iiii iâiiiiiiiiiiii iiiiii ii iiiiiiiii : iiiii iiii Ã  i iiiiiiii i iii iiiiiiiii,
-            `iiiiiiiiiiii${iiii}iiiiiiiiiii${iiiiiiiiiiiiiiiiiiiii}`,
-          i;
+        if (isClient && d.codeHelpRequestedAt
+          && before.codeHelpRequestedAt !== d.codeHelpRequestedAt) {
+          showBrowserNotification(
+            '🔑 Problème de code signalé',
+            'Le livreur a enregistré un problème de code dans l’application. Ouvrez la livraison : votre code à 6 chiffres y est visible.',
+            `soutramotor-${d.id}-code-help-${d.codeHelpRequestedAt}`,
+          );
         }
-        ii iiiiiiiii && iiiiiiiiiiiiiiiiiii < i && iiiiiiiiiiiiii >= ii {
-          iiiiiiiiiiiiiiiiiiiiiiii
-            ið iiii iiiiiÃ©i,
-            iii iiiiii ii iiii iii iiiiiÃ©i iiiÃ¨i i iiiii iiiiiiiiiii iiiiii ii iiiiiiiii iiii ii iÃ©iiiiiiiiiii ii ii iiiiiiiiiiii iii iiii iÃ ii,
-            `iiiiiiiiiiii${iiii}iiiiiiiiiiiii`,
-          i;
+        if (isClient && before.codeAttempts < 5 && d.codeAttempts >= 5) {
+          showBrowserNotification(
+            '🔒 Code bloqué',
+            'La saisie du code est bloquée après 5 codes incorrects. Ouvrez la livraison pour la déverrouiller si le destinataire est bien là.',
+            `soutramotor-${d.id}-code-blocked`,
+          );
         }
       }
     }
-    iiiiiiiiiiiiiii = iii iiiiiiiiiiiiiiii => [iiii, {
-      iiiiii: iiiiiiii,
-      iiiiiiiiiiiiiiiiiiiiii: iiiiiiiiiiiiiiiiiiiiiiii,
-      iiiiiiiiiiiiiiiiiiiiii: iiiiiiiiiiiiiiiiiiiiiiii,
-      iiiiiiiiiiiiiiiiiii: iiiiiiiiiiiiiiiiiiiii,
-      iiiiiiiiiiii: iiiiiiiiiiiiii,
-    }]ii;
-  }, [iiiiiiiiiiiiiiii, iiiiiiiiiiiiii]i;
+    prevRef.current = new Map(mine.map((d) => [d.id, {
+      status: d.status,
+      restitutionRequestedAt: d.restitutionRequestedAt,
+      restitutionConfirmedAt: d.restitutionConfirmedAt,
+      codeHelpRequestedAt: d.codeHelpRequestedAt,
+      codeAttempts: d.codeAttempts,
+    }]));
+  }, [state.deliveries, currentProfile]);
 }
 
-iiiii iiiiiiiiiiiiiiiii = [
-  { iiiii: iiiiiiii, iiiii: iiiiiiiiii ii iiiiiii },
-  { iiiii: iiiiii, iiiii: iiiiiiÃ¨ii iiii ii iiii ii iiiiiiiiiiiii },
-  { iiiii: iiiiiii, iiiii: iiiiii iiiii ii iiÃ®iÃ©i },
-  { iiiii: iiiiiiiiiiiiii, iiiii: iiiiiiiiiiiii ii iiiiiiii },
-  { iiiii: iiiiiiiiii, iiiii: iiiiiiiii ii iiiiiiii / iiiii },
-  { iiiii: iiiiiii, iiiii: iiiiii iiiiiÃ¨iii },
+const REPORT_CATEGORIES = [
+  { value: 'retard', label: 'Livraison en retard' },
+  { value: 'code', label: 'Problème avec le code de confirmation' },
+  { value: 'colis', label: 'Colis perdu ou abîmé' },
+  { value: 'comportement', label: 'Comportement du livreur' },
+  { value: 'paiement', label: 'Question de paiement / prix' },
+  { value: 'autre', label: 'Autre problème' },
 ];
 
-iiiii iii: { i: iiiiii; i: iiiiii }[] = [
+const FAQ: { q: string; a: string }[] = [
   {
-    i: iiiiiiii iiiiiiiiii iiiiiiiiiii ?i,
-    i: iiiii iiÃ©ii iii iiiiiii ii iiiiiiiii iiiiii ii iiiiiii, iiiiiiiiiii, iiiiii : ii iiii iiiii iii iiiiiiÃ© iiiiiiiiiiiiiii ii iiiiiiÃ© iiiii iiiiiiiiiiiii ii iiiiiii iiiiiÃ© iiiiiii iiiii iiiiiii, iÃ©iiiÃ¨ii ii iiiii ii iiii iiiiii ii iiiiiiii iii ii iiiii iiiii ii iiiiiii iii iii iii ii iii iâiiiÃªii, iâiiiiiiiiiii ii iii ii iiii iâiiiiiiii iii iiiiiiiiiii,
+    q: 'Comment fonctionne SOUTRAMOTOR ?',
+    a: 'Vous créez une demande de livraison (point de retrait, destination, colis) : le prix final est calculé automatiquement et affiché avant confirmation. Un livreur abonné accepte votre demande, récupère le colis et vous suivez sa position sur la carte quand il partage son GPS (si le GPS s’arrête, l’application le dit au lieu d’inventer une position).',
   },
   {
-    i: iÃ iiii iiii ii iiii ii iiiiiiiiiiii Ã  i iiiiiiii ?i,
-    i: iiâiii ii iiiiii ii iiiiiiiiii iiiii iiii iiiiiii iii iiiiiii, iâiiiiiiiiiii iÃ©iÃ¨ii ii iiii : iiiiiiiiiiiiii ii iiiiiiiiiiiii ii iiiiiii iiii ii iiiiii Ã  ii iiiiii iiii iiÃ´iiiii ii iiiiiii iiii ii iiii iii iiiii iiiiiiiiiiii ii iÃ©iiiiiiii, ii iiiiiiiii iâiii iii iiiiiiÃ©iÃ©i iiiii iiiiiiÃ©iii,
+    q: 'À quoi sert le code de confirmation à 6 chiffres ?',
+    a: 'C’est la preuve de livraison. Quand vous publiez une demande, l’application génère un code : communiquez-le au destinataire. Le livreur doit le saisir à la remise pour clôturer la course. Sans ce code (ou votre confirmation de réception), la livraison n’est pas considérée comme terminée.',
   },
   {
-    i: iii iiiiiiiiiiii i iiiii ii iiii, iii iiiii ?i,
-    i: iii iiii iiiii iiiiiii iiii ii iÃ©iiii ii iiiii iiiiiiiii iiii iiâiiii iâiii iii iiiiiiÃ©i iii iii iiiiiÃ© iiiÃ¨i ii iiiiiiiiiii ii ii iiiiii iii iiiiiÃ©i iiiÃ¨i i iiiii iiiiiiiiii, iiii iiiiii ii iÃ©iiiiiiiiiii iiiiii ii iÃ©iiiii iii iiii ii iiiii iÃ©iiiÃ©iÃ© iii ii iiiiiii, iiii iiiiii iiiii iiiiiiiii ii iÃ©iiiiiii iiiiiiÃªii ii ii iiiii iii iiiiiÃ©ii,
+    q: 'Le destinataire a perdu le code, que faire ?',
+    a: 'Le code reste visible dans le détail de votre livraison tant qu’elle n’est pas terminée (il est masqué après la livraison). Si la saisie est bloquée après 5 codes incorrects, vous pouvez la déverrouiller depuis le détail. Une fois le colis récupéré par le livreur, vous pouvez aussi confirmer la réception vous-même si le colis est arrivé.',
   },
   {
-    i: iiiiiiii iiiiiiii ii iiiii iiii ii iiiiiiiiiiii ?i,
-    i: iiiii ii iÃ©iiii iâiii iiiiiiiii ii iiiii, iiiiiii Â« iiiiiiii ii iiiii Â» : ii iiiiiiiiiiii iiÃ§iii ii iiii iiiiiiii iii iiiiiii, iiii iiiiii, ii iiiiii ii ii iiiiiiiii ii ii iiiiiiii ii iiiiiii iiiii ii iiiiiii iii iiiii,
+    q: 'Comment partager le suivi avec le destinataire ?',
+    a: 'Dans le détail d’une livraison en cours, touchez « Partager le suivi » : le destinataire reçoit un lien WhatsApp qui affiche, sans compte, le statut de la livraison et la position du livreur quand il partage son GPS.',
   },
   {
-    i: iiii ii iiiiiiiiii ii ii iiiiiii iiiiii ii iiiiii ?i,
-    i: iiiiii iiiiiii iiiiii iiiiiiiiiiiiiii ii iiiiiii iiii ii iiiii Â« iiiiiiiii iiiiiiiiiii Â» : iiii iii iiiiiiÃ©i ii iiiiiii iii iiiiiiiii iâiiiiiiiiii iii iiiiiÃ©i iiii ii iiiiii ii iiiiiii ii iiiiii iii iiiii Ã©iiiiiii,
+    q: 'Que se passe-t-il si un livreur annule ma course ?',
+    a: 'Votre demande repart automatiquement en attente avec le badge « Livraison prioritaire » : elle est proposée en premier aux livreurs. L’annulation est comptée dans le profil du livreur et suivie par notre équipe.',
   },
   {
-    i: iiiiiiii iiÃ»ii iii iiiiiiiii ?i,
-    i: iii iiii iii iiiÃ© iii iâiiiiiiiiiii iiiii ii iiiiiiii, iiiiiii iii i ii iiiiiiii ii iii i ii iiiiiiii ii iiii iiiii iii iiiiiiÃ© iiiii ii iiiiiiiiiii : iâiii iiiii iii iiii iiiiiiiiiÃ©, ii ii iiiiii iiii iiiiiiii iii % ii iiii iiiiiii ii iiiiiii : iiiiiiiiiii ii iiiii iiiiii iiiiiiiiiiii,
+    q: 'Combien coûte une livraison ?',
+    a: 'Le prix est fixé par l’application selon la distance, minimum 800 F en standard (1 200 F en urgent). Le prix final est affiché avant la publication : c’est celui qui sera enregistré, il ne change plus ensuite. 100 % du prix revient au livreur : SOUTRAMOTOR ne prend aucune commission.',
   },
   {
-    i: iiiiiiii iiiiiii iiiiiii ?i,
-    i: iiiii ii iÃªii iiiiii : iiiiii Â« iiiiiii iiiiiii Â» iiii iiiii iiiiii ii iiiiiÃ©iii iiiii iiiiiii iiiiiii, iiiii, iiii, iiiii, iiÃ¨ii iâiiiiiiiÃ© iiiii + iiiiiii ii iÃ©iiiiiiiiii iii iiiiiiiiiii iÃ¨i iâiiiii ; iiiii iiiiiiii iâiii iiiiiiÃ© iiiii iiiiiiiiiii iii iiii ii iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iiiiiiÃ©, iiiiiii iâiiiiiiiiii ii i iii i/iiii iiii iiiiiiii iii iiiiiii, iiii iiiiii iiiiiiiiiiii,
+    q: 'Comment devenir livreur ?',
+    a: 'Avec ce même compte : ouvrez « Devenir livreur » dans votre profil et complétez votre dossier (plaque, ville, zone, photo, pièce d’identité recto + verso). La vérification est automatique dès l’envoi ; aucun paiement n’est demandé avant validation. Une fois le badge « identité vérifiée » accordé, activez l’abonnement de 2 000 F/mois pour accepter des courses, sans aucune commission.',
   },
   {
-    i: iii iiiiiÃ¨ii iiii iii iiiiiiiii ?i,
-    i: iiiiiiiii Â« iiiiiiii ii iiiiiÃ¨ii Â» iiiiiiiiii ii iiii ii iÃ©iiii ii ii iiiiiiiii : iiiii Ã©iiiii iiÃ§iii iiiii iiiiiii ii iiii iiii iiiiiiiiiiii iiii iii iiiiiii, ii iiiiii iiiiiiii ii iiiiiii iii ii iiii iiiiiiii,
+    q: 'Un problème avec une livraison ?',
+    a: 'Utilisez « Signaler un problème » ci-dessous ou dans le détail de la livraison : notre équipe reçoit votre message et peut vous recontacter. Pour une urgence, le bouton WhatsApp du support est le plus rapide.',
   },
   {
-    i: iiii ii iiiii iiiiiÃ©, iii iiiii ?i,
-    i: iii iiii iiii iiiiiiiiiÃ© ii iiiiii ii iÃ©iiiÃ©iiiiii iiiiiii â iÃ©iiiiiÃ©i, ii iiiiiii Ã  iiiiiii iii ii iiiiii iii Ã  iiiii iiiii, iiiiiiiii ii iiiiiii iii iiiiiiii iiiiii ii iiiÃ©ii ii iiiiii : iâiiiiiiiiiiiiii iÃ©iiiii iiiii iiiiiiiÃ© iiiii iiiii iÃ©iiiiiiiiiiiiiii ii iiÃ©ii iii ii iiiiiÃ¨ii iiiiii iiii ii iiiii iiiÃ©ii iiii iiii iiÃ©iiiiiii,
+    q: 'Mot de passe oublié, que faire ?',
+    a: 'Si vous avez enregistré un e-mail de récupération (Profil → Sécurité), il servira à prouver que le compte est à vous. Sinon, contactez le support sur WhatsApp depuis le numéro du compte : l’administration vérifie votre identité avant toute réinitialisation. Ne créez pas un deuxième compte avec un autre numéro sans nous prévenir.',
   },
   {
-    i: iiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiÃ©i ?i,
-    i: iiii, ii iiii iii iiii iiiiiÃ©ii iiii iiiiii â iiiiiÃ¨iiii ii iiiiiiiÃ©ii iii iiiii iÃ©iÃ©iiiii : iiiiiii iiiiiÃ©, iiiii iÃ©iiiÃ©iÃ©, iiiiÃ©i iiii iiiiiiiiiiii, iii iiiiiii ii iâiiiiiiiii iiâiiiiiiiiiii iiiiiiii ii iiiÃªi iiiiÃ© ii iâiiiiiiiiiii iiiiii iii iiiiiiiiiiiii iiiiiâÃ  ii iÃ©iiiiiiiii iiiiiii iiiiiiiiii,
+    q: 'Les notifications fonctionnent-elles application fermée ?',
+    a: 'Oui, si vous les avez activées dans Profil → Paramètres et autorisées sur votre téléphone : livreur trouvé, colis récupéré, livré. Sans autorisation, les alertes ne s’affichent qu’application ouverte. Un arrêt forcé de l’application bloque les notifications jusqu’à sa réouverture (limite Android).',
   },
 ];
 
-iiiiii iiiiiii iiiiiiii iiiiiiiiiiiiii{ iiiiiiiiiiii, iiiiiiiiiiiiii, iiiiiiiiiiii }: { iiiiiiiiiiii: ii: iiiiiiiii => iiii; iiiiiiiiiiiiii?: iiiiiii; iiiiiiiiiiii?: iiiiii }i {
-  iiiii { iiiii, iiiiiiiiiiiiii, iiiiii } = iiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiii<iiiiiii>iiiiiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii && iiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiiiii, iiiiiiiiiiii]i;
-  iiii iiiii;
+export default function ClientProfile({ openDelivery, initialSection, sectionNonce }: { openDelivery: (d: Delivery) => void; initialSection?: Section; sectionNonce?: number }) {
+  const { state, currentProfile, logout } = useStore();
+  const [section, setSection] = useState<Section>('menu');
+  useEffect(() => {
+    if (initialSection && sectionNonce) setSection(initialSection);
+  }, [initialSection, sectionNonce]);
+  void state;
 
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
+  if (!currentProfile) return null;
 
-  ii iiiiiiii i== iiiiiii {
-    iiiiii i
-      <iii>
-        <iiiiii
-          iiiiiii={ii => iiiiiiiiiiiiiiiiii}
-          iiiiiiiii="iiiiiiiiiii iiiiiiiiiiii iiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiii iiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+  if (section !== 'menu') {
+    return (
+      <div>
+        <button
+          onClick={() => setSection('menu')}
+          className="inline-flex items-center gap-2 bg-white border border-neutral-200/80 shadow-sm px-3.5 py-2 rounded-full font-bold text-xs text-ink mb-4 hover:border-brand transition"
         >
-          <iiiiiiiii iiiiiiiii="iii iii" /> iii iiiiii
-        </iiiiii>
-        {iiiiiii === iiiiiiiiiiii && <iiiiiiiiiiiiii iiiiiiiiiiii={iiiiiiiiiiii} />}
-        {iiiiiii === iiiiiiiiiiiiii && <iiiiiiiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiiiiiiiiii && <iiiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiiii={iiiiiiiiiiii} />}
-        {iiiiiii === iiiiiiiiii && <iiiiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiiiiiiii && <iiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiiiiiiii && <iiiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiiiiiiii && <iiiiiiiiiiiiiii iiiiiiii={iiiiii} />}
-        {iiiiiii === iiiiiiiiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiii">
-            <iiiiiiiiiiiiiiiiii />
-            <iiiiiiiiiiiiiii iiiiiiii={iiiiii} iiiiiiiii />
-          </iii>
-        i}
-        {iiiiiii === iiiiiiiiii && <iiiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiiiii && <iiiiiiiiiiiiiiiiiiii />}
-        {iiiiiii === iiiiiii && <iiiiiiiiiiii iiii={iiiiiiiiiiiiiiiiiii} />}
-      </iii>
-    i;
+          <ArrowLeft className="w-4 h-4" /> Mon profil
+        </button>
+        {section === 'historique' && <HistorySection openDelivery={openDelivery} />}
+        {section === 'portefeuille' && <ClientWalletSection />}
+        {section === 'transactions' && <ClientTransactionsSection openDelivery={openDelivery} />}
+        {section === 'adresses' && <AddressesSection />}
+        {section === 'assistance' && <SupportSection />}
+        {section === 'entreprise' && <BusinessSection />}
+        {section === 'parametres' && <SettingsSection onLogout={logout} />}
+        {section === 'notifications' && (
+          <div className="space-y-4">
+            <NotificationCenter />
+            <SettingsSection onLogout={logout} notifOnly />
+          </div>
+        )}
+        {section === 'securite' && <SecuritySection />}
+        {section === 'livreur' && <BecomeCourierSection />}
+        {section === 'legal' && <LegalSection role={currentProfile.role} />}
+      </div>
+    );
   }
 
-  iiiii iiiii: { iii: iiiiiii; iiii: iiiiii iiiii; iiiii: iiiiii; iii: iiiiii }[] = [
-    { iii: iiiiiiiiiiii, iiii: iiiii, iiiii: iiii iiiiiiiiiii, iii: iii iiiii, iiiiÃ©ii ii iii iiiiii },
-    { iii: iiiiiiiiiiiiii, iiii: iiiiii, iiiii: iiii iiiiiiiiiiiii, iii: iiiiii ii iii iÃ©iiiiii ii iiiiiiiiii },
-    { iii: iiiiiiiiiiiiii, iiii: iiiiiiii, iiiii: iiii iiiiiiiiiiiii, iii: iiiiiiiii ii iiiii ii iii iiiiiiii },
-    { iii: iiiiiiiiii, iiii: iiiiii, iiiii: iiii iiiiiiiii, iii: iiiiiii, iiiiiiâ¦ ii ii iiiiiiii },
-    { iii: iiiiiiiiiiiiiii, iiii: iiii, iiiii: iiiiiiiiiiiiiii, iii: iiiiiiii ii iiiiiii ii iiiii ii iiiiii },
-    { iii: iiiiiiiiiiii, iiii: iiiiiiii, iiiii: iiiiiiiiiiii, iii: iiiiiiiiii iiÃ©iiiiiii ii iiiiiii iiiiiiiii },
-    { iii: iiiiiiiiiiii, iiii: iiiiiiii, iiiii: iiiiiiÃ¨iiiii, iii: iiii, iiiiiiiiiii, iÃ©iiiiiiiiii },
-    { iii: iiiiiiiiii, iiii: iiiiiiiiiii, iiiii: iiÃ©iiiiiÃ©i, iii: iiii ii iiiii, iiiiii ii iÃ©iiiÃ©iiiiii, iiiii },
-    { iii: iiiiiii, iiii: iiiiiiii, iiiii: iiiiiiiiiii ii iiiiiiiiiiiiiiÃ©i, iii: iiii ii iiiiÃ©ii iiiiiiiiiiiii },
+  const items: { key: Section; icon: typeof Clock; label: string; sub: string }[] = [
+    { key: 'historique', icon: Clock, label: 'Mes livraisons', sub: 'En cours, passées et vos notes' },
+    { key: 'portefeuille', icon: Wallet, label: 'Mon portefeuille', sub: 'Suivi de tes dépenses de livraison' },
+    { key: 'transactions', icon: FileText, label: 'Mes transactions', sub: 'Montants et dates de tes courses' },
+    { key: 'adresses', icon: MapPin, label: 'Mes adresses', sub: 'Maison, Bureau… en un toucher' },
+    { key: 'notifications', icon: Bell, label: 'Notifications', sub: 'Alertes de courses et suivi de colis' },
+    { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
+    { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, application, déconnexion' },
+    { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
+    { key: 'legal', icon: FileText, label: 'Conditions et confidentialité', sub: 'CGU et données personnelles' },
   ];
 
-  iiiiii i
-    <iii>
-      <iii iiiiiiiii="iiiiiiiiiiiiiii">
-        {iiiiiiiiiiiiiiiiiiiiiiii ? i
-          <iii iii={iiiiiiiiiiiiiiiiiiiiiiii} iii={`iiiii ii ${iiiiiiiiiiiiiiiiiii}`} iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiii/ii" />
-        i : i
-          <iii iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiii/ii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiii iiiiii iiiiiiiiii/ii">
-            {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-          </iii>
-        i}
-        <iii iiiiiiiii="iiiiiii">
-          <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii">{iiiiiiiiiiiiiiiiiii}</iii>
-          <iii iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiii}</iii>
-          <iii iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiii">
-            iiiiii iiiiiiiiiii iiiiii ii {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-          </iii>
-        </iii>
-      </iii>
+  return (
+    <div>
+      <div className="mk-profile-hero">
+        {currentProfile.avatarUrl ? (
+          <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="w-16 h-16 rounded-full object-cover shrink-0 ring-4 ring-white/25" />
+        ) : (
+          <div className="w-16 h-16 rounded-full bg-white/20 flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0 ring-4 ring-white/25">
+            {currentProfile.name.charAt(0).toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0">
+          <div className="font-display text-white font-extrabold text-lg truncate">{currentProfile.name}</div>
+          <div className="text-neutral-300 text-sm tabular-nums">{currentProfile.phone}</div>
+          <div className="text-neutral-500 text-xs mt-0.5">
+            Client SOUTRAMOTOR depuis le {formatDate(currentProfile.createdAt)}
+          </div>
+        </div>
+      </div>
 
-      <iiiiii
-        iiii="iiiiii"
-        iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiiiii}
-        iiiiiiiii="iiiiii iiii iiiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiii iiii iiiiiiiii iiiiiii iiiiiiii iiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+      <button
+        type="button"
+        onClick={() => setSection('parametres')}
+        className="w-full mt-3 inline-flex items-center justify-center gap-2 bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 font-bold text-sm text-ink shadow-sm hover:border-brand transition"
       >
-        <iiiiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiiiii iii iiiiii
-      </iiiiii>
+        <Pencil className="w-4 h-4 text-brand" /> Modifier mon profil
+      </button>
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiii iiiiiiiiiiiiiii iiiiiiiiiii">
-        {iiiiiiiiiii{ iii, iiii: iiii, iiiii, iii }, ii => i
-          <iiiiii
-            iii={iii}
-            iiiiiii={ii => iiiiiiiiiiiiiii}
-            iiiiiiiii={`iiiiii iiii iiiiiiiiiiii iiiiiii iiii iiiiii iiiiiiiii iiiii:iiiiiiiii/ii iiiiiiiiii ${i > i ? iiiiiiiii iiiiiiiiiiiiiiiiiii : ii}`}
+      <div className="bg-white border border-neutral-200/80 rounded-3xl mt-4 overflow-hidden shadow-card">
+        {items.map(({ key, icon: Icon, label, sub }, i) => (
+          <button
+            key={key}
+            onClick={() => setSection(key)}
+            className={`w-full flex items-center gap-3.5 px-4 py-3.5 text-left hover:bg-canvas/80 transition ${i > 0 ? 'border-t border-neutral-100' : ''}`}
           >
-            <iiii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiii iiiiiiii">
-              <iiii iiiiiiiii="iii iii iiiiiiiiii" />
-            </iiii>
-            <iiii iiiiiiiii="iiiiii iiiiiii">
-              <iiii iiiiiiiii="iiiii iiiiiiiiiiii iiiiiiiii iiiiiiii iiiiiii">{iiiii}</iiii>
-              <iiii iiiiiiiii="iiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiii">{iii}</iiii>
-            </iiii>
-            <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiiiiiiiiiiii iiiiiiii" />
-          </iiiiii>
-        ii}
-      </iii>
+            <span className="bg-peach border border-peach-border/60 rounded-2xl p-2.5 shrink-0">
+              <Icon className="w-5 h-5 text-brand" />
+            </span>
+            <span className="flex-1 min-w-0">
+              <span className="block font-display font-bold text-ink text-sm">{label}</span>
+              <span className="block text-xs text-neutral-500 truncate">{sub}</span>
+            </span>
+            <ChevronRight className="w-4 h-4 text-neutral-300 shrink-0" />
+          </button>
+        ))}
+      </div>
 
-      <i iiiiiiiii="iiiiiiiiiii iiiii[iiii] iiiiiiiiiiiiiiii iiii">
-        iiiiiiiiiii â i % ii iiiiiiiiii, iiii iiiiiiÃ©i iiiiiiiiiiiiiiii
-      </i>
-    </iii>
-  i;
+      <p className="text-center text-[11px] text-neutral-400 mt-4">
+        SOUTRAMOTOR — 0 % de commission, prix calculés automatiquement.
+      </p>
+    </div>
+  );
 }
 
-iiiiiiii iiiiiiiiiiiiiiiiiiiii {
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiiiiiiii;
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
-  iiiii iiii = iiiiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiiiii === iiiiiiiiiiiiiiiiii;
-  iiiii iiii = iiiiiiiiiiiiiii => iiiiiiii === iiiiiiiii;
-  iiiii iiiiii = iiiiiiiiiiiiiii => i[iiiiiiii, iiiiiiiii]iiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiii = iiiiiiiiiiiiiii => iiiiiiii === iiiiiiiiii;
-  iiiii iiiii = iiiiiiiiiiiiiiii, ii => iii + iiiiiii, ii;
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <iii iiiiiiiii="iiiiiiiii">
-        <iii iiiiiiiii="iiiiiiiiiiiiii">
-          <iii iiiiiiiii="iiiiiiiiiiiiiiiiiiii"><iiiiii iiiiiiiii="iii iii iiiii[#iiiiii]" /> iii iiiiiiiiiiii</iii>
-          <iiii iiiiiiiii="iiiiiiiiiiiiii">i % iiiiiiiiii</iiii>
-        </iii>
-        <iii iiiiiiiii="iiiiiiiiiiiiiii">iiiii iii iiiiiiiiii iiiiiiÃ©ii</iii>
-        <iii iiiiiiiii="iiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiii}</iii>
-        <iii iiiiiiiii="iiiiiiiiiiiii">{iiiiiiiiiii} iiiiiiiiiiii iiiiiiÃ©iiii</iii>
-        <iii iiiiiiiii="iiiiiiiiiiiiii">
-          <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>iiiiiiÃ©ii</iiii><i>{iiiiiiiiiii}</i></iii>
-          <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>ii iiiii</iiii><i>{iiiiiiiiiiiii}</i></iii>
-          <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>iiiiiÃ©ii</iiii><i>{iiiiiiiiiiiiiiii}</i></iii>
-        </iii>
-        <i iiiiiiiii="iiiiiiiiiiiiii">
-          iiiiiiiiiii ii iiiii iii iii iiiiii : iiiiii iiiiii ii iÃ¨iii iiiiiiiiiii iiii ii iiiiiii Ã  ii iiiiii ii iiiiii ii iiiiiiiiiiii iii ii iiiii ii iii iÃ©iiiiii ii iiiiiiiiii
-        </i>
-      </iii>
-    </iii>
-  i;
+function ClientWalletSection() {
+  const { state, currentProfile } = useStore();
+  if (!currentProfile) return null;
+  const mine = state.deliveries.filter((d) => d.clientId === currentProfile.id);
+  const done = mine.filter((d) => d.status === 'livree');
+  const active = mine.filter((d) => !['livree', 'annulee'].includes(d.status));
+  const cancelled = mine.filter((d) => d.status === 'annulee');
+  const total = done.reduce((sum, d) => sum + d.price, 0);
+  return (
+    <div className="space-y-3">
+      <div className="mk-wallet">
+        <div className="mk-wallet-head">
+          <div className="mk-wallet-head-title"><Wallet className="w-5 h-5 text-[#FFB673]" /> Mon portefeuille</div>
+          <span className="mk-wallet-zero">0 % commission</span>
+        </div>
+        <div className="mk-wallet-label">Total des livraisons terminées</div>
+        <div className="mk-wallet-amount">{formatPrice(total)}</div>
+        <div className="mk-wallet-sub">{done.length} livraison(s) terminée(s)</div>
+        <div className="mk-wallet-grid">
+          <div className="mk-wallet-cell"><span>Terminées</span><b>{done.length}</b></div>
+          <div className="mk-wallet-cell"><span>En cours</span><b>{active.length}</b></div>
+          <div className="mk-wallet-cell"><span>Annulées</span><b>{cancelled.length}</b></div>
+        </div>
+        <p className="mk-wallet-note">
+          SOUTRAMOTOR ne garde pas ton argent : chaque course se règle directement avec le livreur à la remise du colis. Ce portefeuille est un suivi de tes dépenses de livraison.
+        </p>
+      </div>
+    </div>
+  );
 }
 
-iiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiii{ iiiiiiiiiiii }: { iiiiiiiiiiii: ii: iiiiiiiii => iiii }i {
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiiiiiiii;
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
-  iiiii iiii = iiiiiiiiiiiiiiii
-    iiiiiiiiiii => iiiiiiiiii === iiiiiiiiiiiiiiiiii
-    iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiiiiii">
-        iiiiiiii ii iii iiiiiii, ii ii iiii iÃ©iiiii Ã  ii iiii iiiiiiiii ii iiiiiiii ii iiii iiiiiiiiiii iiiiÃ¨i ii iiiiiii ; iiiiii iiÃ©iiiiii iiiiiiii iâiii iiiiiiiÃ©i iiii iâiiiiiiiiiiii
-      </i>
-      {iiiiiiiiiii === i ? i
-        <iiiiiiiiii iiii="iiiiii iiiiiiiiiii iiii ii iiiiiii iii iiiiiii iiiiiiÃ®iiiii iiii" />
-      i : iiiiiiiiiiii => i
-        <iiiiii iii={iiii} iiii="iiiiii" iiiiiii={ii => iiiiiiiiiiiiiii}
-          iiiiiiiii="iiiiii iiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii iiii iiiiiiiiiii iiiii">
-          <iiii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiii iiiiiiii"><iiiiiiii iiiiiiiii="iii iii iiiiiiiiii" /></iiii>
-          <iiii iiiiiiiii="iiiiii iiiiiii">
-            <iiii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii">
-              <i iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiii}</i>
-              <iiiiiiiiiii iiiiii={iiiiiiii} />
-            </iiii>
-            <iiii iiiiiiiii="iiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiii iiii">{iiiiiiiiiiiii} â {iiiiiiiiiiiiii}</iiii>
-            <iiii iiiiiiiii="iiiii iiiii[iiii] iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii} Â· {iiiiiiiiiiiiiiiiiii}</iiii>
-          </iiii>
-          <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiiiiiiiiiiii iiiiiiii iiii" />
-        </iiiiii>
-      ii}
-    </iii>
-  i;
+function ClientTransactionsSection({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
+  const { state, currentProfile } = useStore();
+  if (!currentProfile) return null;
+  const mine = state.deliveries
+    .filter((d) => d.clientId === currentProfile.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-neutral-500 leading-relaxed">
+        Montants de tes courses, de la plus récente à la plus ancienne. Le paiement se fait directement auprès du livreur ; aucune opération bancaire n’est effectuée dans l’application.
+      </p>
+      {mine.length === 0 ? (
+        <EmptyState text="Aucune transaction pour le moment. Tes courses apparaîtront ici." />
+      ) : mine.map((d) => (
+        <button key={d.id} type="button" onClick={() => openDelivery(d)}
+          className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition flex items-start gap-3">
+          <span className="bg-peach border border-peach-border/60 rounded-2xl p-2.5 shrink-0"><FileText className="w-5 h-5 text-brand" /></span>
+          <span className="flex-1 min-w-0">
+            <span className="flex items-center justify-between gap-2">
+              <b className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</b>
+              <StatusBadge status={d.status} />
+            </span>
+            <span className="block text-xs text-neutral-600 truncate mt-1">{d.pickupLabel} → {d.dropoffLabel}</span>
+            <span className="block text-[11px] text-neutral-400 mt-0.5 tabular-nums">{formatDateTime(d.createdAt)} · {d.parcelDescription}</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-neutral-300 shrink-0 mt-1" />
+        </button>
+      ))}
+    </div>
+  );
 }
 
-// âââ iiiiiiiiii ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Historique ──────────────────────────────────────────────────────────────
 
-iiiii iiiiiiiiiiii = ii;
+const HISTORY_PAGE = 20;
 
-iiiiiiii iiiiiiiiiiiiiii{ iiiiiiiiiiii }: { iiiiiiiiiiii: ii: iiiiiiiii => iiii }i {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii iiiiiii = iiiiiiiiiiiiii ii iiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiii = iiiii ii => {
-    ii iiiiiiii < iiiiiiiiiiii { iiiiiiiiiiiiii => i + iiiiiiiiiiiii; iiiiii; }
-    iiiii iiiiiiii = iiiiii ii iiiiiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiiiii iiiiiiii === iiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
-      iii {
-        iiiii iiiiiiiiiiiiiiiiiiiiii;
-        iiiiiiiiiiiiii => i + iiiiiiiiiiiii;
-      } iiiiiii { iiiiiiiiiiiiiiiiiiiii; }
+function HistorySection({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
+  const store = useStore();
+  const { state, currentProfile } = store;
+  const [visible, setVisible] = useState(HISTORY_PAGE);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const hasMore = Boolean((store as AnyRow).hasMoreDeliveries);
+  const showMore = async () => {
+    if (visible < past.length) { setVisible((v) => v + HISTORY_PAGE); return; }
+    const loadMore = (store as AnyRow).loadMoreDeliveries;
+    if (typeof loadMore === 'function') {
+      setLoadingMore(true);
+      try {
+        await loadMore(HISTORY_PAGE);
+        setVisible((v) => v + HISTORY_PAGE);
+      } finally { setLoadingMore(false); }
     }
   };
-  iiiii iiii = iiiiiiii
-    ii =>
-      iiiiiiiiiiiiiiii
-        iiiiiiiiiii => iiiiiiiiii === iiiiiiiiiiiiii?iii && [iiiiiiii, iiiiiiiii]iiiiiiiiiiiiiiiiiiii
-        iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-    [iiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iii],
-  i;
+  const past = useMemo(
+    () =>
+      state.deliveries
+        .filter((d) => d.clientId === currentProfile?.id && ['livree', 'annulee'].includes(d.status))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [state.deliveries, currentProfile?.id],
+  );
 
-  ii iiiiiiiiiiii === ii {
-    ii iiiiiiiiiiiiiiiii {
-      iiiiii <iiiiiiiiii iiii={`iiiiiiiiii iii iiiiiÃ© : ${iiiiiiiiiiiiiii} iiiiiiiiii ii iiii iâii iii iiii â iiiiiiiiii ii iÃ©iiiiiii iiii iiiii`} />;
+  if (past.length === 0) {
+    if (store.loadError) {
+      return <EmptyState text={`Historique non chargé : ${store.loadError} Impossible de dire s’il est vide — actualisez ou réessayez plus tard.`} />;
     }
-    iiiiii <iiiiiiiiii iiii="iiiiii iiiiiiiii iiiiiiÃ©i iiii ii iiiiiii iiiii iiiiiiiiii iiiiiiÃ®iii iiii" />;
+    return <EmptyState text="Aucune livraison terminée pour le moment. Votre historique apparaîtra ici." />;
   }
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">
-        {iiiiiiiiiii} iiiiiiiiiiii iiiiiiÃ©iiii iiiiiÃ©iiii, ii ii iiii iÃ©iiiii Ã  ii iiii iiiiiiiii
-        iâiiiiiiiiiii iiiiii iii iiiiiiiiii iÃ©iiiiii : ii iii iiÃ¨i iiiiiiii iiiiiiiii iâiiiiiiÃ®i iii,
-        iiiiiiiiiii ii iiiiiii iiiiiiiii
-      </i>
-      {iiiiiiiiiiii, iiiiiiiiiiiiiiii => {
-        iiiii iiiiiii = iiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiiii;
-        iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiii => iiiiiiiiiiii === iiiii;
-        iiiiii i
-          <iiiiii
-            iii={iiii}
-            iiiiiii={ii => iiiiiiiiiiiiiii}
-            iiiiiiiii="iiiiii iiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-neutral-500">
+        {past.length} livraison(s) terminée(s) chargée(s), de la plus récente à la plus ancienne.
+        L’application charge vos livraisons récentes : si une très ancienne livraison n’apparaît pas,
+        demandez-la au support WhatsApp.
+      </p>
+      {past.slice(0, visible).map((d) => {
+        const courier = state.couriers.find((c) => c.id === d.courierId);
+        const rating = state.ratings.find((r) => r.deliveryId === d.id);
+        return (
+          <button
+            key={d.id}
+            onClick={() => openDelivery(d)}
+            className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition"
           >
-            <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiii">
-              <iiii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiii}</iiii>
-              <iiiiiiiiiii iiiiii={iiiiiiii} />
-            </iii>
-            <iii iiiiiiiii="iiiiiiiii">
-              <iiiiiiiiiii iiii="iiiiii" iiiii={iiiiiiiiiiiii} />
-              <iiiiiiiiiii iiii="iiiiiii" iiiii={iiiiiiiiiiiiii} />
-            </iii>
-            <iii iiiiiiiii="iiii iiiiiiiii iiiiiiiiiiii iiiiiii iiiiiii iiiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiii">
-              <iiii>{iiiiiiiiiiiiiiiiiiiiiiiiiii}</iiii>
-              {iiiiiii && <iiii>ðï¸ {iiiiiiiiiiii}</iiii>}
-              {iiiiiiiiii && <iiii iiiiiiiii="iiiiiiiii iiiiiiiiiiiiiii">â¡ iiiiiiiiiii</iiii>}
-            </iii>
-            {iiiiii && i
-              <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiii">
-                <iiiii iiiii={iiiiiiiiiiii} iiii={ii} />
-                <iiii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiii iiii{iiiiiiiiiiiiii ? ` â Â« ${iiiiiiiiiiiiii} Â»` : ii}</iiii>
-              </iii>
-            i}
-          </iiiiii>
-        i;
-      }i}
-      {iiiiiiii < iiiiiiiiiii || iiiiiiii && i
-        <iiiiii iiiiiii={ii => iiii iiiiiiiiii} iiiiiiii={iiiiiiiiiii}
-          iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiii iiiiiiii iiiiiiiii iiiiiiii:iiiiiiiiii">
-          {iiiiiiiiiii ? iiiiiiiiiiiâ¦i : iiiiiii < iiiiiiiiiii
-            ? `iiiiiiii iiii i${iiiiiiiiiii i iiiiiii} iiiiiiiiiii iiiiiÃ©iiiii`
-            : iiiiiiii iii iiiiiiiiii iiii iiiiiiiiii}
-        </iiiiii>
-      i}
-    </iii>
-  i;
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</span>
+              <StatusBadge status={d.status} />
+            </div>
+            <div className="space-y-2">
+              <AddressLine icon="pickup" label={d.pickupLabel} />
+              <AddressLine icon="dropoff" label={d.dropoffLabel} />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2.5 text-xs text-neutral-500 tabular-nums">
+              <span>{formatDateTime(d.createdAt)}</span>
+              {courier && <span>🏍️ {courier.name}</span>}
+              {d.priority && <span className="font-bold text-brand-dark">⚡ Prioritaire</span>}
+            </div>
+            {rating && (
+              <div className="flex items-center gap-2 mt-2">
+                <Stars value={rating.stars} size={13} />
+                <span className="text-xs text-neutral-500">Votre note{rating.comment ? ` — « ${rating.comment} »` : ''}</span>
+              </div>
+            )}
+          </button>
+        );
+      })}
+      {(visible < past.length || hasMore) && (
+        <button onClick={() => void showMore()} disabled={loadingMore}
+          className="w-full py-3 rounded-full border border-neutral-200 font-bold text-sm text-ink bg-white shadow-sm disabled:opacity-50">
+          {loadingMore ? 'Chargement…' : visible < past.length
+            ? `Afficher plus (${past.length - visible} restante(s) chargée(s))`
+            : 'Charger les livraisons plus anciennes'}
+        </button>
+      )}
+    </div>
+  );
 }
 
-// âââ iii iiiiiiii iiiiiiiii ââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Mes adresses favorites ──────────────────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiiiii {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii } = iiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiii<iiiiiiiiiiii>iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
+function AddressesSection() {
+  const store = useStore();
+  const { state } = store;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [label, setLabel] = useState<AddressLabel>('Maison');
+  const [city, setCity] = useState('');
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
-  iiiii iiiiiiiii = ii => {
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiii;
-    iiiiiiiiiii;
-    iiiiiiiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiii;
+  const resetForm = () => {
+    setLabel('Maison');
+    setCity('');
+    setText('');
+    setNote('');
+    setEditingId(null);
+    setShowForm(false);
+    setError('');
   };
 
-  iiiii iiiiiiiii = iii: iiiiiii => {
-    iiiii i = iiiiiiiiiiiiiiiiiiiiiiii => iiii === iii;
-    ii iiii iiiiii;
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiii ?? iii;
-    iiiiiiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiii ? ii : iiiiiiiii iiiiiii iiii iiiii : iiiiiiiiii ii iiiii iiii iiiiiii ii iÃ©iiiiiiiiiii;
-    iiiiiiiiiiiiiiiii;
-    iiiiiiiiiiii;
+  const startEdit = (id: string) => {
+    const a = state.addresses.find((x) => x.id === id);
+    if (!a) return;
+    setEditingId(id);
+    setLabel(a.label);
+    setCity(a.city ?? '');
+    setText(a.addressText);
+    setNote(a.city ? '' : 'Ancienne adresse sans ville : choisissez sa ville pour pouvoir la réutiliser.');
+    setShowForm(true);
+    setError('');
   };
 
-  iiiii iiii = iiiii ii => {
-    ii iiiiiii iiiiii iiiiiiiiiiiiiiiiiiii ii iiiii ii iiiii iiiiiii : iiii iii iiiiiiiiiii iiii iiiiii ii iiiii ii iii iiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiiâiiiiiii iii iiiiiiiiiii iiiiiiiii, iiiÃ¨iiâ¦i, i iiiiiiÃ¨iii iiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiii > iiii iiiiii iiiiiiiiiiiiiiiii iiii iiiiii iiii iiiiiiÃ¨iii iiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iiiiiiiiiiii;
-    iiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiii;
-      iiiii iiiiiiiiiii = iii?iiiii === iiiiiiiiiiiii ? iiiiiiiii : iiiiiiiiiii;
-      ii iiiiiiiiiiiiiiiiiii > iiii {
-        iiiiiiiiiiiiiiiii iiii iiiiii iii iiii ii iiiiii ii iiiiiiii iiÃ©iiiÃ© iiii iiiiiiÃ¨iii iiiiiiii : iiiiiiiiiiiiiiiiiii;
-        iiiiii;
+  const save = async () => {
+    if (!city) return setError('Choisissez la ville de cette adresse : elle est obligatoire pour placer le point au bon endroit.');
+    if (text.trim().length < 3) return setError('L’adresse est obligatoire (quartier, repère…), 3 caractères minimum.');
+    if (text.trim().length > 200) return setError('Adresse trop longue (200 caractères maximum).');
+    setSaving(true);
+    setError('');
+    setNote('');
+    try {
+      const geo = await geocodeAddressDetailed(text.trim(), city);
+      const addressText = geo?.kind === 'area_center' ? geo.label : text.trim();
+      if (addressText.length > 200) {
+        setError('Adresse trop longue une fois le centre de quartier précisé (200 caractères maximum) : raccourcissez-la.');
+        return;
       }
-      iiiii iiiii = iii?iiiiii ?? iiii;
-      iiiii iiiiiii = iiiiiiiii
-        ? iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiii, { iiiii, iiii, iiiiiiiiiii, iiiii }i
-        : iiiii iiiiiiiiiiiiiiiii{ iiiii, iiii, iiiiiiiiiii, iiiii }i;
-      ii iiiiiiii === iiiiii iiiii iii iiiiiiiiiiiiiiiiiiiii iiiiiÃ© iii ii iiiiiiiii;
-      iiiii iiiiiiiii = iii?iiiii === iiiiiiiiiiiii
-        ? `iiiiiii iiiiiiiiiÃ©i Ã  ${iiii}i iiiii iiiiÃ© ii iiiiii ii ${iiiiiiiiiiii ?? iii iiiiiiiii} iiiiiiiiiiiiii : ii iiiiiiÃ© ii iiÃ©iiii, ii iiii iiiiiii iiiiiii ii iiiiiiii iiii ii ii iiiiiiiii`
-        : iii
-          ? `iiiiiii iiiiiiiiiÃ©i Ã  ${iiii}, iiiii iii iiiiÃ©i`
-          : `iiiiiii iiiiiiiiiÃ©i Ã  ${iiii} iiii iiiii iii iiÃ©iii : iiii ii ii iiiiiiii, iiiiii ii iiiiiiii iii ii iiiiii`;
-      iiiiiiiiiii;
-      iiiiiiiiiiiiiiiiii;
-    } iiiii iii {
-      iiiiiiiii`iiiiiiiiiiiiii iiiiiiiiii : ${iiiiiiiiii}i iÃ©iiiiii ii iiiii, iâiiiiiii ii iiiii iiiiiiiii, iiii iÃ©iiiiiiii`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
+      const point = geo?.point ?? null;
+      const applied = editingId
+        ? await store.updateAddress(editingId, { label, city, addressText, point })
+        : await store.addAddress({ label, city, addressText, point });
+      if (applied === false) throw new Error('enregistrement refusé par le serveur');
+      const savedNote = geo?.kind === 'area_center'
+        ? `Adresse enregistrée à ${city}. Point placé au CENTRE de ${geo.areaName ?? 'ce quartier'} (approximatif) : le libellé le précise, et vous pourrez glisser le marqueur lors de la commande.`
+        : geo
+          ? `Adresse enregistrée à ${city}, point GPS placé.`
+          : `Adresse enregistrée à ${city} sans point GPS précis : lors de la commande, placez le marqueur sur la carte.`;
+      resetForm();
+      setNote(savedNote);
+    } catch (e) {
+      setError(`Enregistrement impossible : ${errText(e)}. Vérifiez la ville, l’adresse et votre connexion, puis réessayez.`);
+    } finally {
+      setSaving(false);
     }
   };
 
-  iiiii iiiiii = iiiii iii: iiiiiii => {
-    ii iiiiiiiiiiiiiiiiiiiiiiiiiii iiiii iiiiiii iiiiiiii ?iii iiiiii;
-    iii {
-      iiiii iiiiiii = iiiii iiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiiii === iiiiii iiiii iii iiiiiiiiiiiiiiiiii iiiiiÃ©i iii ii iiiiiiiii;
-    } iiiii iii {
-      iiiiiiiii`iiiiiiiiiii iiiiiiiiii : ${iiiiiiiiii}`i;
+  const remove = async (id: string) => {
+    if (!window.confirm('Supprimer cette adresse favorite ?')) return;
+    try {
+      const applied = await store.deleteAddress(id);
+      if (applied === false) throw new Error('suppression refusée par le serveur');
+    } catch (e) {
+      setError(`Suppression impossible : ${errText(e)}`);
     }
   };
 
-  iiiii iiiiiiiii = ii: iiiiiiiiiiiii =>
-    i === iiiiiiii ? <iiii iiiiiiiii="iii iii" /> : i === iiiiiiii ? <iiiiiiiii iiiiiiiii="iii iii" /> : <iiiiii iiiiiiiii="iii iii" />;
+  const labelIcon = (l: AddressLabel) =>
+    l === 'Maison' ? <Home className="w-4 h-4" /> : l === 'Bureau' ? <Briefcase className="w-4 h-4" /> : <MapPin className="w-4 h-4" />;
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
-  iiiiii i
-    <iii>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-        â­ iii iiiiiiii iiiiiiiii : iiiiiiiiiii iii iiiii iiiiiiiii iiiiiii, iiiiiiâ¦i, iiii iiii ii
-        iiiiiiiiii ii iiiiiiii, ii iiiiiii iiiiii iiii iiiiiii ii iiiiiii ii ii iiiiiiiiiiii
-      </i>
-      {iiiii && iiiiiiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiii}</i>}
-      {iiii && iiiiiiiii && <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">{iiii}</i>}
-      {iiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiii === i && i
-        <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">
-          iiiiiiii iii iiiiiÃ©ii : {iiiiiiiiiiiiiii} iiiiiiiiii ii iiii iâii iâi ii i iiiiii â iiiiiiiiiii
-        </i>
-      i}
+  return (
+    <div>
+      <p className="text-sm text-neutral-500 mb-3">
+        ⭐ Vos adresses favorites : enregistrez vos lieux habituels (Maison, Bureau…), puis dans le
+        formulaire de commande, un toucher suffit pour remplir le retrait ou la destination.
+      </p>
+      {error && !showForm && <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">{error}</p>}
+      {note && !showForm && <p className="text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">{note}</p>}
+      {store.loadError && state.addresses.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mb-3">
+          Adresses non chargées : {store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
+        </p>
+      )}
 
-      {iiiiiiiiiiiiiiiiiiiiii === i && iiiiiiiii && iiiiiiiiiiiiiiii ? i
-        <iiiiiiiiii iiii="iiiiii iiiiiii iiiiiiiiiÃ©i iiii ii iiiiiii" />
-      i : i
-        <iii iiiiiiiii="iiiiiiiiiii">
-          {iiiiiiiiiiiiiiiiiiiiiii => i
-            <iii iii={iiii} iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiii iiiiiiiiiii iiiii">
-              <iiii iiiiiiiii="iiiiiiii iiiiiiiiiiii iiiii iiiiiiiiii iiiiiiii">{iiiiiiiiiiiiiiiiii}</iiii>
-              <iii iiiiiiiii="iiiiii iiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiii">{iiiiiii} Â· {iiiiii ?? iiiiii Ã  iiÃ©iiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiii">
-                  {iiiiiii
-                    ? iâ ï¸ iiiiiiii iiiiiii iiii iiiii : iiiiiii iiiiiiii ii iiiiiiiiii ii iiiii iiiii ii ii iÃ©iiiiiiiiii
-                    : iiiiiii ? ið iiiii iii iiiiiiiiiÃ© â iiii iiiiiiiiiii iii ii iiiiii : iiiii iiiii iii iiÃ©iii : iiiiii ii iiiiiiii iiii ii ii iiiiiiiii}
-                </iii>
-              </iii>
-              <iii iiiiiiiii="iiii iiiiiiii iiiii iiiiiiii">
-                <iiiiii iiiiiii={ii => iiiiiiiiiiiiiii} iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiii iiii iiii">
-                  iiiiiiii
-                </iiiiii>
-                <iiiiii
-                  iiiiiii={ii => iiii iiiiiiiiiiii}
-                  iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiii iiii iiii iiii iiiiiiiiiiii iiiii"
+      {state.addresses.length === 0 && !showForm && !store.loadError ? (
+        <EmptyState text="Aucune adresse enregistrée pour le moment." />
+      ) : (
+        <div className="space-y-2.5">
+          {state.addresses.map((a) => (
+            <div key={a.id} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card flex items-start gap-3">
+              <span className="bg-peach rounded-full p-2.5 text-brand shrink-0">{labelIcon(a.label)}</span>
+              <div className="flex-1 min-w-0">
+                <div className="font-display font-bold text-sm text-ink">{a.label} · {a.city ?? 'ville à préciser'}</div>
+                <div className="text-sm text-neutral-600 leading-snug">{a.addressText}</div>
+                <div className="text-[11px] text-neutral-400 mt-0.5">
+                  {!a.city
+                    ? '⚠️ Ancienne adresse sans ville : touchez Modifier et choisissez sa ville avant de la réutiliser.'
+                    : a.point ? '📍 Point GPS enregistré — pose automatique sur la carte' : 'Sans point GPS précis : placez le marqueur lors de la commande'}
+                </div>
+              </div>
+              <div className="flex flex-col gap-1 shrink-0">
+                <button onClick={() => startEdit(a.id)} className="text-xs font-bold text-brand px-2 py-1">
+                  Modifier
+                </button>
+                <button
+                  onClick={() => void remove(a.id)}
+                  className="text-xs font-bold text-red-500 px-2 py-1 flex items-center gap-1"
                 >
-                  <iiiiii iiiiiiiii="iiiii iiiii" /> iiiiiiiii
-                </iiiiii>
-              </iii>
-            </iii>
-          ii}
-        </iii>
-      i}
+                  <Trash2 className="w-3.5 h-3.5" /> Supprimer
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
-      {iiiiiiii ? i
-        <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-            {i[iiiiiiii, iiiiiiii, iiiiiii] ii iiiiiiiiiiii[]iiiiiiiii => i
-              <iiiiii
-                iii={i}
-                iiiiiii={ii => iiiiiiiiiii}
-                iiiiiiiii={`iiii iiiiiiiiiiii iiiiiii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiiiii ${iiiii === i ? iiiiiiiiiiiii iiiiiiii iiiiiiiiiii : iiiiiiiiiiiiiiiiiii iiiiiiii iiiiiiiiiiiiiiiii}`}
+      {showForm ? (
+        <div className="bg-white border border-peach-border rounded-3xl p-4 mt-4 shadow-card">
+          <div className="grid grid-cols-3 gap-2">
+            {(['Maison', 'Bureau', 'Autre'] as AddressLabel[]).map((l) => (
+              <button
+                key={l}
+                onClick={() => setLabel(l)}
+                className={`py-2 rounded-full text-xs font-bold border flex items-center justify-center gap-1.5 transition ${label === l ? 'border-brand bg-brand text-white' : 'border-neutral-200 bg-white text-neutral-600'}`}
               >
-                {iiiiiiiiiiii} {i}
-              </iiiiii>
-            ii}
-          </iii>
-          <iiiiii iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={`${iiiiiiii} iiii`} iiiiiiiiii="iiiii ii iâiiiiiii iiiiiiiiiiiii">
-            <iiiiii iiiii="">iiiii ii iâiiiiiii iiiiiiiiiiiii</iiiiii>
-            {iiiiiiiiiiiiii => <iiiiii iii={iiiiii} iiiii={iiiiii}>{iiiiii}</iiiiii>i}
-          </iiiiii>
-          <iiiii
-            iiiii={iiii}
-            iiiiiiiii={iii}
-            iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii}
-            iiiiiiiiiii="iiiiiii iiiiiÃ¨ii iiii iiiiÃ© ii iiiiiii, iiÃ¨i ii ii iiiiiiiiii"
-            iiiiiiiii={`${iiiiiiii} iiii`}
+                {labelIcon(l)} {l}
+              </button>
+            ))}
+          </div>
+          <select value={city} onChange={(e) => setCity(e.target.value)} className={`${inputCls} mt-3`} aria-label="Ville de l’adresse (obligatoire)">
+            <option value="">Ville de l’adresse (obligatoire)</option>
+            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+          <input
+            value={text}
+            maxLength={200}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Adresse complète (ex. Angré 8e tranche, près de la pharmacie)"
+            className={`${inputCls} mt-3`}
           />
-          <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiii">
-            iiiiiii : iii iiiiiiÃ¨iii iiiiiii i{iiiiiiiiiii}/iiiii ii iiiii iii iiii iiiiiiÃ© iiii ii iiiii iiiiiii ;
-            ii iiii ii iiiiii ii iiiiiiii iii iiiiiii, ii iiii Ã©iiii iiii ii iiiiiiÃ©i
-          </i>
-          {iiii && <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiii iiiiiii iiiiiiiiiiiii iiii">{iiii}</i>}
-          {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii iiii">{iiiii}</i>}
-          <iii iiiiiiiii="iiii iiiiiiiiiii iiiii iiii">
-            <iiiiii iiiiiii={iiiiiiiii} iiiiiiiii="iiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiiiiiiiiiii">
-              iiiiiii
-            </iiiiii>
-            <iiiiii
-              iiiiiii={ii => iiii iiiiii}
-              iiiiiiii={iiiiii}
-              iiiiiiiii="iiiiii iiiiiiiiiiii iiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiiii"
+          <p className="text-[11px] text-neutral-400 mt-1.5">
+            Adresse : 200 caractères maximum ({text.length}/200). Le point GPS sera cherché dans la ville choisie ;
+            si seul le centre du quartier est reconnu, ce sera écrit dans le libellé.
+          </p>
+          {note && <p className="text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2 text-sm font-semibold mt-2">{note}</p>}
+          {error && <p className="text-red-600 text-sm font-medium mt-2">{error}</p>}
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <button onClick={resetForm} className="py-2.5 rounded-full border border-neutral-200 font-bold text-sm text-neutral-600">
+              Annuler
+            </button>
+            <button
+              onClick={() => void save()}
+              disabled={saving}
+              className="py-2.5 rounded-full bg-brand disabled:bg-neutral-300 text-white font-bold text-sm"
             >
-              {iiiiii ? iiiiiiiiiiiiiiiâ¦i : iiiiiiiii ? iiiiiiiiiiiii : iiiiiiiii}
-            </iiiiii>
-          </iii>
-        </iii>
-      i : i
-        <iiiiii
-          iiiiiii={ii => { iiiiiiiiiii; iiiiiiiiiiiiiiiii; }}
-          iiiiiiiii="iiiiii iiii iiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiii iiiiiiii iiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+              {saving ? 'Enregistrement…' : editingId ? 'Enregistrer' : 'Ajouter'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => { resetForm(); setShowForm(true); }}
+          className="w-full mt-4 py-3.5 rounded-full border border-dashed border-neutral-300 bg-white text-ink font-bold text-sm flex items-center justify-center gap-2 hover:border-brand transition"
         >
-          <iiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiiii iii iiiiiii
-        </iiiiii>
-      i}
-    </iii>
-  i;
+          <Plus className="w-4 h-4 text-brand" /> Ajouter une adresse
+        </button>
+      )}
+    </div>
+  );
 }
 
-// âââ iiiiiiiiii ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Assistance ──────────────────────────────────────────────────────────────
 
-iiiiii iiiiiiii iiiiiiiiiiiiiii{ iiiiiiiiii }: { iiiiiiiiii?: iiiiii }i {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiiiiiiiiiiiii, iiiiiiiiiiiiiiiii] = iiiiiiii<iiiiii[]>i[]i;
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiii || iiiiiiiiiiiiiiii iiiiii;
-    iii iiiiiiiii = iiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiiiii, iiiiiiii, iiiiiii, iiiiii, iiiiiiiiiiii
-      iiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii
-      iiiiiiiiiiiiiiiiiii, { iiiiiiiii: iiiii }iiiiiiiii, iii
-      iiiiiii{ iiii, iiiii }i => {
-        ii iiiiiiiiiii iiiiii;
-        ii iiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiii iiiiiiiiiiii iâiii iii ii Ãªiii iiiiiÃ©iiiii;
-        iiii ii iiiiii { iiiiiiiiiiiiiiiiiiiiii ii iiiiii[]i; iiiiiiiiiiiiiiiiiii; }
-      }i;
-    iiiiii ii => { iiiiiiiii = iiii; };
-  }, [iiiiiiiiiiiiii?iii]i; // iiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  iiiii iiiiiiiii = iiiiiiiiii => {
-    iiiii iiii = iii iii<iiiiii, iiiiii>ii;
-    iii iiiiii i ii iiiiiiiiiiiiiii {
-      iiiiiiiiiiiii, { ii: iiii, iiiiiiii: iiiiiiiiii, iiiiiii: iiiiiiiii, iiiiii: iiiiiiii, iiiiiiiii: iiiiiiiiiiii }i;
+export function SupportSection({ deliveryId }: { deliveryId?: string }) {
+  const store = useStore();
+  const { state, currentProfile } = store;
+  const [fetchedReports, setFetchedReports] = useState<AnyRow[]>([]);
+  const [reportsError, setReportsError] = useState('');
+  useEffect(() => {
+    if (!supabase || !currentProfile) return;
+    let cancelled = false;
+    supabase.from('support_reports').select('id, reporter_id, delivery_id, category, message, status, created_at')
+      .eq('reporter_id', currentProfile.id)
+      .order('created_at', { ascending: false }).range(0, 49)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) setReportsError(frenchServerError(error, 'Vos signalements n’ont pas pu être chargés.'));
+        else if (data) { setFetchedReports(data as AnyRow[]); setReportsError(''); }
+      });
+    return () => { cancelled = true; };
+  }, [currentProfile?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myReports = useMemo(() => {
+    const byId = new Map<string, AnyRow>();
+    for (const r of fetchedReports) {
+      byId.set(r.id, { id: r.id, category: r.category, message: r.message, status: r.status, createdAt: r.created_at });
     }
-    iii iiiiii i ii iiiiiiiiiiiiiiiiiiiii {
-      ii iiiiiiiiiiiii === iiiiiiiiiiiiii?iiii iiiiiiiiiiiii, i ii iiiiiii ii iiiiiii;
+    for (const r of state.supportReports) {
+      if (r.reporterId === currentProfile?.id) byId.set(r.id, r as unknown as AnyRow);
     }
-    iiiiii [iiiiiiiiiiiiiiii]iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iii]i;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiii<iiiiii | iiii>iii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiiiiiiii, iiiiiiiiiiiiiiiii] = iiiiiiii<iiiiii>iiiiiiiiiii ?? iii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
+    return [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [fetchedReports, state.supportReports, currentProfile?.id]);
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [category, setCategory] = useState('autre');
+  const [message, setMessage] = useState('');
+  const [linkedDelivery, setLinkedDelivery] = useState<string>(deliveryId ?? '');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
 
-  iiiii iiiiiiiiiiii = iiiiiiii
-    ii =>
-      iiiiiiiiiiiiiiii
-        iiiiiiiiiii => iiiiiiiiii === iiiiiiiiiiiiii?iii || iiiiiiiiiii === iiiiiiiiiiiiii?iiii
-        iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-        iiiiiiii, iii,
-    [iiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iii],
-  i;
+  const myDeliveries = useMemo(
+    () =>
+      state.deliveries
+        .filter((d) => d.clientId === currentProfile?.id || d.courierId === currentProfile?.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 20),
+    [state.deliveries, currentProfile?.id],
+  );
 
-  iiiii iiiiiiiiiiii = iiiiiiiiiiiiiiiiiii
-    `iiiiiii iiiiiiiiiii, ii iiii ${iiiiiiiiiiiiii?iiiii ?? ii} i${iiiiiiiiiiiiii?iiiiii ?? ii}ii iâii iiiiii iâiiii : `,
-  i;
+  const whatsappText = encodeURIComponent(
+    `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}). J’ai besoin d’aide : `,
+  );
 
-  iiiii iiiiii = iiiii ii => {
-    ii iiiiiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiiÃ©iiiiii iiiii iiiiiÃ¨ii ii iiiiiiii iiii ii iiiiiiÃ¨iii iiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiii > iiiii iiiiii iiiiiiiiiiiiiiiii iiii iiii ii iii iiiiiiÃ¨iii iiiiiiiiiii;
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiii;
-    iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiii{
-      iiiiiiiiii: iiiiiiiiiiiiii || iiii,
-      iiiiiiii,
-      iiiiiii,
-    }i;
-    iiiiiiiiiiiiiiiii;
-    ii iiii {
-      iiiiiiiiiiiii;
-      iiiiiiiiiiiiii;
-    } iiii {
-      iiiiiiiiiiiâiiiii i Ã©iiiiÃ© : iÃ©iiiiii ii iiiiiii ii Ã  i iii iiiiiiÃ¨iiii, iiiii iiiiiiiii, iiii iÃ©iiiiiii ii iiiiiiii iiiiiiiiiii;
+  const submit = async () => {
+    if (message.trim().length < 5) return setError('Décrivez votre problème en quelques mots (5 caractères minimum).');
+    if (message.trim().length > 1000) return setError('Message trop long (1 000 caractères maximum).');
+    setSending(true);
+    setError('');
+    const ok = await store.submitSupportReport({
+      deliveryId: linkedDelivery || null,
+      category,
+      message,
+    });
+    setSending(false);
+    if (ok) {
+      setSent(true);
+      setMessage('');
+    } else {
+      setError('L’envoi a échoué : vérifiez le message (5 à 1 000 caractères), votre connexion, puis réessayez ou utilisez WhatsApp.');
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
-  iiiiii i
-    <iii>
-      {/i iiiiiiiii : iiiiiiii iiiiÃ© iii iiÃ©iiii ii iiiiiii iiii iiiiiiii i/}
-      <iii iiiiiiiii="iiii">
-        <iiiiiiiiiiiii iiiiiiiiii={iiiiiiiiii} />
-      </iii>
-      <i
-        iiii={`iiiii://iiiii/${iiiiiiiiiiiiiiiiiiiii}?iiii=${iiiiiiiiiiii}`}
-        iiiiii="iiiiii"
-        iii="iiiiiiiiii"
-        iiiiiiiii="iiiiii iiiiiiiiiiiiii iiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiiiiiiii iiiiiiiii"
+  return (
+    <div>
+      {/* Assistant : dialogue guidé qui prépare le rapport pour WhatsApp */}
+      <div className="mb-4">
+        <AssistantChat deliveryId={deliveryId} />
+      </div>
+      <a
+        href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`}
+        target="_blank"
+        rel="noreferrer"
+        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 px-4 rounded-full flex items-center justify-center gap-2 transition shadow-sm"
       >
-        ð¬ iiiiiiiii ii iiiiiii iii iiiiiiii
-      </i>
-      <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiiii iiiiii">
-        iÃ©iiiii ii iiii iiiiii iiii iii iiiiiiii iiiiiii ii iiiiiii
-      </i>
+        💬 Contacter le support sur WhatsApp
+      </a>
+      <p className="text-[11px] text-neutral-400 text-center mt-1.5">
+        Réponse la plus rapide pour les urgences (course en cours).
+      </p>
 
-      {/i iii i/}
-      <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-        <iiiiiiiiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiiiiii iiÃ©iiiiiii
-      </ii>
-      <iii iiiiiiiii="iiiiiiiii">
-        {iiiiiiiiiiiii, ii => i
-          <iii iii={iiiiii} iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiiiiiiiiiiii iiiiiiiiiii">
-            <iiiiii
-              iiiiiii={ii => iiiiiiiiiiiiiiiiii === i ? iiii : ii}
-              iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii iiii iiiiii iiiiiiiii"
+      {/* FAQ */}
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-2.5 flex items-center gap-2">
+        <HelpCircle className="w-5 h-5 text-brand" /> Questions fréquentes
+      </h3>
+      <div className="space-y-2">
+        {FAQ.map((item, i) => (
+          <div key={item.q} className="bg-white border border-neutral-200/80 rounded-3xl overflow-hidden shadow-card">
+            <button
+              onClick={() => setOpenFaq(openFaq === i ? null : i)}
+              className="w-full flex items-center justify-between gap-2 px-4 py-3.5 text-left"
             >
-              <iiii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiii">{iiiiii}</iiii>
-              <iiiiiiiiiiii iiiiiiiii={`iii iii iiiiiiiiiiiiiiii iiiiiiii iiiiiiiiiiiiiiiiiiii ${iiiiiii === i ? iiiiiiiiiii : ii}`} />
-            </iiiiii>
-            {iiiiiii === i && i
-              <i iiiiiiiii="iiii iiii iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiiiiii">{iiiiii}</i>
-            i}
-          </iii>
-        ii}
-      </iii>
+              <span className="font-bold text-sm text-ink">{item.q}</span>
+              <ChevronRight className={`w-4 h-4 text-neutral-400 shrink-0 transition-transform ${openFaq === i ? 'rotate-90' : ''}`} />
+            </button>
+            {openFaq === i && (
+              <p className="px-4 pb-4 text-sm text-neutral-600 leading-relaxed">{item.a}</p>
+            )}
+          </div>
+        ))}
+      </div>
 
-      {/i iiiiiiii ii iiiiiÃ¨ii i/}
-      <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii">iiiiiiii ii iiiiiÃ¨ii</ii>
-      {iiii ? i
-        <iii iiiiiiiii="iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiiiiii iiiiiiiiiiiiiiii">
-          â <i>iiiiiiiiiii iiiiiÃ©i</i> iiiii Ã©iiiii ii iiii iiii iii iiiiiii ii iiii ii iiii iiii
-          iiiiiiiiiiii iiii iiiiii iiiiii iii iiiiii iiiiiiiiiii
-        </iii>
-      i : i
-        <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiiiiiii">
-          <iiiiii iiiii={iiiiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-            {iiiiiiiiiiiiiiiiiiiiiiiii => i
-              <iiiiii iii={iiiiiii} iiiii={iiiiiii}>{iiiiiii}</iiiiii>
-            ii}
-          </iiiiii>
-          {iiiiiiiiiiiiiiiiiii > i && i
-            <iiiiii iiiii={iiiiiiiiiiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-              <iiiiii iiiii="">iiiiiiiii iiiiiiiÃ©i iiiiiiiiiii</iiiiii>
-              {iiiiiiiiiiiiiiiiiiii => i
-                <iiiiii iii={iiii} iiiii={iiii}>
-                  {iiiiiiiiiiiiiiiiiiiiiii} â {iiiiiiiiiiiii} â {iiiiiiiiiiiiii} i{iiiiiiiiiiiii[iiiiiiii]}i
-                </iiiiii>
-              ii}
-            </iiiiii>
-          i}
-          <iiiiiiii
-            iiiii={iiiiiii}
-            iiiiiiiii={iiii}
-            iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiii}
-            iiii={i}
-            iiiiiiiiiii="iÃ©iiiiii ii iiiiiÃ¨ii iiii iâiiiiii iiiiÃ© ?i"
-            iiiiiiiii={iiiiiiii}
+      {/* Signaler un problème */}
+      <h3 className="font-display font-extrabold text-ink mt-6 mb-2.5">Signaler un problème</h3>
+      {sent ? (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 text-sm text-emerald-800">
+          ✅ <b>Signalement envoyé.</b> Notre équipe le voit dans son tableau de bord et peut vous
+          recontacter. Vous pouvez suivre son statut ci-dessous.
+        </div>
+      ) : (
+        <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
+          <select value={category} onChange={(e) => setCategory(e.target.value)} className={inputCls}>
+            {REPORT_CATEGORIES.map((c) => (
+              <option key={c.value} value={c.value}>{c.label}</option>
+            ))}
+          </select>
+          {myDeliveries.length > 0 && (
+            <select value={linkedDelivery} onChange={(e) => setLinkedDelivery(e.target.value)} className={inputCls}>
+              <option value="">Livraison concernée (optionnel)</option>
+              {myDeliveries.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {formatDate(d.createdAt)} — {d.pickupLabel} → {d.dropoffLabel} ({STATUS_LABELS[d.status]})
+                </option>
+              ))}
+            </select>
+          )}
+          <textarea
+            value={message}
+            maxLength={1000}
+            onChange={(e) => setMessage(e.target.value)}
+            rows={3}
+            placeholder="Décrivez le problème (que s’est-il passé ?)"
+            className={inputCls}
           />
-          <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii">iiiiiii : i iii iiiiiiÃ¨iii iiiiiii i{iiiiiiiiiiiiii}/iiiiii</i>
-          {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii">{iiiii}</i>}
-          <iiiiii
-            iiiiiii={ii => iiii iiiiiiii}
-            iiiiiiii={iiiiiii}
-            iiiiiiiii="iiiiii iiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii"
+          <p className="text-[11px] text-neutral-400">Message : 1 000 caractères maximum ({message.length}/1000).</p>
+          {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
+          <button
+            onClick={() => void submit()}
+            disabled={sending}
+            className="w-full bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
           >
-            {iiiiiii ? iiiiiiâ¦i : iiiiiiii ii iiiiiiiiiiii}
-          </iiiiii>
-        </iii>
-      i}
+            {sending ? 'Envoi…' : 'Envoyer le signalement'}
+          </button>
+        </div>
+      )}
 
-      {/i iii iiiiiiiiiiii i/}
-      {iiiiiiiiiiiii || iiiiiiiiiiiiiiii && iiiiiiiiiiiiiiii === i && i
-        <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">
-          iiiiiiiiiiii iii iiiiiÃ©i : {iiiiiiiiiiii || iiiiiiiiiiiiiii} iiiiiiiiii ii iiii iâii iâi ii i iiiii â iiiiiiiiiii
-        </i>
-      i}
-      {iiiiiiiiiiiiiiii > i && i
-        <iii iiiiiiiii="iiii">
-          <ii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiii">iii iiiiiiiiiiii ii iiii iiiii i{iiiiiiiiiiiiiiii} iiiiiiÃ©i, iiiiiii ii iiii iÃ©iiiiii</ii>
-          <iii iiiiiiiii="iiiiiiiii">
-            {iiiiiiiiiiiiiiiii => i
-              <iii iii={iiii} iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiii iiiiiiiiiii">
-                <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii">
-                  <iiii iiiiiiiii="iiiiiii iiiiiiiii iiiiiiii">
-                    {iiiiiiiiiiiiiiiiiiiiiiiiii => iiiiiii === iiiiiiiiiii?iiiiii ?? iiiiiiiiiiiii}
-                  </iiii>
-                  <iiii
-                    iiiiiiiii={`iiiii[iiii] iiiiiiiii iiiiii iiiiii iiiiiiiiiiii ${
-                      iiiiiiii === iiiiiiii
-                        ? iiiiiiiiiiiiii iiiiiiiiiiiiiiiii
-                        : iiiiiiii === iiiiiiiiii
-                          ? iiiiiiiiiii iiiiiiiiiiiiii
-                          : iiiiiiiii iiiiiiiiiiiiiiii
+      {/* Mes signalements */}
+      {(reportsError || store.loadError) && myReports.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-5">
+          Signalements non chargés : {reportsError || store.loadError} Impossible de dire s’il n’y en a aucun — actualisez.
+        </p>
+      )}
+      {myReports.length > 0 && (
+        <div className="mt-5">
+          <h4 className="font-bold text-sm text-neutral-700 mb-2">Mes signalements et leur suivi ({myReports.length} affichés, plafond 50 plus récents)</h4>
+          <div className="space-y-2">
+            {myReports.map((r) => (
+              <div key={r.id} className="bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 shadow-card">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-ink">
+                    {REPORT_CATEGORIES.find((c) => c.value === r.category)?.label ?? 'Signalement'}
+                  </span>
+                  <span
+                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                      r.status === 'resolu'
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : r.status === 'en_cours'
+                          ? 'bg-blue-50 text-blue-700'
+                          : 'bg-peach text-brand-dark'
                     }`}
                   >
-                    {iiiiiiii === iiiiiiii ? iiÃ©iiiii : iiiiiiii === iiiiiiiiii ? iii iiiii ii iiiiiiiiiii : iiiÃ§ii}
-                  </iiii>
-                </iii>
-                <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiii">{iiiiiiiii}</i>
-                <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii}</i>
-              </iii>
-            ii}
-          </iii>
-        </iii>
-      i}
-    </iii>
-  i;
+                    {r.status === 'resolu' ? 'Résolu' : r.status === 'en_cours' ? 'En cours de traitement' : 'Reçu'}
+                  </span>
+                </div>
+                <p className="text-sm text-neutral-600 mt-1 leading-snug">{r.message}</p>
+                <p className="text-[11px] text-neutral-400 mt-1">{formatDateTime(r.createdAt)}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
-// âââ iiiiiiiiiii iiiiiiiiii ââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── SOUTRAMOTOR Entreprise ──────────────────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiiii {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiiii ?? iii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
+function BusinessSection() {
+  const store = useStore();
+  const { state, currentProfile } = store;
+  const [company, setCompany] = useState('');
+  const [phone, setPhone] = useState(currentProfile?.phone ?? '');
+  const [volume, setVolume] = useState('');
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState('');
 
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiii<iiiiii[]>i[]i;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiii || iiiiiiiiiiiiiiii iiiiii;
-    iii iiiiiiiii = iiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiii, iiiii, iiiiiiiiiiiiiiii, iiiiiii, iiiiii, iiiiiiiiiiii
-      iiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii
-      iiiiiiiiiiiiiiiiiii, { iiiiiiiii: iiiii }iiiiiiiii, iii
-      iiiiiii{ iiii, iiiii }i => {
-        ii iiiiiiiiiii iiiiii;
-        ii iiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiii iiiiiiii iiiiiiiiii iâiii iii ii Ãªiii iiiiiÃ©iiiiii;
-        iiii ii iiiiii { iiiiiiiiiiiiiii ii iiiiii[]i; iiiiiiiiiiiiiiiii; }
-      }i;
-    iiiiii ii => { iiiiiiiii = iiii; };
-  }, [iiiiiiiiiiiiii?iii, iiiiiiiii]i; // iiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  iiiii iiiiiiiiii = iiiiiiiiii => {
-    iiiii iiii = iii iii<iiiiii, iiiiii>ii;
-    iii iiiiii i ii iiiiiiii {
-      iiiiiiiiiiiii, { ii: iiii, iiiiiiiiiii: iiiiiiiiiiiiii, iiiiii: iiiiiiii, iiiiiiiii: iiiiiiiiiiii }i;
+  const [fetched, setFetched] = useState<AnyRow[]>([]);
+  const [fetchError, setFetchError] = useState('');
+  const [fetchTick, setFetchTick] = useState(0);
+  useEffect(() => {
+    if (!supabase || !currentProfile) return;
+    let cancelled = false;
+    supabase.from('business_requests').select('id, profile_id, company_name, phone, estimated_volume, message, status, created_at')
+      .eq('profile_id', currentProfile.id)
+      .order('created_at', { ascending: false }).range(0, 49)
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) setFetchError(frenchServerError(error, 'Vos demandes entreprise n’ont pas pu être chargées.'));
+        else if (data) { setFetched(data as AnyRow[]); setFetchError(''); }
+      });
+    return () => { cancelled = true; };
+  }, [currentProfile?.id, fetchTick]); // eslint-disable-line react-hooks/exhaustive-deps
+  const myRequests = useMemo(() => {
+    const byId = new Map<string, AnyRow>();
+    for (const b of fetched) {
+      byId.set(b.id, { id: b.id, companyName: b.company_name, status: b.status, createdAt: b.created_at });
     }
-    iii iiiiii i ii iiiiiiiiiiiiiiiiiiiiiii {
-      ii iiiiiiiiiiii === iiiiiiiiiiiiii?iiii iiiiiiiiiiiii, i ii iiiiiii ii iiiiiii;
+    for (const b of state.businessRequests) {
+      if (b.profileId === currentProfile?.id) byId.set(b.id, b as unknown as AnyRow);
     }
-    iiiiii [iiiiiiiiiiiiiiii]iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiii, iiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iii]i;
+    return [...byId.values()].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  }, [fetched, state.businessRequests, currentProfile?.id]);
 
-  iiiii iiiiii = iiiii ii => {
-    ii iiiiiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiii iii ii iiiii iiiiiiiiii iii iiiiiiiiiii ii iiiiiiÃ¨iii iiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiii > iiii iiiiii iiiiiiiiiiiii iâiiiiiiiiii iiii iiii iiii iiiiiiÃ¨iii iiiiiiiiiii;
-    ii iiiiiiiiiiiiiii iiiiii iiiiiiiiiiii iÃ©iÃ©iiiii ii iiiiiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiii > iiiii iiiiii iiiiiiiiiiiiiiiii iiii iiii ii iii iiiiiiÃ¨iii iiiiiiiiiii;
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiii;
-    iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiii{
-      iiiiiiiiiii: iiiiiii, iiiii, iiiiiiiiiiiiiii: iiiiii, iiiiiii,
-    }i;
-    iiiiiiiiiiiiiiiii;
-    ii iiii {
-      iiiiiiiiiiiii;
-      iiiiiiiiiiiiii;
-      iiiiiiiiiiiii;
-      iiiiiiiiiiiiii;
-      iiiiiiiiiiiiiiii => i + ii;
-    } iiii {
-      iiiiiiiiiiiâiiiii i Ã©iiiiÃ© : iÃ©iiiiii ii iÃ©iÃ©iiiii iiiiiiii, iii iiiiiiiii iiiiiiiiiii iii, iiiiiii i iii iiiiiiii ii iiiii iiiiiiiii, iiii iÃ©iiiiiiiiii;
+  const submit = async () => {
+    if (company.trim().length < 2) return setError('Le nom de votre entreprise est obligatoire (2 caractères minimum).');
+    if (company.trim().length > 120) return setError('Nom d’entreprise trop long (120 caractères maximum).');
+    if (!phone.trim()) return setError('Un téléphone de contact est obligatoire.');
+    if (message.trim().length > 1000) return setError('Message trop long (1 000 caractères maximum).');
+    setSending(true);
+    setError('');
+    const ok = await store.submitBusinessRequest({
+      companyName: company, phone, estimatedVolume: volume, message,
+    });
+    setSending(false);
+    if (ok) {
+      setSent(true);
+      setCompany('');
+      setVolume('');
+      setMessage('');
+      setFetchTick((t) => t + 1);
+    } else {
+      setError('L’envoi a échoué : vérifiez le téléphone ivoirien, les longueurs (entreprise 120, message 1 000 maximum) et votre connexion, puis réessayez.');
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
-  iiiiii i
-    <iii>
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii">
-          <iiiiiiiii iiiiiiiii="iii iii" /> iiiiiiiiiii iiiiiiiiii
-        </iii>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">
-          iiiiiiiii, iiiiiiiiiii, iiiiiiiiii, iiiiiiiiii : iiiiiii iii iiiiiiiiii iiiiiiiiiiii Ã 
-          iiiii iÃ©iiii ii iiiiiiii iiii iiii iii iiiiii iiiiiiiii iiiiiiii, iiiiiÃ©, iiiiiiiiiiii,
-          iii iiiii, iiiiiii, iiiiiii
-        </i>
-        <ii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiii">
-          <ii>â iiii iiiiiiÃ©i iiiiiiiiiiiiiii iiiii ii iiiiiiii â iiii iiiiiiiiii iiiiÃ©i</ii>
-          <ii>â iiiii ii iiiiii iiiiiiiiiii iiii iii iiiiiii iiiiiii</ii>
-          <ii>â iiiii Ã©iiiii iiii iiiiiiiiii iiii iiiiiiiii iii iiiiiÃ©ii iÃ©iiiiÃ¨iii</ii>
-        </ii>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-          iiiiÃªiiiiii : ii iiiiii iiiiiiiiii ii iii ii iiiii iiii iiiii Ã©iiiii iiiÃ¨i iiiii iiiiiii â
-          ii iâi i iii iiiiii ii iiii Â« iiiiiiiiiii Â» iiiiiiiiiii iiii iâiiiiiiiiiiii
-        </i>
-      </iii>
+  return (
+    <div>
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold">
+          <Building2 className="w-5 h-5" /> SOUTRAMOTOR ENTREPRISE
+        </div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          Boutiques, restaurants, pharmacies, e-commerce : confiez vos livraisons quotidiennes à
+          notre réseau de livreurs moto dans les villes couvertes (Abidjan, Bouaké, Yamoussoukro,
+          San Pedro, Korhogo, Daloa).
+        </p>
+        <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
+          <li>✅ Prix calculés automatiquement selon la distance — sans commission cachée</li>
+          <li>✅ Suivi en direct partageable avec vos propres clients</li>
+          <li>✅ Notre équipe vous recontacte pour organiser vos tournées régulières</li>
+        </ul>
+        <p className="text-xs text-neutral-400 mt-3 leading-relaxed">
+          Honnêtement : le compte entreprise se met en place avec notre équipe après votre demande —
+          il n’y a pas encore de file « prioritaire » automatique dans l’application.
+        </p>
+      </div>
 
-      <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii">iiiiiiii iâiiiiiiiii iâii iiiiii iiiiiiiiii</ii>
-      {iiii && i
-        <iii iiiiiiiii="iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiiiiii iiiiiiiiiiiiiiii iiii">
-          â <i>iiiiiii iiiiiÃ©ii</i> iiiii Ã©iiiii iiii iiiiiiiiiiii ii iiiÃ©ii iiiiiiÃ© iiii iiiiii ii
-          iiiii iiiii iiiiii iiiiiiiiiii
-        </iii>
-      i}
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiiiiiii">
-        <iiiii iiiii={iiiiiii} iiiiiiiii={iii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iii ii iâiiiiiiiiii / ii ii iiiiiiii iiii iiiiiiÃ¨iii iiii" iiiiiiiii={iiiiiiii} />
-        <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iÃ©iÃ©iiiii ii iiiiiii iiiiiiii iiiiiiiiii" iiiiiiiii="iii" iiiiiiiii={iiiiiiii} />
-        <iiiiii iiiii={iiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-          <iiiiii iiiii="">iiiiii iiiiiÃ© ii iiiiiiiiii</iiiiii>
-          <iiiiii iiiii="iii / iiii">i Ã  i iiiiiiiiii / iiii</iiiiii>
-          <iiiiii iiiii="iiii / iiii">i Ã  ii iiiiiiiiii / iiii</iiiiii>
-          <iiiiii iiiii="iiiii / iiii">ii Ã  ii iiiiiiiiii / iiii</iiiiii>
-          <iiiiii iiiii="ii+ / iiii">iiii ii ii iiiiiiiiii / iiii</iiiiii>
-          <iiiiii iiiii="iiiiiiii">iiiiiiii / iiiÃ©iiiiii</iiiiii>
-        </iiiiii>
-        <iiiiiiii
-          iiiii={iiiiiii}
-          iiiiiiiii={iiii}
-          iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiii}
-          iiii={i}
-          iiiiiiiiiii="iiiii iiiiiiiÃ©, iii iiiiiiiii ii iiiiiiiiiâ¦ iiiiiiiiii, i iii iiiiiiÃ¨iii iiii"
-          iiiiiiiii={iiiiiiii}
+      <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Demander l’ouverture d’un compte entreprise</h3>
+      {sent && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 text-sm text-emerald-800 mb-3">
+          ✅ <b>Demande envoyée.</b> Notre équipe vous recontactera au numéro indiqué pour mettre en
+          place votre compte entreprise.
+        </div>
+      )}
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
+        <input value={company} maxLength={120} onChange={(e) => setCompany(e.target.value)} placeholder="Nom de l’entreprise / de la boutique (120 caractères max)" className={inputCls} />
+        <input value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone de contact ivoirien (WhatsApp)" inputMode="tel" className={inputCls} />
+        <select value={volume} onChange={(e) => setVolume(e.target.value)} className={inputCls}>
+          <option value="">Volume estimé de livraisons</option>
+          <option value="1-5 / jour">1 à 5 livraisons / jour</option>
+          <option value="6-20 / jour">6 à 20 livraisons / jour</option>
+          <option value="21-50 / jour">21 à 50 livraisons / jour</option>
+          <option value="50+ / jour">Plus de 50 livraisons / jour</option>
+          <option value="Ponctuel">Ponctuel / irrégulier</option>
+        </select>
+        <textarea
+          value={message}
+          maxLength={1000}
+          onChange={(e) => setMessage(e.target.value)}
+          rows={2}
+          placeholder="Votre activité, vos quartiers de livraison… (optionnel, 1 000 caractères max)"
+          className={inputCls}
         />
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii">iiiiiiiiii : iii iiiiiiÃ¨iii iii Â· iiiiiii : {iiiiiiiiiiiiii}/iiiii</i>
-        {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii">{iiiii}</i>}
-        <iiiiii
-          iiiiiii={ii => iiii iiiiiiii}
-          iiiiiiii={iiiiiii}
-          iiiiiiiii="iiiiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii"
+        <p className="text-[11px] text-neutral-400">Entreprise : 120 caractères max · message : {message.length}/1000.</p>
+        {error && <p className="text-red-600 text-sm font-medium">{error}</p>}
+        <button
+          onClick={() => void submit()}
+          disabled={sending}
+          className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition"
         >
-          {iiiiiii ? iiiiiiâ¦i : iiiiiiii ii iiiiiiii}
-        </iiiiii>
-      </iii>
+          {sending ? 'Envoi…' : 'Envoyer ma demande'}
+        </button>
+      </div>
 
-      {iiiiiiiiiii || iiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiii === i && i
-        <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">
-          iiiiiiii iiiiiiiiii iii iiiiiÃ©ii : {iiiiiiiiii || iiiiiiiiiiiiiii} iiiiiiiiii ii iiii iâii iâi ii i iiiiii â iiiiiiiiiii
-        </i>
-      i}
-      {iiiiiiiiiiiiiiiii > i && i
-        <iii iiiiiiiii="iiii iiiiiiiii">
-          <ii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiiiiiiiiiii">iii iiiiiiii i{iiiiiiiiiiiiiiiii} iiiiiiÃ©ii, iiiiiii ii iiii iÃ©iiiiiii</ii>
-          {iiiiiiiiiiiiiiiiii => i
-            <iii iii={iiii} iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiii">
-              <iiii iiiiiiiii="iiiiiiiii iiiiiiii">{iiiiiiiiiiiii}</iiii>
-              <iiii iiiiiiiii="iiiiiiiiiiiiiiii"> â iiiiiii ii {iiiiiiiiiiiiiiiiiiiiiii} Â· </iiii>
-              <iiii iiiiiiiii="iiiiiiiiiiiii iiiiiiiiiiiiiiii">
-                {iiiiiiii === iiiiiiii ? iiiiiiÃ©i âi : iiiiiiii === iiiiiiiiii ? iii iiiii ii iiiiiiiiiii : iiiÃ§iii}
-              </iiii>
-            </iii>
-          ii}
-        </iii>
-      i}
-    </iii>
-  i;
+      {(fetchError || store.loadError) && myRequests.length === 0 && (
+        <p className="text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-4">
+          Demandes entreprise non chargées : {fetchError || store.loadError} Impossible de dire s’il n’y en a aucune — actualisez.
+        </p>
+      )}
+      {myRequests.length > 0 && (
+        <div className="mt-4 space-y-2">
+          <h4 className="font-bold text-sm text-neutral-700">Mes demandes ({myRequests.length} affichées, plafond 50 plus récentes)</h4>
+          {myRequests.map((b) => (
+            <div key={b.id} className="bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5 text-sm shadow-card">
+              <span className="font-bold text-ink">{b.companyName}</span>
+              <span className="text-neutral-500"> — demande du {formatDate(b.createdAt)} · </span>
+              <span className="font-semibold text-neutral-600">
+                {b.status === 'resolu' ? 'traitée ✅' : b.status === 'en_cours' ? 'en cours de traitement' : 'reçue'}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
-// âââ iiiiiÃ¨iiii ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Paramètres ──────────────────────────────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiii{ iiiiiiii, iiiiiiiii = iiiii }: { iiiiiiii: ii => iiii; iiiiiiiii?: iiiiiii }i {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiii = iiiiii<iiiiiiiiiiiiiiii | iiii>iiiiii;
-  iiiii iiiiii = iiiiiiiiiiiiii === iiiiiiiii;
-  iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiii<iiiiiiiiiiiiiiiiiiiiii | iiiiiiiiiiiii>iii => {
-    ii iiiiiiii iiiiii iiiiiiiii;
-    iiiiii iiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiii : iiiiiiiiiiiii;
-  }i;
-  iiiii [iiiii, iiiiiiii] = iiiiiiii<iiiiiii>iii => iiiiiiiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiii;
+function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () => void; notifOnly?: boolean }) {
+  const store = useStore();
+  const { currentProfile } = store;
+  const [name, setName] = useState(currentProfile?.name ?? '');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [nameError, setNameError] = useState('');
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState('');
+  const [avatarErr, setAvatarErr] = useState('');
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const native = pushPlatform() === 'android';
+  const supported = notificationsSupported();
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (native) return 'default';
+    return supported ? Notification.permission : 'unsupported';
+  });
+  const [notif, setNotif] = useState<boolean>(() => notificationsEnabled());
+  const [notifMsg, setNotifMsg] = useState('');
 
-  iiiii iiiiiiiiiii = iiiii ii => {
-    iiiiiiiiiiiiiii;
-    ii iiiiiiiiiiii {
-      iiiiiiiiiiiiiiii iiiiiiiiiiiii ii iiii iii iiiiiiiiiii iiii ii iiiiiiiiiii iii iiiiii/iiii, iiiiiiiii iâiiiii iâiiiiiiiiiii iii iâÃ©iiii iâiiiiiii, iiii iiiiiiiiii iiiiii iii iiÃ´iiiii;
-      iiiiii;
+  const toggleNotif = async () => {
+    setNotifMsg('');
+    if (!supported) {
+      setNotifMsg('Les notifications ne sont pas disponibles dans ce navigateur. Sur iPhone/iPad, installez d’abord l’application sur l’écran d’accueil, puis rouvrez-la depuis son icône.');
+      return;
     }
-    ii iiiiiii {
-      iiiii iiiiiiiiiiiiiiiiiiiii;
-      iiiiiiiiiiiiiii;
-      iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiii; } iiiii { /i iiÃ©iÃ©iiiii iii iiiiiiiÃ©i i/ }
-      iiiiiiiiiiiiiiiiiiiiiiiiii iiiiÃ©ii iiii iii iiiiiiiiiii;
-      iiiiii;
+    if (notif) {
+      await unregisterPushToken();
+      setNotif(false);
+      try { window.localStorage.setItem(NOTIF_KEY, 'off'); } catch { /* préférence non conservée */ }
+      setNotifMsg('Notifications coupées pour cet appareil.');
+      return;
     }
-    ii iiiiiiii {
-      iiiiiiiiiiiiiiiiiiii iâiiiiiiiiiiii iiiiiii ii iiiiiâ¦ii;
-      iiiii iiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiiiiiiiiiiii === iiiiiiiii iiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiiiiiiiiiiiii {
-        iiiiiiiiiiiiii;
-        iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiii; } iiiii { /i iiÃ©iÃ©iiiii iii iiiiiiiÃ©i i/ }
-        iiiiiiiiiiiiiiiiiiiiiiii || iâ iiiiiii iiiiiÃ©ii iii ii iÃ©iÃ©iiiii : iiiiiiii ii iiiiiiiii, iÃªii Ã©iiii iiiiiiiiiÃ©iii;
-      } iiii {
-        iiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiiiiii || iiiiiiiiiiiii iiiiiii iii iiiiiiÃ©i : iii iiiiiii iiiiiii iiiiÃ©iii iiiiiiii iii iiiiiiiiiiiii iiiiiiiiiii iiii iii iÃ©iiiiii ii iÃ©iÃ©iiiii iiii iÃ©iiiiiiiii;
+    if (native) {
+      setNotifMsg('Demande d’autorisation Android en cours…');
+      const push = await enablePushNotifications();
+      if (push.permission === 'denied') setPermission('denied');
+      if (push.registered) {
+        setNotif(true);
+        try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
+        setNotifMsg(push.message || '✅ Alertes activées sur ce téléphone : sonnerie et vibration, même écran verrouillé.');
+      } else {
+        setNotif(false);
+        setNotifMsg(push.message || 'Autorisation Android non accordée : les alertes restent coupées. Autorise les notifications SOUTRAMOTOR dans les réglages du téléphone puis réessaie.');
       }
-      iiiiii;
+      return;
     }
-    iii iiii = iiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiii === iiiiiiiiii {
-      iii { iiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii; } iiiii { /i iiiii iiiiiiiiii i/ }
-      iiiiiiiiiiiiiiiiiii;
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      try { perm = await Notification.requestPermission(); } catch { /* refus navigateur */ }
+      setPermission(perm);
     }
-    ii iiiii i== iiiiiiiiii {
-      iiiiiiiiiiiiiii;
-      iiiiiiiiiiiiiiiiiiiiiii iiiiiÃ©i iii ii iiiiiiiiii : iii iiiiiiiiiiiii iiiiiii iiiiÃ©iii iiii iii iiiiiiiii, iiiiii iii iÃ©iiiiii ii iiiiiiiiii iiii ii iiii iiiÃ´ii iiiiiii / Â« ii Â»i, iiii iiiiiii iiiiii;
-      iiiiii;
+    if (perm !== 'granted') {
+      setNotif(false);
+      setNotifMsg('Permission refusée par le navigateur : les notifications restent coupées. Pour les autoriser, ouvrez les réglages du navigateur pour ce site (icône cadenas / « aA »), puis revenez ici.');
+      return;
     }
-    iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiii; } iiiii { /i iiÃ©iÃ©iiiii iii iiiiiiiÃ©i i/ }
-    iiiiiiiiiiiiii;
-    iiiii iiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiiii
-      ? iâ iiiiiiiiiiiii iiiiiÃ©ii iii iii iiiiiiii, iÃªii iiiiiiiiiii iiiiÃ©i : iiiiiiiiiii, iÃ©iiii, iiiiiiiiiii
-      : `â iiiiiiiiiiiii iiiiiÃ©ii iiiiiiiiiii iiiiiiii ${iiiiiiiiiiii ?? ii}`i;
-    iii {
-      iii iiiiiiiiiiiiiið iiiiiiiiiiii, {
-        iiii: iiiiiiiiiiiiii iiiiiÃ©ii : iiiiiiiiiii, iÃ©iiii, iiiiiiiii, iiiiiiiiiii ii iiiiiÃ¨ii ii iiiiii,
-        iiii: i/iiiii/iiiiiiiiiiiii,
-      }i;
-    } iiiii { /i iiiiiiiiiiii ii iiii iiiiiÃ©i iiiiiÃ© ii iiiiiiiiii i/ }
+    try { window.localStorage.setItem(NOTIF_KEY, 'on'); } catch { /* préférence non conservée */ }
+    setNotif(true);
+    const push = await enablePushNotifications();
+    setNotifMsg(push.registered
+      ? '✅ Notifications activées sur cet appareil, même application fermée : acceptation, départ, livraison.'
+      : `✅ Notifications activées application ouverte. ${push.message ?? ''}`);
+    try {
+      new Notification('🐘 SOUTRAMOTOR', {
+        body: 'Notifications activées : acceptation, départ, livraison, restitution et problème de code.',
+        icon: '/icons/icon-192.png',
+      });
+    } catch { /* notification de test refusée malgré la permission */ }
   };
 
-  iiiii iiiiiiii = iiiii ii => {
-    ii iiiiiiiiiiiiiiiiiii < ii { iiiiiiiiiiiiiiiii iiii iiiii ii iiiiiiÃ¨iii iiiiiiiiiii; iiiiii; }
-    ii iiiiiiiiiiiiiiiiiii > iii { iiiiiiiiiiiiiiiii iiii iiii iii iiiiiiÃ¨iii iiiiiiiiiii; iiiiii; }
-    iiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiii;
-      iiiiiiiiiiii;
-      ii iiiii iiiiiiiiiiiiiiii iii iâi iii ii Ãªiii iiiiiiiiiÃ© ii Ã  ii iiiiiiÃ¨iiiii iÃ©iiiiii iiiii iiiiiiiii ii iÃ©iiiiiiiiii;
-    } iiiii iii {
-      iiiiiiiiiiiii`ii iii iâi iii ii Ãªiii iiiiiiiiiÃ© : ${iiiiiiiiii}`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
-    }
-  };
-
-  iiiii iiiiiiiiiiiiii = iiiii iiiii: iiiii => {
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iiiiiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiii iiiiiiiiiiiiiiâ iiiii ii iiiiii iiii Ã  iiiiiii;
-      iiii iiiiiiiiiiiiiiii iiiii iâi iii ii Ãªiii iiiiiiiiiÃ©ii iÃ©iiiiii iiiii iiiiiiiii ii iÃ©iiiiiiiiii;
-    } iiiii iii {
-      iiiiiiiiiiiii`iiiii iiiiiÃ©i : ${iiiiiiiiii}`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+  const saveName = async () => {
+    if (name.trim().length < 2) { setNameError('Nom trop court (2 caractères minimum).'); return; }
+    if (name.trim().length > 80) { setNameError('Nom trop long (80 caractères maximum).'); return; }
+    setSaving(true);
+    setNameError('');
+    try {
+      const ok = await store.updateMyName(name);
+      setSaved(ok);
+      if (!ok) setNameError('Le nom n’a pas pu être enregistré (2 à 80 caractères). Vérifiez votre connexion et réessayez.');
+    } catch (e) {
+      setNameError(`Le nom n’a pas pu être enregistré : ${errText(e)}`);
+    } finally {
+      setSaving(false);
     }
   };
 
-  iiiii iiiiiiiiiiii = iiiii ii => {
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiii iiiiiiiiiiiiiiiiiii iiiiiÃ©iiii;
-      iiii iiiiiiiiiiiiiiii iiiii iâi iii ii Ãªiii iiiiiÃ©ii iÃ©iiiiiiiiii;
-    } iiiii iii {
-      iiiiiiiiiiiii`iiiiiii iiiiiiiiii : ${iiiiiiiiii}`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+  const saveAvatarFile = async (file: File) => {
+    setAvatarMsg('');
+    setAvatarErr('');
+    setAvatarBusy(true);
+    try {
+      const dataUrl = await fileToAvatarDataUrl(file);
+      const ok = await store.updateMyAvatar(dataUrl);
+      if (ok) setAvatarMsg('✅ Photo de profil mise à jour.');
+      else setAvatarErr('La photo n’a pas pu être enregistrée. Vérifiez votre connexion et réessayez.');
+    } catch (e) {
+      setAvatarErr(`Photo refusée : ${errText(e)}`);
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
+  const removeAvatar = async () => {
+    setAvatarMsg('');
+    setAvatarErr('');
+    setAvatarBusy(true);
+    try {
+      const ok = await store.updateMyAvatar(null);
+      if (ok) setAvatarMsg('Photo retirée.');
+      else setAvatarErr('La photo n’a pas pu être retirée. Réessayez.');
+    } catch (e) {
+      setAvatarErr(`Retrait impossible : ${errText(e)}`);
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      {iiiiiiiiii && i<>
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiii">iiiii ii iiiiii</iii>
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiii iiii">
-          {iiiiiiiiiiiiii?iiiiiiiiii ? i
-            <iii iii={iiiiiiiiiiiiiiiiiiiiiiii} iii="iiiii ii iiiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii" />
-          i : i
-            <iii iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiii">
-              {iiiiiiiiiiiiiii?iiiii || iiiiiiiiiiiiiiiiiiiiiiiiiiii}
-            </iii>
-          i}
-          <iii iiiiiiiii="iiiiii iiiiiii iiiiiiiii">
-            <iiiiii
-              iiii="iiiiii"
-              iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiii?iiiiiiii}
-              iiiiiiii={iiiiiiiiii}
-              iiiiiiiii="iiiiii iiiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiii iiiiiiiiii"
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
+
+  return (
+    <div className="space-y-4">
+      {!notifOnly && (<>
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Photo de profil</div>
+        <div className="flex items-center gap-3.5 mt-3">
+          {currentProfile?.avatarUrl ? (
+            <img src={currentProfile.avatarUrl} alt="Photo de profil" className="w-16 h-16 rounded-full object-cover shrink-0 border border-neutral-200" />
+          ) : (
+            <div className="w-16 h-16 rounded-full bg-brand flex items-center justify-center text-white font-display font-extrabold text-2xl shrink-0">
+              {(currentProfile?.name || 'S').charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div className="flex-1 min-w-0 space-y-2">
+            <button
+              type="button"
+              onClick={() => avatarInputRef.current?.click()}
+              disabled={avatarBusy}
+              className="w-full inline-flex items-center justify-center gap-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 px-3 rounded-full text-sm transition"
             >
-              <iiiiii iiiiiiiii="iii iii" /> {iiiiiiiiii ? iiiiiiiiiiiiiiiâ¦i : iiiiiiiiiiiiii?iiiiiiiiii ? iiiiiiii ii iiiiii : iiiiiiii iii iiiiii}
-            </iiiiii>
-            {iiiiiiiiiiiiii?iiiiiiiiii && i
-              <iiiiii
-                iiii="iiiiii"
-                iiiiiii={ii => iiii iiiiiiiiiiiiii}
-                iiiiiiii={iiiiiiiiii}
-                iiiiiiiii="iiiiii iiiiiii iiiiiiiii iiiiiiiiiiii iiii iiiiiiii:iiiiiiiiii"
+              <Camera className="w-4 h-4" /> {avatarBusy ? 'Enregistrement…' : currentProfile?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo'}
+            </button>
+            {currentProfile?.avatarUrl && (
+              <button
+                type="button"
+                onClick={() => void removeAvatar()}
+                disabled={avatarBusy}
+                className="w-full text-xs font-bold text-red-600 py-1 disabled:opacity-50"
               >
-                iiiiiii ii iiiii
-              </iiiiii>
-            i}
-          </iii>
-        </iii>
-        <iiiii
-          iii={iiiiiiiiiiiiii}
-          iiii="iiii"
-          iiiiii="iiiii/i"
-          iiiiiiiii="iiiiii"
-          iiiiiiii={iii => {
-            iiiii i = iiiiiiiiiiiiii?i[i];
-            iiiiiiiiiiiiii = ii;
-            ii iii iiii iiiiiiiiiiiiiiiii;
+                Retirer la photo
+              </button>
+            )}
+          </div>
+        </div>
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) void saveAvatarFile(f);
           }}
         />
-        {iiiiiiiii && <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiiiiiii}</i>}
-        {iiiiiiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiiiiiii}</i>}
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">ii iiiii iii iiiiiiÃ©i ii iiiiÃ© ii iiiiiiiiÃ©ii iiii iâiiiiiii iiii iiiii iiiiii ii ii iiiii</i>
-      </iii>
+        {avatarMsg && <p className="text-emerald-600 text-xs font-semibold mt-2">{avatarMsg}</p>}
+        {avatarErr && <p className="text-red-600 text-xs font-semibold mt-2">{avatarErr}</p>}
+        <p className="text-[11px] text-neutral-400 mt-2">La photo est recadrée en carré et compressée. Elle s’affiche dans votre profil et le menu.</p>
+      </div>
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiii">iii iiiiiiÃ©</iii>
-        <iiiii iiiii={iiii} iiiiiiiii={ii} iiiiiiii={iii => { iiiiiiiiiiiiiiiiiiiiiii; iiiiiiiiiiiiiii; }} iiiiiiiiiii="iii iiiiiiÃ© iii iiiiiiÃ¨iii iiiiiiii" iiiiiiiii={`${iiiiiiii} iiii`} />
-        <iiiiii
-          iiiiiii={ii => iiii iiiiiiiiii}
-          iiiiiiii={iiiiii || iiiiiiiiiiii || iiiiiiiiiii === iiiiiiiiiiiiii?iiiii}
-          iiiiiiiii="iiiiii iiii iiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iiiiiiiiii"
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="text-xs font-bold text-neutral-500 uppercase tracking-wide">Nom affiché</div>
+        <input value={name} maxLength={80} onChange={(e) => { setName(e.target.value); setSaved(false); }} placeholder="Nom affiché (80 caractères maximum)" className={`${inputCls} mt-2`} />
+        <button
+          onClick={() => void saveName()}
+          disabled={saving || !name.trim() || name.trim() === currentProfile?.name}
+          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition"
         >
-          {iiiiii ? iiiiiiiiiiiiiiiâ¦i : iiiii ? iâ iii iii Ã  iiiii : iiiiiiiiiiiii}
-        </iiiiii>
-        {iiiiiiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiiiiiii}</i>}
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">
-          iiiii iiiÃ©ii ii iÃ©iÃ©iiiii i{iiiiiiiiiiiiii?iiiiii}i iii iiiii iiiiiiiiiii ii iiiiiiiii : ii ii iiii iii Ãªiii iiiiiiÃ© iiii
-          iiii ii iii ii iiiii ii iâiiiiii ii iÃ©iiiÃ©iiiiii, iiiii iiii iiiiii â iÃ©iiiiiÃ©i
-        </i>
-      </iii>
-      </>i}
+          {saving ? 'Enregistrement…' : saved ? '✅ Nom mis à jour' : 'Enregistrer'}
+        </button>
+        {nameError && <p className="text-red-600 text-sm font-semibold mt-2">{nameError}</p>}
+        <p className="text-[11px] text-neutral-400 mt-2">
+          Votre numéro de téléphone ({currentProfile?.phone}) est votre identifiant de connexion : il ne peut pas être modifié ici.
+          Pour le mot de passe et l’e-mail de récupération, allez dans Profil → Sécurité.
+        </p>
+      </div>
+      </>)}
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii">
-          <iii iiiiiiiii="iiiiii">
-            <iii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiii iiii iiiiiiiiiiii iiiiiii">
-              <iiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiiiiiiiiii ii iiiiiii
-            </iii>
-            <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-              {iiiiii ? i
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="flex items-center gap-3">
+          <div className="flex-1">
+            <div className="font-bold text-sm text-ink flex items-center gap-1.5">
+              <Bell className="w-4 h-4 text-brand" /> Notifications et alertes
+            </div>
+            <div className="text-xs text-neutral-500 mt-0.5 leading-relaxed">
+              {native ? (
                 <>
-                  iiÃ§iii iii iiiiii iiiii ii iiiiiii iiiiiii ii iiiiii, iÃ©iiiÃ¨ii ii iiiii, iiii ii iiiiiiiii, ii iiiiiii, ii ii iii ii iiiiiiiiiii ii ii iiiiiÃ¨ii ii iiiii iii iiiiiii, iiiiii ii iiiiii iiiiiiiii iiii iiiiiiiii iiiiiiiiiii : iii iiiiiii iiiiiii ii iiiiiii iÃªii iÃ©iÃ©iiiii iiiiiiiiiÃ© ii iiiiiiiiiii iiiiÃ©ii
-                  {iiiiiiiiii === iiiiiiii && i iiiiiiiiii iiiiiÃ©i iiii iiiiiii : iiiii iÃ©iiiiii âº iiiiiiiiiiii âº iiiiiiiiiii âº iiiiiiiiiiiii, iiii iiiiiii iiiiiii ii iiiiiiii}
+                  Reçois une alerte quand un livreur accepte ta course, récupère le colis, part en livraison, la termine, ou en cas de restitution ou de problème de code. Sur Android, active le bouton ci-contre pour autoriser SOUTRAMOTOR : les alertes sonnent et vibrent même téléphone verrouillé ou application fermée.
+                  {permission === 'denied' && ' Permission refusée dans Android : ouvre Réglages › Applications › SOUTRAMOTOR › Notifications, puis reviens activer le bouton.'}
                 </>
-              i : i
+              ) : (
                 <>
-                  iiÃ§iii iii iiiiii iiiii ii iiiiiii iiiiiii ii iiiiii, iÃ©iiiÃ¨ii ii iiiii, iiii ii iiiiiiiii, ii iiiiiii, ii ii iii ii iiiiiiiiiii ii ii iiiiiÃ¨ii ii iiiii iii ii iiii, iiiiiii iii iiiiiiiiiiiii iiii ii iiiiiiiiii ; iii iiiiii, iiiiiiii iâiiiii iâiiiiiiiiiii iii iâÃ©iiii iâiiiiiiii
-                  {iiiiiiiiii === iiiiiiii && i iiiiiiiiii iiiiiiiiiiii iiiiiÃ©i iiii ii iiiiiiiiiiii}
-                  {iiiiiiiiii === iiiiiiiiiiiii && i iii iiiiiiiiii iiii ii iiiiiiiiiiii}
+                  Reçois une alerte quand un livreur accepte ta course, récupère le colis, part en livraison, la termine, ou en cas de restitution ou de problème de code. Sur le site, accepte les notifications dans le navigateur ; sur iPhone, installe d’abord l’application sur l’écran d’accueil.
+                  {permission === 'denied' && ' Permission actuellement refusée dans ce navigateur.'}
+                  {permission === 'unsupported' && ' Non disponible dans ce navigateur.'}
                 </>
-              i}
-            </iii>
-          </iii>
-          <iiiiii
-            iiiiiii={ii => iiii iiiiiiiiiiiii}
-            iiiiiiiii={`iiii iii iiiiiiiiiiii iii iiiiiiiiii iiiiiiii ${iiiii ? iiiiiiiiiiiiiiii : iiiiiiiiiiiiiiii}`}
-            iiiiiiiiii="iiiiiii ii iiiiii iii iiiiiiiiiiiii ii iiiiiii"
-            iiiiiiiiiiii={iiiii}
+              )}
+            </div>
+          </div>
+          <button
+            onClick={() => void toggleNotif()}
+            className={`w-12 h-7 rounded-full p-1 transition shrink-0 ${notif ? 'bg-emerald-500' : 'bg-neutral-300'}`}
+            aria-label="Activer ou couper les notifications et alertes"
+            aria-pressed={notif}
           >
-            <iiii iiiiiiiii={`iiiii iii iii iiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiiiii ${iiiii ? iiiiiiiiiiiiiii : ii}`} />
-          </iiiiii>
-        </iii>
-        {iiiiiiii && <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiii iiii">{iiiiiiii}</i>}
-      </iii>
+            <span className={`block w-5 h-5 bg-white rounded-full shadow transition-transform ${notif ? 'translate-x-5' : ''}`} />
+          </button>
+        </div>
+        {notifMsg && <p className="text-xs font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-3">{notifMsg}</p>}
+      </div>
 
-      {iiiiiiiiii && i
-      <iiiiii
-        iiiiiii={iiiiiiii}
-        iiiiiiiii="iiiiii iiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiii iiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiii:iiiiiiiii iiiiiiiiii"
+      {!notifOnly && (
+      <button
+        onClick={onLogout}
+        className="w-full py-3.5 rounded-full border border-red-200 bg-white text-red-600 font-bold text-sm flex items-center justify-center gap-2 hover:bg-red-50 transition"
       >
-        <iiiiii iiiiiiiii="iii iii" /> ii iÃ©iiiiiiiii
-      </iiiiii>
-      i}
-    </iii>
-  i;
+        <LogOut className="w-4 h-4" /> Se déconnecter
+      </button>
+      )}
+    </div>
+  );
 }
 
-// âââ iÃ©iiiiiÃ© ââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Sécurité ────────────────────────────────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiiii {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiiiiiiiiiiii } = iiiii;
-  iiiii iiiiiiiiii = iiiiiiiiiiiiiii ?? {}i ii iiiiii;
-  iiiii iiiiiiiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiii<iiiiii>iiiiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
+function SecuritySection() {
+  const store = useStore();
+  const { currentProfile } = store;
+  const profileAny = (currentProfile ?? {}) as AnyRow;
+  const savedRecoveryEmail = String(profileAny.recoveryEmail ?? profileAny.recovery_email ?? '').trim();
+  const [email, setEmail] = useState<string>(savedRecoveryEmail);
+  const [emailMsg, setEmailMsg] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [currentPw, setCurrentPw] = useState('');
+  const [newPw, setNewPw] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
 
-  iiiii iiiiiiiiiiii = iiiiiiiiiiiiiiiiiii
-    `iiiiiii iiiiiiiiiii, ii iiii ${iiiiiiiiiiiiii?iiiii ?? ii} i${iiiiiiiiiiiiii?iiiiii ?? ii}ii iâii iiiiii iâiiii iiii iii iiiiii : `,
-  i;
+  const whatsappText = encodeURIComponent(
+    `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}). J’ai besoin d’aide pour mon compte : `,
+  );
 
-  iiiii iiiiiiiii = iiiii ii => {
-    iiiii iiiii = iiiiiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiiiiiiiiiii > iiii {
-      iiiiiiiiiiiiiiiiiiii iiiiii iiii iiiiii iiii iiiiiiÃ¨iii iiiiiiiiiii;
-      iiiiii;
+  const saveEmail = async () => {
+    const value = email.trim().toLowerCase();
+    if (value.length > 120) {
+      setEmailMsg('Adresse e-mail trop longue (120 caractères maximum).');
+      return;
     }
-    ii ii/^[^\i@]+@[^\i@]+\i[^\i@]{i,}$/iiiiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiiii iiiiii iiiiiiii : iÃ©iiiiiiiii iiii iii@iiiiiiiiiiiiiii;
-      iiiiii;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value)) {
+      setEmailMsg('Adresse e-mail invalide : vérifiez-la (ex. nom@exemple.com).');
+      return;
     }
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiiii ii iiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiii ii === iiiiiiiiiii {
-        iiiii iii = iiiii iiiiiiiii;
-        ii iiiiiii iii === iiiiiiii && iiii iiiii iii iiiiiiiiii;
-        ii iiii === iiiiii iiiii iii iiiiiiiiiiiiiiiiiiiii iiiiiÃ© iii ii iiiiiiiii;
-      } iiii ii iiiiiiiiii {
-        iiiii { iiiii } = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, { iiiiiii: iiiii }i;
-        ii iiiiiii iiiii iiiii;
-      } iiii {
-        iiiii iii iiiiiiiiiiiiiiiiiiii iiiiiii iiiiiiiiiii;
+    setEmailBusy(true);
+    setEmailMsg('');
+    try {
+      const fn = (store as AnyRow).setRecoveryEmail;
+      if (typeof fn === 'function') {
+        const res = await fn(value);
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('enregistrement refusé par le serveur');
+      } else if (supabase) {
+        const { error } = await supabase.rpc('set_recovery_email', { p_email: value });
+        if (error) throw error;
+      } else {
+        throw new Error('configuration serveur manquante');
       }
-      iiiiiiiiiiiiiâ iiiiii ii iÃ©iiiÃ©iiiiii iiiiiiiiiÃ© iiii iiiii iiiiiii iiiiiiiii : iiiii iiii iiiiiiiiiii ii iiii i Ãªiii iiiiiÃ© iiiiii iiiiii iii iiiiiiiiÃ© iii iiiii iÃ©iÃ©iiiiii â ii iiiiiii ii iiiiii iâiiiiiiiÃ© iiiiÃ¨i ii iiiiiiii iiiii iiiiiiiii iii iÃ©iÃ©iiiii ii iiiiii iiiiii;
-    } iiiii iii {
-      iiiiiiiiiiii`iiiiiiiiiiiiii iiiiiiiiii iiii ii iiiiii : ${iiiiiiiiii}i iiiii iiiiii iâiii iii iiiiii iiiiiiiiiÃ© â iÃ©iiiiiii iiii iiii ii iiiiiiiiiiiiii ii iiiiiii iiiiiiiii`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiii;
+      setEmailMsg('✅ E-mail de récupération enregistré dans votre profil. Attention : aucun lien automatique ne peut y être envoyé (votre compte est identifié par votre téléphone) — il servira de preuve d’identité auprès du support. Votre connexion par téléphone ne change pas.');
+    } catch (e) {
+      setEmailMsg(`Enregistrement impossible pour le moment : ${errText(e)}. Votre e-mail n’est pas encore sauvegardé — réessayez plus tard ou transmettez-le au support WhatsApp.`);
+    } finally {
+      setEmailBusy(false);
     }
   };
 
-  iiiii iiiiiiiiiiiiii = iiiii ii => {
-    iiiiiiiiiiii;
-    ii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiii iii ii iiiii iiiiiiiii;
-    ii iiiiiiiiiiiii < ii iiiiii iiiiiiiiiiii iiiiiii iii ii iiiii iiii iiiiiiii ii iiiii i iiiiiiÃ¨iiiiii;
-    ii iiiiii i== iiiiiiiiii iiiiii iiiiiiiiiiii iiiiiiiiiiii ii iiiiiiiiii iii ii iiiiiii iii ii iiiiiiii;
-    ii iiiiii === iiiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iii ii iiiii iiii Ãªiii iiiiÃ©iiii ii iâiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiiii ii iiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiii ii === iiiiiiiiiii {
-        ii iiiiiiiiii || iiiiiiiiiiiiiiii iiiii iii iiiiiiiiiiiiiiiiiiii iiiiiii iiiiiiiiiii;
-        iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        ii iiiiiiiiiiii iiiii iii iiiiiiiiiiÃ©ii ii iiiiii iiiiiiiiiii;
-        iiiii { iiiii: iiiiiii } = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii{
-          iiiii: iiiiiiiii, iiiiiiii: iiiiiiiii,
-        }i;
-        ii iiiiiiiii iiiii iii iiiiiiiiii ii iiiii iiiiii iiiiiiiiiii;
-        iiiii iii = iiiii iiiiiiiii;
-        ii iiiiiii iii === iiiiiiii && iiii iiiii iii iiiiiiiiii;
-        ii iiii === iiiiii iiiii iii iiiiiiiiiiiiiiiii iiiiiÃ© iii ii iiiiiiiii;
-      } iiii {
-        ii iiiiiiiiii || iiiiiiiiiiiiiiii iiiii iii iiiiiiiiiiiiiiiiiiii iiiiiii iiiiiiiiiii;
-        iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        ii iiiiiiiiiiii iiiii iii iiiiiiiiiiÃ©ii ii iiiiii iiiiiiiiiii;
-        iiiii { iiiii: iiiiiii } = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii{
-          iiiii: iiiiiiiii, iiiiiiii: iiiiiiiii,
-        }i;
-        ii iiiiiiiii iiiii iii iiiiiiiiii ii iiiii iiiiii iiiiiiiiiii;
-        iiiii { iiiii } = iiiii iiiiiiiiiiiiiiiiiiiiiiiii{ iiiiiiii: iiiii }i;
-        ii iiiiiii iiiii iiiii;
+  const changePassword = async () => {
+    setPwMsg('');
+    if (!currentPw) return setPwMsg('Saisissez votre mot de passe actuel.');
+    if (newPw.length < 8) return setPwMsg('Le nouveau mot de passe doit contenir au moins 8 caractères.');
+    if (newPw !== confirmPw) return setPwMsg('La confirmation ne correspond pas au nouveau mot de passe.');
+    if (newPw === currentPw) return setPwMsg('Le nouveau mot de passe doit être différent de l’actuel.');
+    setPwBusy(true);
+    try {
+      const fn = (store as AnyRow).changePassword;
+      if (typeof fn === 'function') {
+        if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
+        const authEmail = syntheticEmail(currentProfile.phone);
+        if (!authEmail) throw new Error('numéro du compte illisible');
+        const { error: signErr } = await supabase.auth.signInWithPassword({
+          email: authEmail, password: currentPw,
+        });
+        if (signErr) throw new Error('mot de passe actuel incorrect');
+        const res = await fn(newPw);
+        if (typeof res === 'string' && res) throw new Error(res);
+        if (res === false) throw new Error('changement refusé par le serveur');
+      } else {
+        if (!supabase || !currentProfile) throw new Error('configuration serveur manquante');
+        const authEmail = syntheticEmail(currentProfile.phone);
+        if (!authEmail) throw new Error('numéro du compte illisible');
+        const { error: signErr } = await supabase.auth.signInWithPassword({
+          email: authEmail, password: currentPw,
+        });
+        if (signErr) throw new Error('mot de passe actuel incorrect');
+        const { error } = await supabase.auth.updateUser({ password: newPw });
+        if (error) throw error;
       }
-      iiiiiiiiiiiiiiii; iiiiiiiiiiii; iiiiiiiiiiiiiiii;
-      iiiiiiiiiiâ iii ii iiiii iiiiiÃ©i iiiiiiii ii iiiiiii Ã  iiiii iiiiiiiii iiiiiiiiiiii;
-    } iiiii iii {
-      iiiiiiiii`iiiiiiiiii iiiiiiiiii : ${iiiiiiiiii}i iiiii iii ii iiiii iiiiii iiiii iiiiiiii`i;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
+      setCurrentPw(''); setNewPw(''); setConfirmPw('');
+      setPwMsg('✅ Mot de passe changé. Utilisez le nouveau à votre prochaine connexion.');
+    } catch (e) {
+      setPwMsg(`Changement impossible : ${errText(e)}. Votre mot de passe actuel reste valable.`);
+    } finally {
+      setPwBusy(false);
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      {/i iiiiii ii iÃ©iiiÃ©iiiiii i/}
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiii">
-          <iiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiii ii iÃ©iiiÃ©iiiiii
-        </iii>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-          iiiii iiiiiiiii ii iiii iii iiiÃ©ii ii iÃ©iÃ©iiiiii iiiiiii ii iiiiii iii iiii iiiiiiiii
-          iiiiiiii : ii iii ii iii ii iiiii iiiii, ii iiii ii iÃ©iiiiiiiiiiiiii i iiii iiiiiÃ©i
-        </i>
-        {iiiiiiiiiiiiiiiiii ? i
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii">
-            â iiiiii ii iÃ©iiiÃ©iiiiii iÃ©iÃ  iiiiiiiiiÃ© : {iiiiiiiiiiiiiiiiii}
-          </i>
-        i : i
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii">
-            â ï¸ iiiii iiiiii ii iÃ©iiiÃ©iiiiii iiiiiiiiiÃ© iiii ii iiiiiii iiiiiiiiiiiiii ii iii : iiii iii,
-            iiiiiii iii ii iiiiii iii Ã  iiii iiii iiii iiiiiiiiii
-          </i>
-        i}
-        <iiiii iiiii={iiiii} iiiiiiiii={iii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiii} iiii="iiiii" iiiiiiiii="iiiii"
-          iiiiiiiiiiii="iiiii" iiiiiiiiiii="iiiii@iiiiiiiii iiii iiiiiiÃ¨iii iiiiiiii" iiiiiiiii={`${iiiiiiii} iiii`} />
-        {iiiiiiii && <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiii iiii">{iiiiiiii}</i>}
-        <iiiiii iiiiiii={ii => iiii iiiiiiiiiii} iiiiiiii={iiiiiiiii || iiiiiiiiiiiii}
-          iiiiiiiii="iiiiii iiii iiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iiiiiiiiii">
-          {iiiiiiiii ? iiiiiiiiiiiiiiiâ¦i : iiiiiiiiiiii iâiiiiii ii iÃ©iiiÃ©iiiiiii}
-        </iiiiii>
-      </iii>
+  return (
+    <div className="space-y-3">
+      {/* E-mail de récupération */}
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
+          <Mail className="w-4 h-4 text-brand" /> E-mail de récupération
+        </div>
+        <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
+          Votre connexion se fait par numéro de téléphone. Ajoutez un e-mail que vous consultez
+          vraiment : en cas de mot de passe perdu, le lien de réinitialisation y sera envoyé.
+        </p>
+        {savedRecoveryEmail ? (
+          <p className="text-sm font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 mt-2">
+            ✅ E-mail de récupération déjà enregistré : {savedRecoveryEmail}
+          </p>
+        ) : (
+          <p className="text-sm font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-2">
+            ⚠️ Aucun e-mail de récupération enregistré pour le moment. Enregistrez-en un ici : sans lui,
+            prouver que le compte est à vous sera plus difficile.
+          </p>
+        )}
+        <input value={email} maxLength={120} onChange={(e) => setEmail(e.target.value)} type="email" inputMode="email"
+          autoComplete="email" placeholder="votre@email.com (120 caractères maximum)" className={`${inputCls} mt-3`} />
+        {emailMsg && <p className="text-sm font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-2">{emailMsg}</p>}
+        <button onClick={() => void saveEmail()} disabled={emailBusy || !email.trim()}
+          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition">
+          {emailBusy ? 'Enregistrement…' : 'Enregistrer l’e-mail de récupération'}
+        </button>
+      </div>
 
-      {/i iiiiiiiiii ii iii ii iiiii i/}
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiii">
-          <iiiiiiii iiiiiiiii="iii iii iiiiiiiiii" /> iiiiiii iii iii ii iiiii
-        </iii>
-        <iii iiiiiiiii="iiiiiiiiiii iiii">
-          <iiiii iiiii={iiiiiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiii} iiii="iiiiiiii"
-            iiiiiiiiiiii="iiiiiiiiiiiiiiii" iiiiiiiiiii="iii ii iiiii iiiiii" iiiiiiiii={iiiiiiii} />
-          <iiiii iiiii={iiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiii} iiii="iiiiiiii"
-            iiiiiiiiiiii="iiiiiiiiiiii" iiiiiiiiiii="iiiiiii iii ii iiiii ii iiiiiiÃ¨iii iiiiiiii" iiiiiiiii={iiiiiiii} />
-          <iiiii iiiii={iiiiiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiii} iiii="iiiiiiii"
-            iiiiiiiiiiii="iiiiiiiiiiii" iiiiiiiiiii="iiiiiiiii ii iiiiiii iii ii iiiii" iiiiiiiii={iiiiiiii} />
-        </iii>
-        {iiiii && <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiii iiii">{iiiii}</i>}
-        <iiiiii iiiiiii={ii => iiii iiiiiiiiiiiiiiii} iiiiiiii={iiiiii}
-          iiiiiiiii="iiiiii iiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iiiiiiiiii">
-          {iiiiii ? iiiiiiiiiiiâ¦i : iiiiiiii ii iii ii iiiiii}
-        </iiiiii>
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-          iii ii iiiii iiiiiÃ© ii iiiiiiiiii ii iiii iiiiiiiii ? iiiiiiiii ii iiiiiii iii iiiiiiii
-          iiiiii ii iiiÃ©ii ii iiiiii : iâiiiiiiiiiiiiii iÃ©iiiii iiiii iiiiiiiÃ© iiiiiii ii iÃ©iiiÃ©iiiiii,
-          iiÃ¨ii iâiiiiiiiÃ© ii iiiiiiii iiiii iiiii iÃ©iiiiiiiiiiiiiii
-        </i>
-        <i iiii={`iiiii://iiiii/${iiiiiiiiiiiiiiiiiiiii}?iiii=${iiiiiiiiiiii}`} iiiiii="iiiiii" iii="iiiiiiiiii"
-          iiiiiiiii="iiiiii iiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii">
-          ð¬ iiiiiii iiiiiiii â iiii iiiiii
-        </i>
-      </iii>
+      {/* Changement de mot de passe */}
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
+          <KeyRound className="w-4 h-4 text-brand" /> Changer mon mot de passe
+        </div>
+        <div className="space-y-2.5 mt-3">
+          <input value={currentPw} onChange={(e) => setCurrentPw(e.target.value)} type="password"
+            autoComplete="current-password" placeholder="Mot de passe actuel" className={inputCls} />
+          <input value={newPw} onChange={(e) => setNewPw(e.target.value)} type="password"
+            autoComplete="new-password" placeholder="Nouveau mot de passe (8 caractères minimum)" className={inputCls} />
+          <input value={confirmPw} onChange={(e) => setConfirmPw(e.target.value)} type="password"
+            autoComplete="new-password" placeholder="Confirmez le nouveau mot de passe" className={inputCls} />
+        </div>
+        {pwMsg && <p className="text-sm font-semibold text-neutral-700 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2 mt-2">{pwMsg}</p>}
+        <button onClick={() => void changePassword()} disabled={pwBusy}
+          className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-2.5 rounded-full text-sm transition">
+          {pwBusy ? 'Changement…' : 'Changer le mot de passe'}
+        </button>
+        <p className="text-[11px] text-neutral-400 mt-2 leading-relaxed">
+          Mot de passe oublié et impossible de vous connecter ? Contactez le support sur WhatsApp
+          depuis le numéro du compte : l’administration vérifie votre identité (e-mail de récupération,
+          pièce d’identité si livreur) avant toute réinitialisation.
+        </p>
+        <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+          className="w-full mt-2 bg-emerald-600 text-white font-bold py-2.5 rounded-full text-sm flex items-center justify-center gap-2">
+          💬 Support WhatsApp — aide compte
+        </a>
+      </div>
 
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiiiii iiiiiiiii iiiiiiiii iiiiiiiiiiiiiii">
-          <iiiiiiii iiiiiiiii="iii iii iiiiiiiiii" /> ii iiii ii iiiiiiiiiiii
-        </iii>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">
-          iiiiii iiiiiiiii iÃ©iÃ¨ii ii <i iiiiiiiii="iiiiiiiiii">iiii Ã  i iiiiiiii</i>, iiiiiii iiii ii
-          iÃ©iiii ii ii iiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii ii iiiiiiiiiiii ii iiiii : ii iiiiiii
-          iiii ii iiiiii Ã  ii iiiiii, ii iâiii ii iiii â iÃ©iiiiÃ© iii iii iiiiiiii â iii iiÃ´iiii ii iiiiiii
-        </i>
-        <ii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiii">
-          <ii>ð iiiÃ¨i i iiiii iiiiiiiiii, ii iiiiii ii iiiiii ; ii iiiiiii iii iiiiiiiiiÃ© iiii iâiiiiiiiiiii iiiiiiiiiiiii iiiiiiiii ii iiii iii iiiiiii ii iiiiiiiÃ©iii</ii>
-          <ii>ð ii iiiiiii iiii iiiiiiii ii Â« iiiiiÃ¨ii ii iiii Â» : iâiii iiiiiiiiiÃ© iiii iâiiiiiiiiiii iiiiiiiiiiiii iiiiiiiii ii iiii iii iiiiiii ii iiiiiiiÃ©iii</ii>
-          <ii>â iiiii ii iÃ©iiiiiÃ© : iiii iiiiii iiiiiiiii ii iÃ©iiiiiii iiiiiiÃªii iiii ii iÃ©iiiii</ii>
-          <ii>â ï¸ iiiiiiiiiii ii iiii iiiiiiiii iiiiii ii iiii iii iÃ©iÃ©iiiii ii iii iiiiiiii</ii>
-        </ii>
-      </iii>
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-1.5 text-neutral-400 text-xs font-bold uppercase tracking-widest">
+          <KeyRound className="w-4 h-4 text-brand" /> Le code de confirmation
+        </div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          Chaque livraison génère un <b className="text-white">code à 6 chiffres</b>, visible dans le
+          détail de la livraison. Communiquez-le uniquement au destinataire du colis : le livreur
+          doit le saisir à la remise, et c’est ce code — vérifié par nos serveurs — qui clôture la course.
+        </p>
+        <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
+          <li>🔒 Après 5 codes incorrects, la saisie se bloque ; le blocage est enregistré dans l’application (notification seulement si elle est ouverte et autorisée).</li>
+          <li>🆘 Le livreur peut signaler un « problème de code » : c’est enregistré dans l’application (notification seulement si elle est ouverte et autorisée).</li>
+          <li>✅ Filet de sécurité : vous pouvez confirmer la réception vous-même dans le détail.</li>
+          <li>⚠️ SOUTRAMOTOR ne vous demandera jamais ce code par téléphone ou par message.</li>
+        </ul>
+      </div>
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiii">
-          <iiii iiiiiiiii="iii iii iiiiiiiiii" /> ii iiii ii iiiii iiiiiiÃ©
-        </iii>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-          ii iiiiii Â« iiiiiiii ii iiiii Â» iiÃ©iiii iâiii iiiiiiiiii iiiiii ii iiiiiiiiiiii ii iiii
-          iiiiiiiii ii iiiiiii ii iiiiiii iiiiiiiiii ii iiiiii ii ii iiiiiiiii, iii iiiiiiii ii ii
-          iiiiiiii ii iiiiiii iiiii ii iiiiiii iii iii â <i>iiiiii</i> iiiii iiii ii iiiiiiiiiiii ii iii iiiiii
-          iiiiiiiiiii ii iiiiiiii ii iiii iiâiiii iii iiiiiiiii iiiiiiiÃ©ii iii ii iiiiiiiiii
-        </i>
-      </iii>
-    </iii>
-  i;
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+        <div className="font-display font-extrabold text-ink flex items-center gap-2">
+          <Star className="w-4 h-4 text-brand" /> Le lien de suivi partagé
+        </div>
+        <p className="text-sm text-neutral-600 mt-1.5 leading-relaxed">
+          Le bouton « Partager le suivi » (détail d’une livraison) envoie au destinataire un lien
+          personnel et unique. Il affiche uniquement le statut de la livraison, les adresses et la
+          position du livreur quand il partage son GPS — <b>jamais</b> votre code de confirmation ni vos autres
+          livraisons. Ne partagez ce lien qu’avec les personnes concernées par la livraison.
+        </p>
+      </div>
+    </div>
+  );
 }
 
-// âââ iiiiiii iiiiiii iiii ii iÃªii iiiiii ââââââââââââââââââââââââââââââââââââ
+// ─── Devenir livreur avec le même compte ────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiiiiiiiii {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii[i]?iiiii ?? iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iii, iiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiii<iiiiiiiii | iiiiiiiii | iiiiiii>iiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
+function BecomeCourierSection() {
+  const store = useStore();
+  const { currentProfile } = store;
+  const [plate, setPlate] = useState('');
+  const [city, setCity] = useState(CITIES[0]?.name ?? 'Abidjan');
+  const [zone, setZone] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [idCard, setIdCard] = useState<string | null>(null);
+  const [idCardBack, setIdCardBack] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [msgKind, setMsgKind] = useState<'success' | 'warning' | 'error'>('error');
+  const [done, setDone] = useState(false);
 
-  iiiii iiii = iiiii iiiii: iiii | iiiiiiiii, iiiiii: ii: iiiiiii => iiii, iiiii: iiiiiii => {
-    ii iiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiii, iiiii => { iiiiiiiiiii; iiiiiiiiii; }, iii => {
-      iiiiiiiiiiiiiiiiiii;
-      iiiiiii`${iiiii} : ${i}`i;
-    }i;
+  const pick = async (file: File | undefined, setter: (v: string) => void, label: string) => {
+    if (!file) return;
+    fileToDataUrl(file, (url) => { setter(url); setMsg(''); }, (m) => {
+      setMsgKind('error');
+      setMsg(`${label} : ${m}`);
+    });
   };
 
-  iiiii iiiiii = iiiii ii => {
-    iiiiiiiiii;
-    iiiiiiiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiii < i || iiiiiiiiiiiiiiiiiii > iii iiiiii iiiiiiiiii iiiiii ii ii iiii iii iiiiiiiiiii ii Ã  ii iiiiiiÃ¨iiiiiii;
-    ii iiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiii iiiii iâiiiiiiiÃ©iii;
-    ii iiiiiiiiiiiii || iiiiiiiiiiiiiiiiii > iii iiiiii iiiiiiiiiiiii iiii / iiiiiiii iâiiiiiiiÃ© iii iiiiiiiiiii iii iiiiiiÃ¨iii iiiiiiiiiii;
-    ii iiiiiiii iiiiii iiiiiiiiiiiii iiiii iii iiiiiiiiiii iiiiiii iiii iiiiiiiiiii;
-    ii iiiiiiiii iiiiii iiiiiiiiii iiiii ii iiiii ii iiiii iiÃ¨ii iâiiiiiiiÃ© iiii ii iiiiiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiii iiiiii iiiiiiiiii iiiii ii iiiii ii iiiii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiiiiii iiiii iiÃ¨iiiii;
-    iiiiiiiiiiiii;
-    iii {
-      iiiii iiiiii = iiiii iiiiiiiiiiiiiiiiiiiiii{
-        iiii: iiiiiiiiiiiiii?iiiii ?? ii, iiiii: iiiiiiiiiiiiii?iiiiii ?? ii,
-        iiiii: iiiiiiiiiiiiiiiiiiiiiiiiii, iiii, iiii: iiiiiiiiiii,
-        iiiiiiii: iiiii, iiiiiiiii: iiiiii, iiiiiiiiiiiii: iiiiiiiiii,
-      }i;
-      ii iiiiiiiiiiiiii === iiiiiiii {
-        iiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiii ?? iiiiii iiiiiii iâi iii ii Ãªiii iiiiiiiiiÃ©i iÃ©iiiiiii, ii iiiiiiii ii iâiiii ii iiiiiii iiiiiiiiiii;
-        iiiiii;
+  const submit = async () => {
+    setMsg('');
+    setMsgKind('error');
+    if (plate.trim().length < 4 || plate.trim().length > 20) return setMsg('La plaque de la moto est obligatoire (4 à 20 caractères).');
+    if (!city) return setMsg('Choisissez votre ville d’activité.');
+    if (!zone.trim() || zone.trim().length > 80) return setMsg('Votre zone / quartier d’activité est obligatoire (80 caractères maximum).');
+    if (!photo) return setMsg('Votre photo est obligatoire (visage bien visible).');
+    if (!idCard) return setMsg('La photo du RECTO de votre pièce d’identité (CNI ou permis) est obligatoire.');
+    if (!idCardBack) return setMsg('La photo du VERSO de votre pièce d’identité est obligatoire : retournez votre pièce.');
+    setBusy(true);
+    try {
+      const result = await store.registerCourier({
+        name: currentProfile?.name ?? '', phone: currentProfile?.phone ?? '',
+        plate: plate.trim().toUpperCase(), city, zone: zone.trim(),
+        photoUrl: photo, idCardUrl: idCard, idCardBackUrl: idCardBack,
+      });
+      if (result.status === 'error') {
+        setDone(false);
+        setMsgKind('error');
+        setMsg(result.message ?? 'Votre dossier n’a pas pu être enregistré. Réessayez, ou demandez de l’aide au support WhatsApp.');
+        return;
       }
-      iiiiiiiiiiiii;
-      iiiiiiiiiiiiiiiiiiiiiiiii;
-      iiiiiii
-        iâ iiiiiii iiiiiii iiiiiiiiiÃ© iii ii iÃªii iiiiii, iiii ii iÃªii iiiÃ©iii i
-        + iii iÃ©iiiiiiiiii iiiiiiiiiii ii iii iiiiÃ©i iÃ¨i iâiiiii iiiiiiiiiiiiiii ii iii ii iiiiii : i
-        + iiÃ¨i iii ii iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iii iiiiiiÃ©, iiiiiii iâiiiiiiiiii ii i iii i/iiii iiii iâiiiiii iiiiiiii i
-        + iiiiii iiiiiiii iâiii iiiiiiÃ© iiiii iiiiiiiiiiii
-        + iiiiiiiiiiiiiii ? ` ${iiiiiiiiiiiiii}` : iii,
-      i;
-    } iiiii iii {
-      iiiiiiiiiiiiii;
-      iiiiiiiiiiiiiiiiiii;
-      iiiiiii`iiiiiiiiiiiiii iiiiiiiiii : ${iiiiiiiiii}i iÃ©iiiiiii, ii iiiiiiii ii iâiiii ii iiiiiii iiiiiiii ii iiÃ©iiiiii iiiii iiiÃ©ii ii iiiiiii`i;
-    } iiiiiii {
-      iiiiiiiiiiiiii;
+      setDone(true);
+      setMsgKind(result.status);
+      setMsg(
+        '✅ Dossier livreur enregistré sur ce même compte, avec le même numéro. '
+        + 'La vérification automatique IA est lancée dès l’envoi (administration en cas de doute) : '
+        + 'dès que le badge « identité vérifiée » est accordé, activez l’abonnement de 2 000 F/mois dans l’espace livreur. '
+        + 'Aucun paiement n’est demandé avant validation.'
+        + (result.message ? ` ${result.message}` : ''),
+      );
+    } catch (e) {
+      setDone(false);
+      setMsgKind('error');
+      setMsg(`Enregistrement impossible : ${errText(e)}. Réessayez, ou demandez de l’aide au support WhatsApp en précisant votre numéro de compte.`);
+    } finally {
+      setBusy(false);
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiiiii;
-  iiiii iiiiiiiiiiii = iiiiiiiiiiiiiiiiiii
-    `iiiiiii iiiiiiiiiii, ii iiii ${iiiiiiiiiiiiii?iiiii ?? ii} i${iiiiiiiiiiiiii?iiiiii ?? ii}i, iiiiii, ii ii iiii iiiiiii iiiiiii iiii ii iÃªii iiiiiii`,
-  i;
+  const inputCls =
+    'w-full border border-neutral-200/90 bg-canvas rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:bg-white focus:ring-2 focus:ring-brand/15 text-sm transition';
+  const whatsappText = encodeURIComponent(
+    `Bonjour SOUTRAMOTOR, je suis ${currentProfile?.name ?? ''} (${currentProfile?.phone ?? ''}), client, et je veux devenir livreur avec ce même compte.`,
+  );
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii"><iiii iiiiiiiii="iii iii" /> iiiiiii iiiiiii</iii>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">
-          iiii <i iiiiiiiii="iiiiiiiiii">ii iÃªii iiiiii ii ii iÃªii iiiÃ©ii</i> i{iiiiiiiiiiiiii?iiiiii}i :
-          iii iiiiii ii iiÃ©ii ii iiiiiÃ¨ii iiiiiii iiiiiiiiii i iii i/iiii, <i iiiiiiiii="iiiiiiiiii">i % ii
-          iiiiiiiiii</i> â ii iiii ii iiiiii iiiiii iii iiii iiiii
-        </i>
-        <ii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiii">
-          <ii>iï¸â£ iiiiiÃ©iii ii iiiiiii iiiiiiiiii iiiiiii, iiiii, iiii, iiiii, iiÃ¨ii iâiiiiiiiÃ©ii</ii>
-          <ii>iï¸â£ iÃ©iiiiiiiiii iiiiiiiiiii ii iÃ¨i iâiiiii iiiiiiiiiiiiiii ii iii ii iiiiii : ii iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iiiii iiiÃ¨i ii iiiiiÃ´ii, iii iiiiii</ii>
-          <ii>iï¸â£ iiiiiii iâiiiiiiiiii, iiiiii ii iiiii, iiiiiiii iii iiiiiiii</ii>
-        </ii>
-      </iii>
+  return (
+    <div className="space-y-3">
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold"><Bike className="w-5 h-5" /> DEVENIR LIVREUR</div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          Avec <b className="text-white">ce même compte et ce même numéro</b> ({currentProfile?.phone}) :
+          pas besoin de créer un deuxième compte. Abonnement 2 000 F/mois, <b className="text-white">0 % de
+          commission</b> — le prix de chaque course est pour vous.
+        </p>
+        <ul className="text-sm text-neutral-300 mt-3 space-y-1.5">
+          <li>1️⃣ Complétez le dossier ci-dessous (plaque, ville, zone, photo, pièce d’identité).</li>
+          <li>2️⃣ Vérification automatique IA dès l’envoi (administration en cas de doute) : le badge « identité vérifiée » vient après ce contrôle, pas avant.</li>
+          <li>3️⃣ Activez l’abonnement, passez en ligne, acceptez des courses.</li>
+        </ul>
+      </div>
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiiiiiii">
-        <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-          iiiiiiiiiii="iiiiii ii ii iiii iiii iiii ii ii, ii iiiiiiÃ¨iii iiii" iiiiiiiii={`${iiiiiiii} iiiiiiiii`} />
-        <iiiiii iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-          {iiiiiiiiiiiiii => <iiiiii iii={iiiiii} iiiii={iiiiii}>{iiiiii}</iiiiii>i}
-        </iiiiii>
-        <iiiii iiiii={iiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii}
-          iiiiiiiiiii="iiii / iiiiiiii iâiiiiiiiÃ© iiii iiiiiiii, iiiiiiâ¦, ii iiiiiiÃ¨iii iiii" iiiiiiiii={iiiiiiii} />
-        <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-          <iiiii iiiiiiiii="iiiii">
-            <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiii">ii iiiii i</iiii>
-            {iiiii && <iii iii={iiiii} iii="ii iiiii" iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiii" />}
-            <iiiii iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii iiiiii iiiiiii"
-              iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; iiii iiiiii, iiiiiiii, iiiiiiii; }} />
-          </iiiii>
-          <iiiii iiiiiiiii="iiiii">
-            <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiii">iiÃ¨ii iiiii i</iiii>
-            {iiiiii && <iii iii={iiiiii} iii="ii iiÃ¨ii iâiiiiiiiÃ©" iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiii" />}
-            <iiiii iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii iiiiii iiiiiii"
-              iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; iiii iiiiii, iiiiiiiii, iiiÃ¨ii iiiiiii; }} />
-          </iiiii>
-          <iiiii iiiiiiiii="iiiii iiiiiiiiii">
-            <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiii">iiÃ¨ii iiiii i iiiiiiiiii iiiii iiÃ¨iii</iiii>
-            {iiiiiiiiii && <iii iii={iiiiiiiiii} iii="iiiii ii ii iiÃ¨ii iâiiiiiiiÃ©" iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiii" />}
-            <iiiii iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii iiiiii iiiiiii"
-              iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; iiii iiiiii, iiiiiiiiiiiii, iiiÃ¨ii iiiiiii; }} />
-          </iiiii>
-        </iii>
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiiiiiiii">
-          iiiii ii iiÃ¨ii iâiiiiiiiÃ© iiiiiiiiiiii : iiiii iiiiiii iâiii iiiiiii iii iiiiiiiiiiii
-          iiiii iiiiiii ii iiiiiÃ´ii iiiiiiiiiii ii, iiii Ã  iâiiiiiiiiiiiiii ii iii ii iiiii â iii iii
-          iiiiiii ii iii iiiiii iiiiiiiii iiii Â« iiiiiiiiii ii iiiiiiiiiiiiiiÃ© Â»i
-        </i>
-        <iiiiiiiiiiiiiiii />
-        {iii && <i iiiiiiiii={`iiiiiii iiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiii ${iiiiiii === iiiiiii ? iiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiiiii : iiiiiii === iiiiiiiii ? iiiiiiiiiiiiiii iiiiiiii iiiiiiiiiiiiiiiiiiii : iiiiiiiiiiiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiiii}`}>{iii}</i>}
-        <iiiiii iiiiiii={ii => iiii iiiiiiii} iiiiiiii={iiii || iiii}
-          iiiiiiiii="iiiiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiii iiiiiiiiii">
-          {iiii ? iiiiii ii iiiiiiiâ¦i : iiii ? iiiiiiii iiiiiÃ© âi : iiiiiiii iii iiiiiii iiiiiiii}
-        </iiiiii>
-        <i iiii={`iiiii://iiiii/${iiiiiiiiiiiiiiiiiiiii}?iiii=${iiiiiiiiiiii}`} iiiiii="iiiiii" iii="iiiiiiiiii"
-          iiiiiiiii="iiiiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii">
-          ð¬ iiii iiiiiiii â iiiiiii iiiiiii
-        </i>
-      </iii>
-    </iii>
-  i;
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3">
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+          placeholder="Plaque de la moto (ex. 1234 AB 01, 20 caractères max)" className={`${inputCls} uppercase`} />
+        <select value={city} onChange={(e) => setCity(e.target.value)} className={inputCls}>
+          {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+        </select>
+        <input value={zone} maxLength={80} onChange={(e) => setZone(e.target.value)}
+          placeholder="Zone / quartier d’activité (ex. Yopougon, Cocody…, 80 caractères max)" className={inputCls} />
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
+            {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setPhoto, 'Photo'); }} />
+          </label>
+          <label className="block">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce RECTO *</span>
+            {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCard, 'Pièce recto'); }} />
+          </label>
+          <label className="block col-span-2">
+            <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce VERSO * (retournez votre pièce)</span>
+            {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
+            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCardBack, 'Pièce verso'); }} />
+          </label>
+        </div>
+        <p className="text-[11px] text-neutral-400 leading-relaxed">
+          Photo et pièce d’identité obligatoires : aucun livreur n’est anonyme sur SOUTRAMOTOR.
+          Elles servent au contrôle automatique IA, puis à l’administration en cas de doute — pas aux
+          clients ni aux autres livreurs. Voir « Conditions et confidentialité ».
+        </p>
+        <GeminiDisclosure />
+        {msg && <p className={`text-sm font-semibold rounded-2xl px-3.5 py-2.5 border ${msgKind === 'error' ? 'text-red-700 bg-red-50 border-red-200' : msgKind === 'warning' ? 'text-amber-800 bg-peach border-peach-border' : 'text-emerald-800 bg-emerald-50 border-emerald-200'}`}>{msg}</p>}
+        <button onClick={() => void submit()} disabled={busy || done}
+          className="w-full bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full text-sm transition">
+          {busy ? 'Envoi du dossier…' : done ? 'Dossier envoyé ✅' : 'Envoyer mon dossier livreur'}
+        </button>
+        <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+          className="w-full bg-emerald-600 text-white font-bold py-2.5 rounded-full text-sm flex items-center justify-center gap-2">
+          💬 Aide WhatsApp — devenir livreur
+        </a>
+      </div>
+    </div>
+  );
 }
 
-// âââ iiiiiiiiii iâiiiiiiiiiii ii iiiiiiiiiiiiiiÃ© ââââââââââââââââââââââââââââ
+// ─── Conditions d’utilisation et confidentialité ────────────────────────────
 
-iiiiiiii iiiiiiiiiiiii{ iiii }: { iiii: iiiiiiii | iiiiiiiii | iiiiiii }i {
-  iiiii iiiiiiiii = iiii === iiiiiiiii || iiii === iiiiiii;
-  iiiii iiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii, iiiiiiii iii iii iiiiiiiiii / iii iiiiÃ©ii iiiiiiiiiiii : ii;
-  iiiii iiiiii: { iiiii: iiiiii; iiii: iiiiii[] }[] = [
+function LegalSection({ role }: { role: 'client' | 'courier' | 'admin' }) {
+  const isCourier = role === 'courier' || role === 'admin';
+  const whatsappText = encodeURIComponent('Bonjour SOUTRAMOTOR, question sur les conditions / mes données personnelles : ');
+  const blocks: { title: string; body: string[] }[] = [
     {
-      iiiii: iii iiiiiiii,
-      iiii: [
-        iiiiiiiiiiii iii ii iiiiiiii iii iiiiiii ii iii iiiiiiii iiii iiiÃ©iiiiiiii iiii iii iiiiii iiiiiiiii iii iâiiiiiiiiiiii ii iiiiiiiiii iiiiii ii iiii ii iiiiiiii, ii iiiii ii ii iiii ii iiiiiiiiiiii ; ii iiiiiiiii iii iiiiiiiÃ©i iii ii iiiiiiiii,
-        iii iiii iiiiiiÃ© iiiii iiiiiiiiii iii ii iiiiiii Ã  iÃ©iiii ii iiiiiiii iiiii iiiiiiiiiiii iiii Ãªiii iiiiiiÃ©i iiiii ii iÃ©iii ii ii iiiiiiii,
+      title: 'Le service',
+      body: [
+        'SOUTRAMOTOR met en relation des clients et des livreurs moto indépendants dans les villes couvertes par l’application. La plateforme assure la mise en relation, le suivi et le code de confirmation ; la livraison est effectuée par le livreur.',
+        'Le prix affiché avant validation est le montant à régler au livreur. Toute modification doit être acceptée avant le début de la course.',
       ],
     },
     {
-      iiiii: iiiiii iiiiiii,
-      iiii: [
-        iii iiiiii iii iiiiiiiiÃ© iii ii iiiÃ©ii ii iÃ©iÃ©iiiii ii iiiiÃ©iÃ© iii ii iii ii iiiiii iâiiiiiiiiiii iii iiiiiiiiiii ii ii iiiiiiiiiiiiiiÃ© ii iii iiiiiiiiiiii ii ii iâiiiiiiiiii iii iiiiiiiiiiii iiiiiiiiii,
-        iii iiii iiiiii iii iiiiiiiii iiiiiiiiiii iiii iiiiiiiii ii iiiiii ii iii ii iiiiii, ii iÃ©iiiiiiiiii ii iiiii, ii iiiiiiiiiiii iiiiiiiii ii iâiiii iÃ©iÃ©iÃ©iii,
+      title: 'Votre compte',
+      body: [
+        'Le compte est identifié par le numéro de téléphone et protégé par un mot de passe. L’utilisateur est responsable de la confidentialité de ses identifiants et de l’exactitude des informations fournies.',
+        'Un seul compte par personne. SOUTRAMOTOR peut suspendre un compte en cas de fraude, de détournement de colis, de comportement dangereux ou d’abus répétés.',
       ],
     },
     {
-      iiiii: iiiiiiiiiii ii iiii ii iiiiiiiiiiiii,
-      iiii: [
-        iiiiiii iiiiiiiii iÃ©iÃ¨ii ii iiii ii iiiiiiiiiiii Ã  iii iiiiiiii, iiiiiiiiiÃ© iiiiiiiiii ii iiiiiiiiiiiii ii iiiiii ii iiii ii ii iiiiiiiiiiii ii iÃ©iiiiiii iii ii iiiiii iiÃ´iiii ii iiiiiiii,
-        iiii iiiiiiii iiiÃ©iiii ii iiiiiiiii iiii iiiiiiiiii ii iiiiiii ii iiiii iiii Ãªiii iÃ©iiiiÃ© iiii iiiiiiiiiii ii iii ii iiiiii, ii iiiii, ii iiiiiii ii ii iiii iiiiiÃ©, iiiiiiii ii iiiiiiiii iiiiii iâiiiiiiiiiii ii ii iiiiiii iiiiiiiiii,
+      title: 'Livraisons et code de confirmation',
+      body: [
+        'Chaque livraison génère un code de confirmation à six chiffres, communiqué uniquement au destinataire. La saisie du code ou la confirmation de réception par le client clôture la course.',
+        'Les produits illégaux ou dangereux sont interdits. Le contenu du colis doit être déclaré avec exactitude. En cas de retard, de perte, de dommage ou de code bloqué, signalez la livraison depuis l’application ou au support WhatsApp.',
       ],
     },
-    iiiiiiiiiiiii ? [{
-      iiiii: iiiiiiiii : iiiiiiiii ii iÃ©iiiiiiiiiii,
-      iiii: [
-        iiiii iiiiiiii iii iiiiiii, ii iiiiiii iiii iiiiiii iii iiiii, iii iiÃ¨ii iâiiiiiiiÃ© iiii ii iiiiiii, iii iiiiii ii iiii, iii iiiii, iii iiii iâiiiiiiiÃ© ii ii iiiiiiiiii iiiiiii,
-        iii iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iiiiiii ii iiiiiÃ´ii ii iâiiiiiiiÃ©i ii iiii Ãªiii iiiiiÃ© ii iii iiiiiiiiiiii ii iiii iiii iiiiiiii ii iiiiiii iiiii iiiiiiiiiii ii ii iiiiiiii, ii iii iÃ©iiiiii, ii iii iiiiiiiiii ii ii iiiiiii ii iiii ii ii iiiiiii,
+    ...(isCourier ? [{
+      title: 'Livreurs : documents et vérification',
+      body: [
+        'Pour accepter des courses, le livreur doit fournir une photo, une pièce d’identité (CNI ou permis), une plaque de moto, une ville, une zone d’activité et un abonnement actif.',
+        'Le badge « identité vérifiée » atteste du contrôle de l’identité. Il peut être retiré si les informations ne sont plus valides. Le livreur reste responsable de sa conduite, de son véhicule, de ses assurances et du respect du Code de la route.',
       ],
-    }] : []i,
+    }] : []),
     {
-      iiiii: iiiiiÃ©ii iiiiiiiiiiiii,
-      iiii: [
-        iiiiiiiii
-          ? iiiii iiiiiiiiii iii iiiiÃ©ii iÃ©iiiiiiiii ii iiiiii ii iii iiiiiii : iiiiiiiÃ©, iiiiiiiiÃ©ii, iiiiii, iiiii, iiii iâiiiiiiiÃ©, iiiii, iiÃ¨ii iâiiiiiiiÃ© ii iiiiiiii iii iiiiiii iâiiiiiiiÃ©ii
-          : iiiii iiiiiiiiii iii iiiiÃ©ii iÃ©iiiiiiiii Ã  ii iiiiiiii ii ii iiiii : iiiiiiiÃ©, iiiiiiiiÃ©ii, iiiiiiii, iiiiiiiiiiii iii ii iiiii ii ii iiiiiiiiiiii, iiiiiiiiii iii iiiiiiiiii ii iiiiiiii ii iiiiiiiii,
-        iiii iiiiÃ©ii iiiiiii Ã  iiÃ©iiiii iii iiiiiiiiii, iÃ©iiiiiii iii Ã©iiiiiii, iiiiiii ii iiiiiii ii iiÃ©iiiii ii iiiiiii iiiii ii iiii iii iiiiiiiii,
-      ],
-    },
-    {
-      iiiii: iiiiiiiii iiii,
-      iiii: [
-        iiiiiiiii
-          ? iiiiii iiiiiiii iii iiiiiiÃ©i iiiiiii iiii Ãªiii ii iiiii ii ii iiiiii, iiii ii iiiiiiii iii iiiiiiii iiiiiii ii ii iiiiiiiii ii iiiiii iiii iâiii iiii iiiiiiÃ©i ii iiiiii iiiiiii ii iiiiii iii iiiiiii
-          : iii iiiiiiii ii iiiiiii iii iiiiiiÃ©i iiiiiii ii iiiiiiiii iiii ii iiiiiiiii ii iiiiii iiii iâiii iiii iiiiiiÃ©i ii iiiiii iiiiiii ii iiiiii iii iiiiiii,
+      title: 'Données personnelles',
+      body: [
+        isCourier
+          ? 'Nous collectons les données nécessaires au compte et aux courses : identité, coordonnées, plaque, ville, zone d’activité, photo, pièce d’identité et position GPS pendant l’activité.'
+          : 'Nous collectons les données nécessaires à la commande et au suivi : identité, coordonnées, adresses, informations sur le colis et le destinataire, historique des livraisons et messages de support.',
+        'Ces données servent à exécuter les livraisons, sécuriser les échanges, assurer le support et prévenir la fraude. Elles ne sont pas vendues.',
       ],
     },
     {
-      iiiii: iiiiiiiii ? iiiiiiiiiii ii iiiiiiiii : iiiiiiiii ii ii iiiiiii,
-      iiii: iiiiiiiii
+      title: 'Position GPS',
+      body: [
+        isCourier
+          ? 'Votre position est partagée lorsque vous êtes en ligne ou en course, afin de proposer les demandes proches et de permettre le suivi. Elle n’est plus affichée en direct lorsque le signal est perdu.'
+          : 'La position du livreur est partagée pendant la livraison afin de permettre le suivi. Elle n’est plus affichée en direct lorsque le signal est perdu.',
+      ],
+    },
+    {
+      title: isCourier ? 'Abonnement et paiement' : 'Paiement de la course',
+      body: isCourier
         ? [
-            iiâiiiiiiiiii iiiiiii iii ii i iii i iii iiiii ii iii iÃ©iiÃ© ii iiiii iii iiiii iiiiiiiiiii ii iiiiiiii ii iiiiiÃ© iiiÃ¨i iiiiiiiiiiiiii,
-            iii iiii ii ii iiiiii iii iÃ©iiÃ© iiiiiiiiiii ii iiiiiiii iiiiiiiiiii ii iÃ©iiiii iii ii iiiiiiiii,
+            'L’abonnement livreur est de 2 000 F par mois. Il est réglé en ligne via notre prestataire de paiement et activé après confirmation.',
+            'Le prix de la course est réglé directement au livreur. SOUTRAMOTOR ne détient pas ce montant.',
           ]
-        : [iii iiii ii ii iiiiii iii iÃ©iiÃ© iiiiiiiiiii ii iiiiiii iiiii iii iiiiiiiÃ©i iiiiiiiiii iiiiiiiiiii ii iÃ©iiiii iii ii iiiiiiiii],
+        : ['Le prix de la course est réglé directement au livreur selon les modalités convenues. SOUTRAMOTOR ne détient pas ce montant.'],
     },
     {
-      iiiii: iiii iiiiiii,
-      iiii: [
-        iiiii iiiiii iiiiiiii iâiiiÃ¨i, ii iiiiiiiiii ii ii iiiiiiiiiii ii iii iiiiÃ©ii iiiiiiiiiiii, iiiii iii ii iiiiiiiii ii iiiii iiiiii, iii ii iiiiiii iiiiiiiii iiiiiiiii iiiiiiiiiiii iiiiiii Ãªiii iiiiiiiÃ©ii iiii iii iiiiiiiiiii iÃ©iiiii, iiiiiiiiii ii ii iiiiiiiiii iii iiiiiiiii,
+      title: 'Vos droits',
+      body: [
+        'Vous pouvez demander l’accès, la correction ou la suppression de vos données personnelles, ainsi que la fermeture de votre compte, via le support WhatsApp. Certaines informations peuvent être conservées pour les obligations légales, comptables et le traitement des litiges.',
       ],
     },
     {
-      iiiii: iiiiiiiii,
-      iiii: [
-        iiiiiiii iiiiiiiiiii : iiiiii iiiiiiii iiii iiiiii â iiiiiiiiii, ii iiiiiiiiiii iiii iâiiiiiiiiiiii iiiiiiii ii iiiiiiiii iiiiiiiÃ©i iiii iii iÃ©iiiii iiiiiiii,
+      title: 'Contact',
+      body: [
+        'Support SOUTRAMOTOR : bouton WhatsApp dans Profil → Assistance, ou signalement dans l’application. Indiquez la livraison concernée pour une réponse rapide.',
       ],
     },
-  ]iiiiiii, ii => i{ iiii, iiiii: ii + ii + ii i + iiiiiii }ii;
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii"><iiiiiiii iiiiiiiii="iii iii" /> iiiiiiiiii ii iiiiiiiiiiiiiiÃ</iii>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">
-          ii iiiiiiiii iiiiiiiiiii, iiii iiiiiiii iii iiiiiiiiii iiiiiiiiiii
-        </i>
-      </iii>
-      {iiiiiiiiiiiiii => i
-        <iii iii={iiiiiii} iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-          <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii">{iiiiiii}</ii>
-          {iiiiiiiiiiiiiiiiiiiii, ii => i
-            <i iii={i} iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiiiiii iiiiii">{iiiiiiiii}</i>
-          ii}
-        </iii>
-      ii}
-      <i iiii={`iiiii://iiiii/${iiiiiiiiiiiiiiiiiiiii}?iiii=${iiiiiiiiiiii}`} iiiiii="iiiiii" iii="iiiiiiiiii"
-        iiiiiiiii="iiiiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii">
-        ð¬ iiiiiiii iii iii iiiiÃ©ii â iiiiiiii
-      </i>
-      <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiiii">
-        iiiiiiiiiii â iiiiiiiiii iâiiiiiiiiiii ii iiiiiiiiiiiiiiÃ©i
-      </i>
-    </iii>
-  i;
+  ].map((b, i) => ({ ...b, title: (i + 1) + '. ' + b.title }));
+  return (
+    <div className="space-y-3">
+      <div className="bg-ink rounded-3xl p-5 shadow-card">
+        <div className="flex items-center gap-2 text-brand font-display font-extrabold"><FileText className="w-5 h-5" /> CONDITIONS ET CONFIDENTIALITÉ</div>
+        <p className="text-neutral-300 text-sm mt-2 leading-relaxed">
+          En utilisant SOUTRAMOTOR, vous acceptez les conditions ci-dessous.
+        </p>
+      </div>
+      {blocks.map((b) => (
+        <div key={b.title} className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+          <h3 className="font-display font-extrabold text-sm text-ink">{b.title}</h3>
+          {b.body.map((paragraph, i) => (
+            <p key={i} className="text-sm text-neutral-600 leading-relaxed mt-1.5">{paragraph}</p>
+          ))}
+        </div>
+      ))}
+      <a href={`https://wa.me/${SUPPORT_WHATSAPP_INTL}?text=${whatsappText}`} target="_blank" rel="noreferrer"
+        className="w-full bg-emerald-600 text-white font-bold py-3 rounded-full text-sm flex items-center justify-center gap-2">
+        💬 Question sur mes données — WhatsApp
+      </a>
+      <p className="text-[11px] text-neutral-400 text-center">
+        SOUTRAMOTOR — Conditions d’utilisation et confidentialité.
+      </p>
+    </div>
+  );
 }
