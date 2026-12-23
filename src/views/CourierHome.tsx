@@ -1114,7 +1114,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         {/* Avatar + gains du jour (haut gauche, comme la maquette) */}
         <div className="absolute top-3 left-3 z-[500] flex flex-col items-start gap-2 pointer-events-none">
           <img
-            src={currentProfile?.avatarUrl || '/mascotte.webp'}
+            src={store.currentProfile?.avatarUrl || '/mascotte.webp'}
             alt="Photo de profil"
             className="w-11 h-11 rounded-full object-cover ring-2 ring-white shadow-lg bg-white"
           />
