@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BadgeCheck, Banknote, Camera, CheckCircle2, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
+  BadgeCheck, Banknote, Bell, Camera, CheckCircle2, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
   Navigation, Pause, Play, Truck, Wallet, XCircle, Zap,
 } from 'lucide-react';
 import {
@@ -1086,7 +1086,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
   return (
     <div className="pb-4">
       {/* Carte + statut */}
-      <div className="relative rounded-3xl overflow-hidden shadow-card border border-neutral-200/80 bg-white">
+            <div className="relative -mx-4 -mt-4 bg-white overflow-hidden shadow-card" style={{ height: 460 }}>
         <MapView
           center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
           zoom={city.zoom}
@@ -1095,28 +1095,66 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
               id: c.id,
               pos: c.position!,
               kind: 'courier' as const,
-              label: `${c.name} — ${c.zone}`,
+              label: `${c.name} - ${c.zone}`,
               ageLabel: positionAgeLabel(c.positionUpdatedAt),
               stale: isPositionStale(c.positionUpdatedAt),
             })),
             ...(currentCourier.position
               ? [{
-                  id: 'me', pos: currentCourier.position, kind: 'me' as const, label: 'Ta position',
+                  id: 'me', pos: currentCourier.position, kind: 'courier' as const, label: 'Ta position',
                   ageLabel: positionAgeLabel(currentCourier.positionUpdatedAt),
                   stale: isPositionStale(currentCourier.positionUpdatedAt),
                 }]
               : []),
           ]}
-          height={420}
+          height={460}
           focus={mapFocus}
+          bleed
         />
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur rounded-full px-5 py-2.5 shadow-lg border border-neutral-200/70 flex items-center gap-2.5 z-[500]">
+        {/* Avatar + gains du jour (haut gauche, comme la maquette) */}
+        <div className="absolute top-3 left-3 z-[500] flex flex-col items-start gap-2 pointer-events-none">
+          <img
+            src={currentProfile?.avatarUrl || '/mascotte.webp'}
+            alt="Photo de profil"
+            className="w-11 h-11 rounded-full object-cover ring-2 ring-white shadow-lg bg-white"
+          />
+          <div className="bg-brand text-white rounded-full pl-2.5 pr-4 py-1.5 flex items-center gap-2 shadow-lg">
+            <span className="w-7 h-7 rounded-full bg-white flex items-center justify-center shrink-0">
+              <Wallet className="w-4 h-4 text-brand" />
+            </span>
+            <span className="leading-tight">
+              <span className="block text-[10px] font-semibold text-white/90">Aujourd'hui</span>
+              <span className="block text-[11px] font-extrabold tabular-nums">{deliveredTodayCount} livraison{deliveredTodayCount > 1 ? 's' : ''} - {formatPrice(gainsToday)}</span>
+            </span>
+          </div>
+        </div>
+        {/* Cloche + recentrage (haut droite) */}
+        <div className="absolute top-3 right-3 z-[500] flex flex-col gap-2">
+          <button
+            type="button"
+            aria-label="Notifications"
+            onClick={() => setTab('profil')}
+            className="w-11 h-11 rounded-full bg-white shadow-lg border border-neutral-200/70 flex items-center justify-center text-ink active:scale-95 transition"
+          >
+            <Bell className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Recentrer la carte"
+            onClick={() => setMapFocus({ pos: gpsReal && currentCourier.position ? currentCourier.position : city.center, nonce: Date.now() })}
+            className="w-11 h-11 rounded-full bg-white shadow-lg border border-neutral-200/70 flex items-center justify-center text-brand active:scale-95 transition"
+          >
+            <Navigation className="w-5 h-5" />
+          </button>
+        </div>
+        {/* Statut en ligne */}
+        <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur rounded-full px-5 py-2.5 shadow-lg border border-neutral-200/70 flex items-center gap-2.5 z-[500]">
           <span className={`w-3 h-3 rounded-full ${currentCourier.online && gpsReal ? 'bg-emerald-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
           <span className="text-sm font-extrabold text-ink">
             {currentCourier.online
               ? gpsReal
                 ? 'EN LIGNE'
-                : `EN LIGNE — GPS ${currentCourier.positionUpdatedAt ? positionAgeLabel(currentCourier.positionUpdatedAt) : 'non reçu'}`
+                : `EN LIGNE - GPS ${currentCourier.positionUpdatedAt ? positionAgeLabel(currentCourier.positionUpdatedAt) : 'non recu'}`
               : 'HORS LIGNE'}
           </span>
         </div>
