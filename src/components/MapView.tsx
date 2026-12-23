@@ -41,6 +41,8 @@ interface Props {
   fitRoute?: boolean;
   /** "dark" : fond de carte sombre, comme les applications de VTC. */
   theme?: 'light' | 'dark';
+  /** Carte pleine largeur (sans bord ni coins arrondis), comme un ecran de navigation. */
+  bleed?: boolean;
 }
 
 function validPoint(pos: LatLng | null | undefined): pos is LatLng {
@@ -55,6 +57,16 @@ function escapeHtml(s: string): string {
 }
 
 function iconFor(kind: MapMarker['kind'], stale?: boolean, avatarUrl?: string | null): L.DivIcon {
+  // Livreur : la moto orange SOUTRAMOTOR vue du dessus (comme la maquette).
+  if (kind === 'courier') {
+    const motoSize = 58;
+    return L.divIcon({
+      className: 'soutra-marker soutra-marker-courier' + (stale ? ' is-stale' : ''),
+      html: '<div style="width:' + motoSize + 'px;height:' + motoSize + 'px;display:flex;align-items:center;justify-content:center;filter:' + (stale ? 'grayscale(1) opacity(.55)' : 'drop-shadow(0 4px 7px rgba(0,0,0,.35))') + ';"><img src="/markers/moto-soutramotor.png" alt="Livreur SOUTRAMOTOR" width="' + motoSize + '" height="' + motoSize + '" style="width:' + motoSize + 'px;height:' + motoSize + 'px;object-fit:contain;display:block;pointer-events:none;" /></div>',
+      iconSize: [motoSize, motoSize],
+      iconAnchor: [motoSize / 2, motoSize / 2],
+    });
+  }
   const styles: Record<MapMarker['kind'], { bg: string; emoji: string }> = {
     pickup: { bg: '#111111', emoji: '📦' },
     dropoff: { bg: '#FF6B00', emoji: '📍' },
@@ -74,7 +86,7 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean, avatarUrl?: string | 
   });
 }
 
-export default function MapView({ center, zoom = 13, markers, route, path, onClick, onMarkerDragEnd, focus, height = 260, fitRoute, theme = 'light' }: Props) {
+export default function MapView({ center, zoom = 13, markers, route, path, onClick, onMarkerDragEnd, focus, height = 260, fitRoute, theme = 'light', bleed = false }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const layerRef = useRef<L.LayerGroup | null>(null);
@@ -103,11 +115,10 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
     // d'Abidjan incluses, jusqu'au zoom 20 (niveau rue).
     const PROVIDERS: { url: string; attribution: string }[] = [
       ...(theme === 'dark'
-        ? [{ url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attribution: '© OpenStreetMap, © CARTO' }]
-        : []),
-      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap' },
-      { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', attribution: '© OpenStreetMap France' },
-      { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png', attribution: '© OpenStreetMap, © CARTO' },
+        ? [{ url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' }]
+        : [{ url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' }]),
+      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
+      { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap France' },
     ];
     let providerIndex = 0;
     let tileErrors = 0;
@@ -309,7 +320,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
       <div
         ref={containerRef}
         style={{ height: '100%', width: '100%' }}
-        className="rounded-3xl overflow-hidden border border-neutral-200/80 z-0 bg-canvas shadow-card"
+        className={(bleed ? '' : 'rounded-3xl border border-neutral-200/80 shadow-card ') + 'overflow-hidden z-0 bg-canvas'}
       />
       {(offline || (tilesFailed && !tilesLoaded)) && (
         <div className="absolute inset-x-3 bottom-3 z-[500] bg-white/95 border border-peach-border rounded-2xl px-3.5 py-2.5 text-[11px] font-semibold text-amber-900 shadow-lg">
