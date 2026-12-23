@@ -125,6 +125,7 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
         ];
     let providerIndex = 0;
     let tileErrors = 0;
+    let anyTileLoaded = false;
     let tiles: ReturnType<typeof L.tileLayer> | null = null;
     const mountTiles = (index: number) => {
       if (tiles) { map.removeLayer(tiles); tiles = null; }
@@ -146,17 +147,21 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
           setTilesFailed(true);
         }
       });
-      layer.on('tileload', () => { setTilesLoaded(true); setTilesFailed(false); });
+      layer.on('tileload', () => { anyTileLoaded = true; setTilesLoaded(true); setTilesFailed(false); });
       layer.addTo(map);
       tiles = layer;
     };
     mountTiles(0);
     // Si aucune tuile n’est arrivée après 12 s, on le dit honnêtement.
     const tileTimeout = window.setTimeout(() => {
-      setTilesLoaded((loaded) => {
-        if (!loaded) setTilesFailed(true);
-        return loaded;
-      });
+      if (anyTileLoaded) return;
+      if (providerIndex < PROVIDERS.length - 1) {
+        // Rien recu en 12 s : on bascule tout de suite sur la source suivante.
+        providerIndex += 1;
+        mountTiles(providerIndex);
+      } else {
+        setTilesFailed(true);
+      }
     }, 12_000);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     layerRef.current = L.layerGroup().addTo(map);
