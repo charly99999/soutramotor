@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BadgeCheck, Banknote, Bell, Camera, CheckCircle2, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
+  BadgeCheck, Banknote, Bell, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
   Navigation, Pause, Play, Truck, Wallet, XCircle, Zap,
 } from 'lucide-react';
 import {
@@ -588,7 +588,7 @@ function OfferCard({
 
 // ─── Espace livreur ───────────────────────────────────────────────────────────
 
-type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
+type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil' | 'notifications';
 
 // ── Auto-IA : décision selon l'ÉTAT SERVEUR uniquement (M3) ────────────────
 // Aucun localStorage : en_attente = vérification automatique à lancer ;
@@ -1090,6 +1090,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
 
   return (
     <div className="pb-4">
+      {tab === 'demandes' && (<>
       {/* Carte + statut */}
             <div className="relative -mx-4 -mt-4 bg-white overflow-hidden shadow-card" style={{ height: 460 }}>
         <MapView
@@ -1138,7 +1139,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           <button
             type="button"
             aria-label="Notifications"
-            onClick={() => setTab('profil')}
+            onClick={() => setTab('notifications')}
             className="w-11 h-11 rounded-full bg-white shadow-lg border border-neutral-200/70 flex items-center justify-center text-ink active:scale-95 transition"
           >
             <Bell className="w-5 h-5" />
@@ -1423,6 +1424,8 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
           {gpsShareNote && <p className="mt-2 text-xs font-semibold text-blue-900">{gpsShareNote}</p>}
         </div>
       )}
+
+      </>)}
 
       {/* Offre(s) de dispatch prioritaire(s) */}
       {currentCourier.online && offers.length > 0 && (
@@ -1806,6 +1809,18 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
         )}
 
         {tab === 'abonnement' && <SubscriptionPanel saspayReturn={saspayReturn} />}
+        {tab === 'notifications' && (
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setTab('demandes')}
+              className="inline-flex items-center gap-2 bg-white border border-neutral-200/80 shadow-sm px-3.5 py-2 rounded-full font-bold text-xs text-ink hover:border-brand transition"
+            >
+              <ChevronLeft className="w-4 h-4" /> Retour aux demandes
+            </button>
+            <NotificationCenter title="Mes notifications" />
+          </div>
+        )}
         {tab === 'profil' && <CourierProfilePanel />}
       </div>
 
@@ -2328,7 +2343,6 @@ function CourierProfilePanel() {
 
   return (
     <div className="space-y-4">
-      <NotificationCenter />
       <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display font-extrabold text-ink">Mon profil livreur</h3>
