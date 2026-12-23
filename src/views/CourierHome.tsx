@@ -1089,7 +1089,7 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
             <div className="relative -mx-4 -mt-4 bg-white overflow-hidden shadow-card" style={{ height: 460 }}>
         <MapView
           center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
-          zoom={city.zoom}
+          zoom={16}
           markers={[
             ...onlineCouriers.map((c) => ({
               id: c.id,
