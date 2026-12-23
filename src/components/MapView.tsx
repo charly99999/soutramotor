@@ -57,6 +57,7 @@ function escapeHtml(s: string): string {
 }
 
 function iconFor(kind: MapMarker['kind'], stale?: boolean, avatarUrl?: string | null): L.DivIcon {
+  void avatarUrl;
   // Livreur : la moto orange SOUTRAMOTOR vue du dessus (comme la maquette).
   if (kind === 'courier') {
     const motoSize = 58;
@@ -75,9 +76,7 @@ function iconFor(kind: MapMarker['kind'], stale?: boolean, avatarUrl?: string | 
   };
   const s = styles[kind];
   const bg = stale ? '#737373' : s.bg;
-  const inner = kind === 'courier' && avatarUrl && !stale
-    ? `<img src="${escapeHtml(avatarUrl)}" alt="" style="width:28px;height:28px;border-radius:50%;object-fit:cover;display:block;transform:rotate(45deg);border:1.5px solid #fff">`
-    : `<span style="transform:rotate(45deg)">${s.emoji}</span>`;
+  const inner = `<span style="transform:rotate(45deg)">${s.emoji}</span>`;
   return L.divIcon({
     className: `soutra-marker soutra-marker-${kind}`,
     html: `<div style="width:40px;height:40px;border-radius:50% 50% 50% 5px;background:${bg};border:2.5px ${stale ? 'dashed' : 'solid'} #fff;box-shadow:0 5px 12px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font-size:18px;transform:rotate(-45deg);opacity:${stale ? '0.75' : '1'}">${inner}</div>`,
