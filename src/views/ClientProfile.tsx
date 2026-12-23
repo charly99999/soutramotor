@@ -259,7 +259,6 @@ export default function ClientProfile({ openDelivery, initialSection, sectionNon
     { key: 'portefeuille', icon: Wallet, label: 'Mon portefeuille', sub: 'Suivi de tes dépenses de livraison' },
     { key: 'transactions', icon: FileText, label: 'Mes transactions', sub: 'Montants et dates de tes courses' },
     { key: 'adresses', icon: MapPin, label: 'Mes adresses', sub: 'Maison, Bureau… en un toucher' },
-    { key: 'notifications', icon: Bell, label: 'Notifications', sub: 'Alertes de courses et suivi de colis' },
     { key: 'assistance', icon: LifeBuoy, label: 'Assistance', sub: 'Questions fréquentes et support WhatsApp' },
     { key: 'parametres', icon: Settings, label: 'Paramètres', sub: 'Nom, application, déconnexion' },
     { key: 'securite', icon: ShieldCheck, label: 'Sécurité', sub: 'Mot de passe, e-mail de récupération, code' },
@@ -998,7 +997,7 @@ function BusinessSection() {
 
 // ─── Paramètres ──────────────────────────────────────────────────────────────
 
-function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () => void; notifOnly?: boolean }) {
+export function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () => void; notifOnly?: boolean }) {
   const store = useStore();
   const { currentProfile } = store;
   const [name, setName] = useState(currentProfile?.name ?? '');
