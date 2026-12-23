@@ -118,10 +118,10 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
           { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
         ]
       : [
-          // OpenStreetMap standard d'abord : source la plus fiable sur reseau mobile.
+          // Google Maps (rues, avenues, quartiers et lieux comme sur la capture) en premier.
+          { url: 'https://mt1.google.com/vt/lyrs=m&hl=fr&gl=CI&x={x}&y={y}&z={z}', attribution: '\u00A9 Google' },
+          // Si Google ne repond pas : OpenStreetMap, puis Esri, puis CARTO.
           { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
-          // Fond clair soigne, utilise seulement si OSM ne repond pas.
-          // Fond clair type grande application (rues et avenues nommees), en dernier recours.
           { url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', attribution: '\u00A9 Esri, HERE, Garmin, \u00A9 OpenStreetMap contributors' },
           { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' },
         ];
