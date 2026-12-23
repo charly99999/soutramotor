@@ -1010,6 +1010,11 @@ export default function CourierHome({ openDelivery }: { openDelivery: (d: Delive
       return;
     }
     setOnlineBusy(true);
+    // En passant en ligne, on (ré)active les alertes sur ce téléphone : sans
+    // jeton enregistré côté serveur, les offres partent sans sonner (écran
+    // verrouillé ou application fermée). Geste volontaire du livreur :
+    // l'autorisation peut être demandée ici sans blocage.
+    if (!currentCourier.online) void enablePushNotifications().catch(() => null);
     try {
       const msg = await store.setOnline(!currentCourier.online);
       if (typeof msg === 'string' && msg) setOnlineError(msg);
