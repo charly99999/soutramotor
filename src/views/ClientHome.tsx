@@ -10,11 +10,12 @@ import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, DeliveryProgressStepper, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
 import ClientProfile, { type Section as ProfileSection } from './ClientProfile';
+import NotificationCenter from '../components/NotificationCenter';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
 import { formatAccuracy, getCurrentPositionWithFallback } from '../lib/geolocation';
 
-type Tab = 'nouvelle' | 'mes-livraisons' | 'profil';
+type Tab = 'nouvelle' | 'mes-livraisons' | 'profil' | 'notifications';
 
 /** Départ et destination confondus (même point à 50 m près ou même libellé). */
 function samePlace(a: LatLng | null, b: LatLng | null, labelA: string, labelB: string): boolean {
@@ -304,6 +305,8 @@ function FeaturedActiveCard({ delivery, onOpen }: { delivery: Delivery; onOpen: 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
   const { state, currentProfile } = useStore();
   const [tab, setTab] = useState<Tab>('nouvelle');
+  // Dernier onglet quitté pour ouvrir la cloche : le bouton Retour y revient.
+  const prevTabRef = useRef<Tab>('nouvelle');
   // Demande express (v10) par défaut : « Je cherche un livreur » — position,
   // destination, prix affiché, envoi. Le formulaire détaillé reste disponible.
   const [mode, setMode] = useState<'express' | 'detaillee'>('express');
@@ -328,7 +331,12 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
   useEffect(() => {
     const onTab = (e: Event) => {
       const detail = (e as CustomEvent<string>).detail;
-      if (detail === 'nouvelle' || detail === 'mes-livraisons') {
+      if (detail === 'notifications') {
+        setTab((prev) => {
+          if (prev !== 'notifications') prevTabRef.current = prev;
+          return 'notifications';
+        });
+      } else if (detail === 'nouvelle' || detail === 'mes-livraisons') {
         setTab(detail);
         if (detail === 'nouvelle') setStage('home');
       } else if (detail === 'profil') {
@@ -494,7 +502,18 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
         </div>
       </div>
 
-      {tab === 'profil' ? (
+      {tab === 'notifications' ? (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setTab(prevTabRef.current === 'notifications' ? 'nouvelle' : prevTabRef.current)}
+            className="inline-flex items-center gap-2 bg-white border border-neutral-200/80 shadow-sm px-3.5 py-2 rounded-full font-bold text-xs text-ink hover:border-brand transition"
+          >
+            <ChevronLeft className="w-4 h-4" /> Retour
+          </button>
+          <NotificationCenter title="Mes notifications" />
+        </div>
+      ) : tab === 'profil' ? (
         <ClientProfile openDelivery={openDelivery} initialSection={profileTarget.section} sectionNonce={profileTarget.n} />
       ) : tab === 'mes-livraisons' ? (
         <div className="space-y-3">
