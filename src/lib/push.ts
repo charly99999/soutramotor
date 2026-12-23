@@ -276,11 +276,24 @@ export async function enablePushNotifications(): Promise<PushStatus> {
 /** Réenregistre silencieusement si l'autorisation est déjà accordée
  *  (renouvellement de jeton au démarrage, sans popup). */
 export async function refreshPushRegistration(): Promise<void> {
+  // Android : on interroge l'autorisation réelle du téléphone, pas seulement
+  // le drapeau local. Un jeton peut manquer côté serveur (jeton Firebase
+  // renouvelé, appareil réinstallé, ancien enregistrement retiré) alors que
+  // l'autorisation est toujours accordée : sans ce réenregistrement, les
+  // alertes de course partent dans le vide (« aucun appareil »).
+  if (isNativeShell()) {
+    try {
+      const { PushNotifications } = await import('@capacitor/push-notifications');
+      const perm = await PushNotifications.checkPermissions();
+      if (perm.receive !== 'granted') return;
+    } catch { return; }
+    await registerNative().catch(() => null);
+    return;
+  }
   if (currentPushPermission() !== 'granted') return;
   await enablePushNotifications().catch(() => null);
 }
 
-/** Déconnexion : ce téléphone ne doit plus recevoir les alertes du compte. */
 export async function unregisterPushToken(): Promise<void> {
   let token: string | null = null;
   try { token = localStorage.getItem(TOKEN_STORAGE_KEY); } catch { /* rien */ }
