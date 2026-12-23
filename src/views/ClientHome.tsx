@@ -9,7 +9,7 @@ import { deliveryDistanceError, finalPriceForRoute, geocodeAddressDetailed, have
 import { normalizeCiPhone, requireSupabase } from '../lib/supabase';
 import MapView from '../components/MapView';
 import { AddressLine, DeliveryProgressStepper, EmptyState, RefreshButton, SpeedBadge, StatusBadge, withTimeout } from '../components/ui';
-import ClientProfile, { type Section as ProfileSection } from './ClientProfile';
+import ClientProfile, { SettingsSection, type Section as ProfileSection } from './ClientProfile';
 import NotificationCenter from '../components/NotificationCenter';
 import AddressAutocomplete from '../components/AddressAutocomplete';
 import { buildShareLink, sharedLocationFromUrl, takeSharedLocation, type SharedLocation } from '../lib/shareLocation';
@@ -303,7 +303,7 @@ function FeaturedActiveCard({ delivery, onOpen }: { delivery: Delivery; onOpen: 
 }
 
 export default function ClientHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
-  const { state, currentProfile } = useStore();
+  const { state, currentProfile, logout } = useStore();
   const [tab, setTab] = useState<Tab>('nouvelle');
   // Dernier onglet quitté pour ouvrir la cloche : le bouton Retour y revient.
   const prevTabRef = useRef<Tab>('nouvelle');
@@ -512,6 +512,7 @@ export default function ClientHome({ openDelivery }: { openDelivery: (d: Deliver
             <ChevronLeft className="w-4 h-4" /> Retour
           </button>
           <NotificationCenter title="Mes notifications" />
+          <SettingsSection onLogout={logout} notifOnly />
         </div>
       ) : tab === 'profil' ? (
         <ClientProfile openDelivery={openDelivery} initialSection={profileTarget.section} sectionNonce={profileTarget.n} />
