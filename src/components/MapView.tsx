@@ -112,13 +112,17 @@ export default function MapView({ center, zoom = 13, markers, route, path, onCli
     // pas (réseau mobile ivoirien, coupure), la carte bascule d'elle-même
     // au lieu de rester grise. Couverture : toute la Côte d'Ivoire, rues
     // d'Abidjan incluses, jusqu'au zoom 20 (niveau rue).
-    const PROVIDERS: { url: string; attribution: string }[] = [
-      ...(theme === 'dark'
-        ? [{ url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' }]
-        : [{ url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' }]),
-      { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
-      { url: 'https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap France' },
-    ];
+    const PROVIDERS: { url: string; attribution: string }[] = theme === 'dark'
+      ? [
+          { url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' },
+          { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
+        ]
+      : [
+          // OpenStreetMap standard d'abord : source la plus fiable sur reseau mobile.
+          { url: 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '\u00A9 OpenStreetMap' },
+          // Fond clair soigne, utilise seulement si OSM ne repond pas.
+          { url: 'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', attribution: '\u00A9 OpenStreetMap, \u00A9 CARTO' },
+        ];
     let providerIndex = 0;
     let tileErrors = 0;
     let tiles: ReturnType<typeof L.tileLayer> | null = null;
