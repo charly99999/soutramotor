@@ -1,578 +1,578 @@
-iiiiii { iiiiiiiii, iiiiii, iiiiiiii } iiii iiiiiii;
-iiiiii { iiii, iiiiiiiiiiii, iiii, iiiiiiii, iiiiii, iiiiii, iiiiiiiii, iiii, iiiiiii ii iiiiiiiiiii, iiiiiiiii, iiiiiiiii, iiiiii, iiiiiii, i } iiii iiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiii, iiiiiiii } iiii ii/iiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiii } iiii ii/iii/iiiiiiiii;
-iiiiii iiii { iiiiiiii } iiii ii/iiiiii;
-iiiiii { iiii } iiii ii/iiiiiiiiii/iii;
-iiiiii iiiiiiiiiiiiiiiii, { iiiiiiiiiiiiiii } iiii ii/iiiiiiiiii/iiiiiiiiiii;
-iiiiii iiiiiiiii iiii ii/iiiii/iiiiiiiiii;
-iiiiii iiiiiiiiiii, { iiii iiiiiiiiiiiii } iiii ii/iiiii/iiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiii, iiiiiiiiiiii } iiii ii/iii/iiiiiiii;
-iiiiii iiiiiiiiii iiii ii/iiiii/iiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiiiii } iiii ii/iiiii/iiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiii } iiii ii/iiiiiiiiii/iiiiiiiiiiiiiiiiiii;
-iiiiii iiiiiiiiiii iiii ii/iiiii/iiiiiiiiiiii;
-iiiiii iiiiiiiiiiiiiiiii iiii ii/iiiii/iiiiiiiiiiiiiiiiii;
-iiiiii iiiiiiiii iiii ii/iiiii/iiiiiiiiii;
-iiiiii iiiiiiiiiiiiii iiii ii/iiiii/iiiiiiiiiiiiiii;
-iiiiii iiiiiiiiiiiiii iiii ii/iiiii/iiiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiii } iiii ii/iii/iiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiiii } iiii ii/iii/iiiii;
+import { useEffect, useRef, useState } from 'react';
+import { Bell, ChevronRight, Info, LifeBuoy, LogOut, MapPin, MapPinOff, Menu, Package as PackageIcon, RefreshCw, ServerOff, Share2, WifiOff, X } from 'lucide-react';
+import { StoreProvider, useStore } from './store';
+import { isSupabaseConfigured } from './lib/supabase';
+import type { Delivery } from './types';
+import { Logo } from './components/ui';
+import InstallAppSection, { ApkUpdateBanner } from './components/InstallApp';
+import LoginView from './views/LoginView';
+import LandingView, { type LandingIntent } from './views/LandingView';
+import { isNativeShell, isStandalone } from './lib/install';
+import ClientHome from './views/ClientHome';
+import { useDeliveryNotifications } from './views/ClientProfile';
+import { useUnreadNotifications } from './components/NotificationCenter';
+import CourierHome from './views/CourierHome';
+import CourierOnboarding from './views/CourierOnboarding';
+import AdminHome from './views/AdminHome';
+import DeliveryDetail from './views/DeliveryDetail';
+import PublicTracking from './views/PublicTracking';
+import { sharedLocationFromUrl, stashSharedLocation } from './lib/shareLocation';
+import { refreshPushRegistration } from './lib/push';
 
-// Ãiiii iiiiiiÃ© iiiii iii iiiiiiiii iiiiiiiiiiiiiii iiiiiiii ii iiii iii
-// iiiiiiiiÃ©ii : iiiiiiiiiiiii ii iiiiiiiiii ii iÃ©iiiii iiiiii iii iii
-// iiiiÃ©ii ii iÃ©iiiiiiiiiiii
-iiiiiiii iiiiiiiiiiiiiiiiiiiii {
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiiiiii iiiiii iiii iiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiii iiiiiiiiiii">
-      <iiii iiiii />
-      <iii iiiiiiiii="iiiiiiii/i iiiiii iiiiiiiiiiii/ii iiiiiiiiiii iii iiii iiiiiiii">
-        <iiiiiiiii iiiiiiiii="iiii iiii iiiiiii iiiiiiiiii" />
-        <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiiii iiiiiii iiii">iiiiiiiiiiiii iiiiiii iiiiiiiii</ii>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">
-          iâiiiiiiiiiii iiiiiiiiiii iâiii iii iiiiii iiiiÃ©i Ã  iii iiiiiiii
-          iii iiiiiiiii <i iiiiiiiii="iiiiiiiiiiiiiiii">iiiiiiiiiiiiiiiii</i> ii{i i}
-          <i iiiiiiiii="iiiiiiiiiiiiiiii">iiiiiiiiiiiiiiiiiiiiii</i> iiiiiii Ãªiii iiiiiiiiÃ©ii
-          iiii iâiÃ©iiiiiiiii iii iiiiiii, iiii iâiiiiiiiiiii iiiiiiiÃ©ii
-        </i>
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii">
-          iiiiÃ©iiii iiiiiÃ¨ii : iiiiiii <i>iiiiiiiiiiiiii</i> ii iiiiiii
-        </i>
-      </iii>
-    </iii>
-  i;
+// Écran affiché quand les variables d'environnement Supabase ne sont pas
+// renseignées : l'application de production ne démarre jamais sur des
+// données de démonstration.
+function ConfigMissingScreen() {
+  return (
+    <div className="min-h-screen bg-ink flex flex-col items-center justify-center px-6 text-center">
+      <Logo light />
+      <div className="bg-white/5 border border-white/10 rounded-3xl p-6 mt-8 max-w-sm">
+        <ServerOff className="w-10 h-10 mx-auto text-brand" />
+        <h1 className="font-display text-white font-extrabold text-lg mt-3">Configuration serveur manquante</h1>
+        <p className="text-neutral-400 text-sm mt-2 leading-relaxed">
+          L’application SOUTRAMOTOR n’est pas encore reliée à son serveur.
+          Les variables <b className="text-neutral-200">VITE_SUPABASE_URL</b> et{' '}
+          <b className="text-neutral-200">VITE_SUPABASE_ANON_KEY</b> doivent être renseignées
+          dans l’hébergement (AI Studio), puis l’application republiée.
+        </p>
+        <p className="text-neutral-500 text-xs mt-3">
+          Procédure complète : fichier <b>DEPLOIEMENT.md</b> du projet.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 
-// iiii Â« iii ii iiiii iiiiiÃ© Â» : iiiiiii ii iÃ©iiiÃ©iiiiii iiiiiii iii
-// iiiiiiii iiiiiiiiiiiiiiiiiiii â iiiiiii iii ii iiiii, iiiiiiiÃ© iiiiiiii
-iiiiiiii iiiiiiiiiiiiiiiiiiiiii {
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiiiii } = iiiiiiiiii;
-  iiiii [iii, iiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiii;
-  iiiii [iii, iiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
-  // iiii iiiiiÃ©/iÃ©iÃ  iiiiiiÃ© : iiiiiiii iiiiiii iiii #iiiii=iii&iiiiiiiiii=iiiiiiiiiii
-  iiiii [iiiiiiiii] = iiiiiiiiiii => {
-    iii {
-      iiiii iiii = iiiiiiiiiiiiiiiiiiii;
-      ii i/iiiiiiiiii=iiiiiiiiiii|iiiii=iiiiiiiiiiiii/iiiiiiiiiiii {
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, ii, iiiiiiiiiiiiiiiiiiiiiiii + iiiiiiiiiiiiiiiiiiiiiii;
-        iiiiii iii iiii ii iÃ©iiiiiiiiiiiiii i iiiiiÃ© ii i iÃ©iÃ  Ã©iÃ© iiiiiiÃ©i iiiiiii ii iiiiiii iiii iii Â« iii ii iiiii iiiiiÃ© ? Â» iii iâÃ©iiii ii iiiiiiiiiii;
+// Lien « mot de passe oublié » : session de récupération ouverte par
+// Supabase (detectSessionInUrl) → nouveau mot de passe, confirmé serveur.
+function PasswordRecoveryForm() {
+  const { changePassword, passwordRecovery } = useStore();
+  const [pwd, setPwd] = useState('');
+  const [pwd2, setPwd2] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  // Lien expiré/déjà utilisé : Supabase revient avec #error=...&error_code=otp_expired
+  const [linkError] = useState(() => {
+    try {
+      const hash = window.location.hash;
+      if (/error_code=otp_expired|error=access_denied/.test(hash)) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        return 'Ce lien de réinitialisation a expiré ou a déjà été utilisé. Demande un nouveau lien via « Mot de passe oublié ? » sur l’écran de connexion.';
       }
-    } iiiii { /i iiiiii i/ }
-    iiiiii ii;
-  }i;
-  ii iiiiiiiiiiiiiiiiii && iiiiiiiiiii iiiiii iiii;
-  ii iiiiiiiiiiiiiiiiiii {
-    iiiiii i
-      <iii iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiiii iiii iiii">
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiiiiiii">iiii ii iÃ©iiiiiiiiiiiiii iiiiiiii</i>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiii iiiiii">{iiiiiiiii}</i>
-      </iii>
-    i;
+    } catch { /* ignore */ }
+    return '';
+  });
+  if (!passwordRecovery && !linkError) return null;
+  if (!passwordRecovery) {
+    return (
+      <div className="bg-red-50 border-b border-red-200 px-4 py-3">
+        <p className="text-sm font-extrabold text-red-900">Lien de réinitialisation invalide</p>
+        <p className="text-xs text-red-800 mt-0.5">{linkError}</p>
+      </div>
+    );
   }
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiii iiiiiiii iiiiiiiiiiiiiiiiiii iiii iiiiii">
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiii">iÃ©iiiiiiiiiiiiii ii iii ii iiiii</i>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiii">iiiiiii ii iiiiiii iii ii iiiii ii iiiiiiÃ¨iii iiiiiiii, iiii iiiiiiiiiiii</i>
-      <iii iiiiiiiii="iiii iiiiiiii iiiii iiiiii">
-        <iiiii iiii="iiiiiiii" iiiii={iii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiii}
-          iiiiiiiiiii="iiiiiii iii ii iiiii ii iiiiiiÃ¨iii iiiiiiii" iiiiiiiiiiii="iiiiiiiiiiii"
-          iiiiiiiii="iiiiii iiiiiiiiiiiiiiiiiii iiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiii iiiii:iiiiiiiiiiii" />
-        <iiiii iiii="iiiiiiii" iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii}
-          iiiiiiiiiii="iiiiiiii ii iiiiiii iii ii iiiii" iiiiiiiiiiii="iiiiiiiiiiii"
-          iiiiiiiii="iiiiii iiiiiiiiiiiiiiiiiii iiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiii iiiii:iiiiiiiiiiii" />
-        <iiiiii iiiiiiii={iiii}
-          iiiiiii={iiiii ii => {
-            ii iiiiiiiiiii < ii { iiiiiiiiiii ii iiiii iiii iiiii : i iiiiiiÃ¨iii iiiiiiiiii; iiiiii; }
-            ii iiii i== iiiii { iiiiiiiiiii iiii iiii ii iiiii ii iiii iii iiiiiiiiiiiii; iiiiii; }
-            iiiiiiiiiiiii; iiiiiiiiii;
-            iii {
-              iiiii iii = iiiii iiiiiiiiiiiiiiiiiii;
-              iiiiiiiiii ?? iâ iii ii iiiii iiiiiiÃ©i ii iiii ii iiiiiiiiiii iiii iii iiiÃ©ii ii ii iiiiiii iii ii iiiiiiii;
-              ii iiiiii { iiiiiiiiii; iiiiiiiiiii; }
-            } iiiiiii { iiiiiiiiiiiiii; }
+  return (
+    <div className="bg-peach border-b border-peach-border px-4 py-3.5">
+      <p className="text-sm font-extrabold text-ink">Réinitialisation du mot de passe</p>
+      <p className="text-xs text-neutral-700 mt-0.5">Choisis un nouveau mot de passe (8 caractères minimum), puis confirme-le.</p>
+      <div className="flex flex-col gap-2 mt-2.5">
+        <input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)}
+          placeholder="Nouveau mot de passe (8 caractères minimum)" autoComplete="new-password"
+          className="border border-peach-border bg-white rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-brand" />
+        <input type="password" value={pwd2} onChange={(e) => setPwd2(e.target.value)}
+          placeholder="Confirme le nouveau mot de passe" autoComplete="new-password"
+          className="border border-peach-border bg-white rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-brand" />
+        <button disabled={busy}
+          onClick={async () => {
+            if (pwd.length < 8) { setMsg('Mot de passe trop court : 8 caractères minimum.'); return; }
+            if (pwd !== pwd2) { setMsg('Les deux mots de passe ne sont pas identiques.'); return; }
+            setBusy(true); setMsg('');
+            try {
+              const err = await changePassword(pwd);
+              setMsg(err ?? '✅ Mot de passe modifié. Tu peux te reconnecter avec ton numéro et ce nouveau mot de passe.');
+              if (!err) { setPwd(''); setPwd2(''); }
+            } finally { setBusy(false); }
           }}
-          iiiiiiiii="iiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiii iiiiiiiiiiii iiiiiii iiiiiiii:iiiiiiiiii">
-          {iiii ? iâ¦i : iiiiiiii ii iiiiiii iii ii iiiiii}
-        </iiiiii>
-      </iii>
-      {iii && <i iiiiiiiii="iiiiiii iiiiiiiii iiiiiiii iiii">{iii}</i>}
-    </iii>
-  i;
+          className="bg-brand text-white font-bold px-4 py-2.5 rounded-full text-sm disabled:opacity-50">
+          {busy ? '…' : 'Valider le nouveau mot de passe'}
+        </button>
+      </div>
+      {msg && <p className="text-xs font-bold text-ink mt-2">{msg}</p>}
+    </div>
+  );
 }
 
-// iiiiii ii iiiiiiii iiiiiiii iiiiiii iiiiii iiiiiiiii : iiiii, ii iiiiiii
-// iiiiiiiiii iii iiii iiiiiiiiiii â ii iiiiiii iiii ii iÃ©iiii iiiii iiiiii
-// ii iiiiii iii iiiiiii ii ii i ii ii iiiiiiii iiiiiii iiiiii iiiii iii
-// iiiii iiiiii iiiiii iiii ii iiÃ©iiii iiiiiii ; iiiiiiiiiiiii ii iiii iiii
-// iiiiiiiiiii iii iiii iiiiiii iiii iÃ©iiiii, iii ii iiiiii iiiiiiiii
-iiiiiiii iiiiiiiiiiiiiiiiii{ iiiiiii, iiiiii }: { iiiiiii: iiiiiii; iiiiii: ii => iiii }i {
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiii, iiiiiiiiiii, iiiii } = iiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii iiiiii = iiiiiii && iiiiiiiiiiiiii?iiiii === iiiiiiiii && iiiiiiiiiiiiiiiiiiiiii?iiiiiiii;
-  iiiii iiiiii = iiiiiiiiiiiiiiiiiii;
-  iiiiiiiiiiiiii = iiiiiiiiiii;
-  iiiii iiiiiiii = iiiiiiiiiiiii;
-  iiiiiiiiiiiiiiii = iiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiii { iiiiiiiiiii; iiiiii; }
-    iii iiiiiiiii = iiiii;
-    iiiii iiii = iiiii ii => {
-      iiiii iiiiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiii => iiiii;
-      ii iiiiiiiiii || iiiiiiii iiiiii;
-      iiiiiiiiiiiiiiiiiiiiiii;
-      iiiii iiiiii = iiiiii
-        iiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiiiii?iiiiiii
-        iiiiiiiiiii: i ii iiiiii => iiiiii i === iiiiiiiii;
-      iiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiii : iiiii;
+// Offres de dispatch visibles PARTOUT (audit post-GPS) : avant, le polling
+// n'existait que dans CourierHome — un livreur dans le détail d'une course
+// ne voyait pas l'offre de 30 s et la perdait. Bandeau global quand une
+// offre active existe hors de l'écran livreur ; l'acceptation se fait dans
+// CourierHome (un seul endroit pour décider, pas de double logique).
+function GlobalOfferBanner({ visible, onOpen }: { visible: boolean; onOpen: () => void }) {
+  const { currentProfile, currentCourier, getMyOffers, state } = useStore();
+  const [count, setCount] = useState(0);
+  const [bestPrice, setBestPrice] = useState<number | null>(null);
+  const active = visible && currentProfile?.role === 'courier' && Boolean(currentCourier?.online);
+  const getRef = useRef(getMyOffers);
+  getRef.current = getMyOffers;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => {
+    if (!active) { setCount(0); return; }
+    let cancelled = false;
+    const poll = async () => {
+      const offers = await getRef.current().catch(() => null);
+      if (cancelled || !offers) return;
+      setCount(offers.length);
+      const prices = offers
+        .map((o) => stateRef.current.deliveries.find((d) => d.id === o.deliveryId)?.price)
+        .filter((v): v is number => typeof v === 'number');
+      setBestPrice(prices.length ? Math.max(...prices) : null);
     };
-    iiii iiiiii;
-    iiiii i = iiiiiiiiiiiiiiiiiiiii => iiii iiiiii, iiiii;
-    iiiiii ii => { iiiiiiiii = iiii; iiiiiiiiiiiiiiiiiiiiiii; };
-  }, [iiiiii]i;
-  ii iiiiiiii || iiiii === ii iiiiii iiii;
-  iiiiii i
-    <iiiiii iiiiiii={iiiiii} iiiiiiiii="iiiiii iiiiiiiiiiiiii iiiiiiiiii iiii iiii iiiiiiiii iiiiiiiiiiiii">
-      <iiii iiiiiiiii="iiiii iiiiiii iiiiiiiiiiiiii">
-        ðï¸ {iiiii} iiiii{iiiii > i ? iii : ii} ii iiiiii iiii iii{iiiiiiiii ? ` â iiiiiâÃ  ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} i` : ii} i
-      </iiii>
-      <iiii iiiiiiiii="iiiii iiiiiii iiiiiiiiiiiii">iiiiii iiiii iiiiii ii ii i : iiiiii iii iiii ii iiii ii iâiiiiiiiii</iiii>
-    </iiiiii>
-  i;
+    void poll();
+    const t = window.setInterval(() => void poll(), 5000);
+    return () => { cancelled = true; window.clearInterval(t); };
+  }, [active]);
+  if (!active || count === 0) return null;
+  return (
+    <button onClick={onOpen} className="w-full bg-emerald-600 text-white px-4 py-3 text-left animate-pulse">
+      <span className="block text-sm font-extrabold">
+        🏍️ {count} offre{count > 1 ? 's' : ''} de course pour toi{bestPrice ? ` — jusqu’à ${bestPrice.toLocaleString('fr-FR')} F` : ''} !
+      </span>
+      <span className="block text-xs font-semibold">Chaque offre expire en 30 s : touche ici pour la voir et l’accepter.</span>
+    </button>
+  );
 }
 
-// iii iiiii = iiÃ©iiiiiiiiiÃ© iiiiiiiiiii iiiiii iiiiiiiii : ii iiiiiii
-// iiiiiii iiii iiii ii iiiiiiiiiiii i iiii ii i iii, iiii iiÃ©iiii iiiiii
-// iiiiiiii Â« ii iiiii Â»i iiiiiii iiiii iÃ¨i ii i iiii iiiiiiii iiiÃ®iiii
-iiiiiiii iiiiiiiiiiiiiiii {
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiii } = iiiiiiiiii;
-  iiiii [, iiiiiii] = iiiiiiiiiii;
-  iiiiiiiiiiii => {
-    iiiii i = iiiiiiiiiiiiiiiiiiiii => iiiiiiiiiii => i + ii, iiiiii;
-    iiiiii ii => iiiiiiiiiiiiiiiiiiiiiii;
-  }, []i;
-  ii iiiiiiiiiiiiiii?iiiii i== iiiiiiiii || iiiiiiiiiiiiiii?iiiiiiii iiiiii iiii;
-  iiiii iiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii : iii;
-  iiiii iiiii = iiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiii i iiiiiii : iiiiiiii;
-  ii iiiiii < iiiiiii iiiiii iiii;
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiiii iiiiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-      <iiiiiiiii iiiiiiiii="iii iii iiiiiiii" />
-      <iiii iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiii">
-        â ï¸ iii iiiii : ii ii iiiiiiÃ© ii iiiii iiii ii ii iiÃ§iii iiii iâiiiiii iiii iii ii iiiiiiii
-        iâiii iii iiiiiiiiii iÃ©iiiii ii iiiiiiiiiiii ii iÃ©iÃ©iiiii, iiii Ã  iâiii iiiii, iiii iiiiiii
-        ii iiiiii ii iiii
-      </iiii>
-    </iii>
-  i;
+// GPS perdu = inéligibilité silencieuse (audit post-GPS) : le serveur
+// n'offre plus rien si last_seen_at a plus de 2 min, mais l'écran disait
+// toujours « EN LIGNE ». Bandeau rouge dès 90 s sans position fraîche.
+function GpsStaleBanner() {
+  const { currentProfile, currentCourier } = useStore();
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setTick((n) => n + 1), 15000);
+    return () => window.clearInterval(t);
+  }, []);
+  if (currentProfile?.role !== 'courier' || !currentCourier?.online) return null;
+  const updated = currentCourier.positionUpdatedAt ? Date.parse(currentCourier.positionUpdatedAt) : NaN;
+  const ageMs = Number.isFinite(updated) ? Date.now() - updated : Infinity;
+  if (ageMs < 90_000) return null;
+  return (
+    <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
+      <MapPinOff className="w-4 h-4 shrink-0" />
+      <span className="flex-1 text-xs font-semibold leading-snug">
+        ⚠️ GPS perdu : tu es affiché en ligne mais tu ne reçois plus d’offres tant que ta position
+        n’est pas transmise. Vérifie la localisation du téléphone, sors à l’air libre, puis attends
+        le retour du GPS.
+      </span>
+    </div>
+  );
 }
 
-iiiiiiii iiiiiii {
-  iiiii { iiiii, iiiiiiiiiiiiii, iiiiiiiiiiiiii, iiiiii, iiiiiiiii, iiiiiiiii, iiiiiiiiiii, iiiiiiiii, iiiiiiii } = iiiiiiiiii;
-  iiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiii] = iiiiiiii<iiiiiiii | iiii>iiiiii;
-  // iiii iiiÃ©iii ii iiiiiiii iiiiii iÃ©iiii i ii ii iiiiiiiiii
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiii = ii: iiiiiii => {
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiii:iiiiiiiiiii, { iiiiii: i }ii;
+function Shell() {
+  const { state, currentProfile, currentCourier, logout, authReady, loadError, refreshData, gpsStatus, gpsError } = useStore();
+  useDeliveryNotifications();
+  const unreadNotifications = useUnreadNotifications();
+  const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
+  // Menu latéral de l'espace client (écran 5 de la maquette).
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const goClientTab = (t: string) => {
+    setMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: t }));
   };
-  // iiii ii iiÃ©iiiiiiiii iiiiiiii : iiiiiiÃ©i iii iiiiiiiii iii iiiiiiiÃ©ii
-  // iiiii iiiiiiiÃ©i iiii/iiii ii iiiiiiiiiii Ã  ii iiiiiiiii, iiiii iiiiii
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiii<iiiiiiiiiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiii
-    ii => iiiiiiiiiiiiiii && iiiiiiiiiiiiiiii,
-  i;
-  iiiii [iiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii] = iiiiiiiiiii => {
-    iii { iiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iii; }
-    iiiii { iiiiii iiiii; }
-  }i;
-  // iiiiiiiiiiiii iiii : iÃ©iiiiiiiiiiiiii iiiiiiiiii ii iiiii ii
-  // iiiiiiiiiiiiii iii iÃ©iÃ  iiiiiiÃ©i iiiiiiiiiiiiiii iiii, ii iiiiiiiii
-  // iiiiiii ii ii iiiiii iiiiii iii iiiiiiiiiiii iiiii ?iiiiiiii=,
-  // Ã©iÃ©iiiiii iiiii, iiiiiii ii iiiiiii iiiiiiii
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iii => {
-    iii {
-      iiiiii iii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-        ?? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-    } iiiii { iiiiii iiii; }
-  }i;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii?iiii iiii iiiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiiiii?iii]i;
-  iiiiiiiiiiii => {
-    iiiii iiiiii = ii: iiiiii => {
-      iiiii ii = ii ii iiiiiiiiiii<iiiiii>iiiiiiii;
-      ii iiii iiiiiiiiiiiiiiiiiiii;
+  // Page de présentation publique : affichée aux visiteurs non connectés.
+  // L'app installée (PWA/APK) va directement à la connexion, comme avant.
+  const [landingIntent, setLandingIntent] = useState<LandingIntent | null>(null);
+  const [showLanding, setShowLanding] = useState(
+    () => !isStandalone() && !isNativeShell(),
+  );
+  const [recoveryWarning, setRecoveryWarning] = useState(() => {
+    try { return window.sessionStorage.getItem('soutra-recovery-email-warning') === '1'; }
+    catch { return false; }
+  });
+  // Notifications push : réenregistrement silencieux du jeton si
+  // l'autorisation est déjà accordée (renouvellement FCM), et ouverture
+  // directe de la course depuis une notification (lien ?delivery=,
+  // événement natif, message du service worker).
+  const [pendingOpenId, setPendingOpenId] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('delivery')
+        ?? window.sessionStorage.getItem('soutra-open-delivery');
+    } catch { return null; }
+  });
+  useEffect(() => {
+    if (currentProfile?.id) void refreshPushRegistration();
+  }, [currentProfile?.id]);
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      if (id) setPendingOpenId(id);
     };
-    iiiii iiiiiiiiiii = ii: iiiiiiiiiiiii => {
-      iiiii iiii = iiiiii ii { iiii?: iiiiii; iii?: iiiiii } | iiiiiiiii;
-      ii iiiii?iiiii === iiiiiii:iiiiiiiiiiiiii && iiiiiiiii {
-        iiiii ii = iii iiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiii
-          iiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        ii iiii iiiiiiiiiiiiiiiiiiii;
+    const onSwMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: string; url?: string } | undefined;
+      if (data?.type === 'soutra:open-delivery' && data.url) {
+        const id = new URL(data.url, window.location.origin)
+          .searchParams.get('delivery');
+        if (id) setPendingOpenId(id);
       }
     };
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii:iiiiiiiiiiiiii, iiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiii?iiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiii;
-    iiiiii ii => {
-      iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii:iiiiiiiiiiiiii, iiiiiii;
-      iiiiiiiiiiiiiiiiiiiiiii?iiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiii;
+    window.addEventListener('soutra:open-delivery', onOpen);
+    navigator.serviceWorker?.addEventListener('message', onSwMessage);
+    return () => {
+      window.removeEventListener('soutra:open-delivery', onOpen);
+      navigator.serviceWorker?.removeEventListener('message', onSwMessage);
     };
-  }, []i;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii || iiiiiiiiiiiiiiii iiiiii;
-    iiiii iiiii = iiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiiiiii;
-    ii iiiiiii {
-      // iiiiiii : iiÃ©iiii iiiiiii iiiiiiiii/iiiiiiii iii iiii iiiiiiiiiii,
-      // iii iiii ii iÃ©iiii â ii i iiiiiiiii iiiiii : iÃ©iiii + iiiiii
-      iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiiiiiiii ? iiii : iiiiii;
-      iiiiiiiiiiiiiiiiiiiiii;
-      iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii; } iiiii { /i iiii i/ }
-    } iiii {
-      iiii iiiiiiiiiiiii;
+  }, []);
+  useEffect(() => {
+    if (!pendingOpenId || !currentProfile) return;
+    const found = state.deliveries.find((d) => d.id === pendingOpenId);
+    if (found) {
+      // Livreur : l'écran d'offre (accepter/refuser) est dans CourierHome,
+      // pas dans le détail — on y retourne. Client : détail + suivi.
+      setSelectedDelivery(currentProfile.role === 'courier' ? null : found);
+      setPendingOpenId(null);
+      try { window.sessionStorage.removeItem('soutra-open-delivery'); } catch { /* rien */ }
+    } else {
+      void refreshData();
     }
-    // iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  }, [iiiiiiiiiiiii, iiiiiiiiiiiiii?iii, iiiiiiiiiiiiiiii]i;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpenId, currentProfile?.id, state.deliveries]);
 
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii?iiiiiiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiiiiiiiii;
-      iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii; } iiiii { /i iiii i/ }
+  useEffect(() => {
+    if (currentProfile?.recoveryEmail) {
+      setRecoveryWarning(false);
+      try { window.sessionStorage.removeItem('soutra-recovery-email-warning'); } catch { /* rien */ }
     }
-  }, [iiiiiiiiiiiiii?iiiiiiiiiiiiii]i;
+  }, [currentProfile?.recoveryEmail]);
 
-  // iiiiiiiiiiii ii iiiiiii ii iiiii iiiiiii iii iiiii iÃ©iÃ  iiiiiiiÃ©ii
-  ii iiiiiiiiiiii {
-    iiiiii i
-      <iii iiiiiiiii="iiiiiiiiiiii iiiiii iiii iiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii">
-        <iiii iiiii />
-        <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiiii">iiiiiiiiii ii iiiii iiiiiiiâ¦</i>
-      </iii>
-    i;
+  // Restauration de session en cours (retour sur l'app déjà connecté).
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-ink flex flex-col items-center justify-center gap-4">
+        <Logo light />
+        <p className="text-neutral-400 text-sm font-semibold animate-pulse">Chargement de votre session…</p>
+      </div>
+    );
   }
 
-  // Ãiiii ii iiiiiiiiii iiiiiiiii iiiiii iÃ©iiii/iiiiiiii iiiii iiii iiiiii
-  // iiiiiÃ© : Ã©iiii iiiiiiii iiiiiiiii iiii iÃ©iiiii â iiiii, iiiiiiiiiiiii
-  // iiiiiiiii iiiiiiiiiiiiiii iii iiÃ©iiii ii iiiiiiiii ii iii iiiiii iiiiii
-  ii iiiiiiiiiiiiiiii && iiiiiiiiii {
-    iiiiii i
-      <iii iiiiiiiii="iiiiiiiiiiii iiiiii iiii iiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiii iiiiiiiiiii">
-        <iiii iiiii />
-        <iii iiiiiiiii="iiiiiiii/i iiiiii iiiiiiiiiiii/ii iiiiiiiiiii iii iiii iiiiiiii">
-          <iiiiiii iiiiiiiii="iiii iiii iiiiiii iiiiiiiiii" />
-          <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiiii iiiiiii iiii">iiiiiiiiii iiiiiiiiii</ii>
-          <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiii iiiiiiiiiiiiiii">{iiiiiiiii}</i>
-          <iiiiii
-            iiiiiii={ii => iiii iiiiiiiiiiiii}
-            iiiiiiiii="iiiiii iiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii"
+  // Échec du chargement principal (panne réseau/serveur) AVANT tout profil
+  // chargé : écran d'erreur explicite avec réessai — avant, l'utilisateur
+  // retombait silencieusement sur l'écran de connexion ou des listes vides.
+  if (!currentProfile && loadError) {
+    return (
+      <div className="min-h-screen bg-ink flex flex-col items-center justify-center px-6 text-center">
+        <Logo light />
+        <div className="bg-white/5 border border-white/10 rounded-3xl p-6 mt-8 max-w-sm">
+          <WifiOff className="w-10 h-10 mx-auto text-brand" />
+          <h1 className="font-display text-white font-extrabold text-lg mt-3">Chargement impossible</h1>
+          <p className="text-neutral-400 text-sm mt-2 leading-relaxed">{loadError}</p>
+          <button
+            onClick={() => void refreshData()}
+            className="w-full mt-4 bg-brand hover:bg-brand-dark text-white font-bold py-3 rounded-full transition"
           >
-            iÃ©iiiiiii
-          </iiiiii>
-          <iiiiii
-            iiiiiii={ii => { iiii iiiiiiii; iiiiiiiiiiiiiiiiiiiiiiiii; }}
-            iiiiiiiii="iiiiii iiii iiii iiiiiiiiiiiiiiii iiiii:iiiiiiiiii iiiiiii iiiiiiiii"
+            Réessayer
+          </button>
+          <button
+            onClick={() => { void logout(); setSelectedDelivery(null); }}
+            className="w-full mt-2 py-2 text-neutral-400 hover:text-white text-sm font-bold"
           >
-            ii iÃ©iiiiiiiii
-          </iiiiii>
-        </iii>
-      </iii>
-    i;
+            Se déconnecter
+          </button>
+        </div>
+      </div>
+    );
   }
 
-  ii iiiiiiiiiiiiiiiii {
-    ii iiiiiiiiiiiii {
-      iiiiii i
-        <iiiiiiiiiii
-          iiiiiii={iiiiiiii => { iiiiiiiiiiiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiiiiii; }}
+  if (!currentProfile) {
+    if (showLanding) {
+      return (
+        <LandingView
+          onEnter={(intent) => { setLandingIntent(intent); setShowLanding(false); }}
         />
-      i;
+      );
     }
-    iiiiii i
-      <iiiiiiiii
-        iiiiiiiiiii={iiiiiiiiiiiii?iiiii}
-        iiiiiiiiiii={iiiiiiiiiiiii?iiiii}
-        iiiiii={ii => iiiiiiiiiiiiiiiiiiii}
+    return (
+      <LoginView
+        initialMode={landingIntent?.mode}
+        initialRole={landingIntent?.role}
+        onBack={() => setShowLanding(true)}
       />
-    i;
+    );
   }
 
-  iiiii iiiiiiiiiiii = ii: iiiiiiiii => iiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiii = iiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiii === iiiiiiii || iiiiiiiiiiiiiiiiiii === iiiiiiiiii;
-  // iiiiii iiiiiii iiii iiiii iiÃ©Ã©, iiiiiii iii iiiiii iiiiii : iiiiiiii iiiiÃ©i
-  // ii iiiiiii iiii iiiiii iiiii iii iiiiii iiiiiiii, iÃªii ii ii iiiiiiiiii
-  // ii ii iiiii iiiii : iiiiii ii iiiiiii Ã©iiiiÃ© iii iiiiiii
-  iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiiiiiiiiiii =
-    iiiiiiiiiiiiiiiiiii === iiiiiiiii
-    && iiiiiiiiiiiiiii
-    && iiiiiiiiiiiiiiiiiiiiiiiiii
-    && iiiiiiiiii i iiiiiiiii < ii i iiii i iiii;
+  const openDelivery = (d: Delivery) => setSelectedDelivery(d);
+  const usesBottomDock = !selectedDelivery && (currentProfile.role === 'client' || currentProfile.role === 'courier');
+  // Compte livreur tout juste créé, dossier pas encore rempli : parcours guidé.
+  // Un livreur plus ancien garde son espace habituel, même si le chargement
+  // de sa fiche tarde : jamais de dossier écrasé par erreur.
+  const createdMs = Date.parse(currentProfile.createdAt);
+  const courierNeedsOnboarding =
+    currentProfile.role === 'courier'
+    && !currentCourier
+    && Number.isFinite(createdMs)
+    && Date.now() - createdMs < 24 * 3600 * 1000;
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiii">
-      <iii iiiiiiiii="iiiiiiii iiiiiii iiiiiiiii iiiiiiiiiiii iiiiiiiii iiii iiiiiiii">
-        {/i iiiiÃªii Ã©iiiÃ© iiiiiiÃ© ii iâÃ©iiii i ii iiiiii i/}
-        {iiiiiiiiiiiiiiiiiii === iiiiiiii ? i
-          <iiiiii iiiiiiiii="iiiiiiiii iiiiii iiiii iiii iiii iiii iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii">
-            <iiiiii
-              iiii="iiiiii"
-              iiiiiii={ii => iiiiiiiiiiiiiiiii}
-              iiiiiiiiii="iiiiii ii iiii"
-              iiiiiiiii="iiiiiiiiiiiiii"
+  return (
+    <div className="min-h-screen bg-canvas">
+      <div className="max-w-md mx-auto bg-canvas min-h-screen shadow-xl flex flex-col">
+        {/* En-tête épuré inspiré de l’écran 2 du mockup */}
+        {currentProfile.role === 'client' ? (
+          <header className="mk-appbar sticky top-0 z-40 px-4 py-3 flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Ouvrir le menu"
+              className="mk-appbar-icon"
             >
-              <iiii iiiiiiiii="iii iii" />
-            </iiiiii>
-            <iii iiiiiiiii="iiiiiiiiiii">iiiiii<iiii>iiiii</iiii></iii>
-            <iiiiii
-              iiii="iiiiii"
-              iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiii:iiiiiiiiiii, { iiiiii: iiiiiii:iiiiiiiiiiiiii }ii}
-              iiiiiiiiii="iiiiiiiiiiiii"
-              iiiiiiiii="iiiiiiiiiiiiii"
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="mk-wordmark">SOUTRA<span>MOTOR</span></div>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('soutra:client-tab', { detail: 'profil:notifications' }))}
+              aria-label="Notifications"
+              className="mk-appbar-icon"
             >
-              <iiii iiiiiiiii="iii iii" />
-              {iiiiiiiiiiiiiiiiiii > i && <iiii iiiiiiiii="iiiiiiiiiii" />}
-            </iiiiii>
-          </iiiiii>
-        i : i
-        <iiiiii iiiiiiiii="iiiiiiii iiiiiiiiii iiiiiiii iiiiiiiiiiii/ii iiiiii iiii iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii iiiiii iiiii iiii">
-          <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiii">
-            <iii
-              iii="/iiiiiiiiiiiiiiiiii"
-              iii="iiii iiiiiiiiiii"
-              iiiiiiiii="iiii iiii iiiiiiiiiii iiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiii/ii"
+              <Bell className="w-5 h-5" />
+              {unreadNotifications > 0 && <span className="mk-bell-dot" />}
+            </button>
+          </header>
+        ) : (
+        <header className="y-appbar text-white border-b border-white/10 px-3.5 py-3 flex items-center justify-between gap-3 sticky top-0 z-40">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/logo-elephant.webp"
+              alt="Logo SOUTRAMOTOR"
+              className="w-10 h-10 rounded-2xl object-cover shrink-0 ring-2 ring-brand/60"
             />
-            <iii iiiiiiiii="iiiiiii">
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiii[iiii] iiiiiiiiiiiiii iiiiiiiiiiii iiiiiiiiii">
-                iiiiii<iiii iiiiiiiii="iiiiiiiiii">iiiii</iiii>
-              </iii>
-              <iii iiiiiiiii="iiiii[iiii] iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiiii iiiiiiii iiii">
-                {iiiiiiiiiiiiiiiiiii === iiiiiii
-                  ? iiiiiiiiiiiiiiii
-                  : iiiiiiiiiiiiiiiiiii === iiiiiiiii
-                    ? `iiiiii iiiiiii${iiiiiiiiiiiiii ? ` Â· ${iiiiiiiiiiiiiiiiiii}, ${iiiiiiiiiiiiiiiiiii}` : ii}`
-                    : iiiiiii iiiiiii}{i Â· i}{iiiiiiiiiiiiiiiiiii}
-              </iii>
-            </iii>
-          </iii>
-          <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiiii">
-            <iiiiii
-              iiiiiii={ii => iiii iiiiiiiiiiiii}
-              iiiiiiiii="iiiiiiiiiiii iii iii iiiiiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii"
-              iiiii="iiiiiiiiii"
-              iiiiiiiiii="iiiiiiiiii"
+            <div className="min-w-0">
+              <div className="font-display font-extrabold text-[15px] tracking-tight leading-none text-white">
+                SOUTRA<span className="text-brand">MOTOR</span>
+              </div>
+              <div className="text-[11px] font-semibold text-neutral-300 leading-tight truncate mt-1">
+                {currentProfile.role === 'admin'
+                  ? 'Administration'
+                  : currentProfile.role === 'courier'
+                    ? `Espace livreur${currentCourier ? ` · ${currentCourier.zone}, ${currentCourier.city}` : ''}`
+                    : 'Espace client'}{' · '}{currentProfile.name}
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => void refreshData()}
+              className="y-appbar-btn w-9 h-9 rounded-full border flex items-center justify-center transition"
+              title="Actualiser"
+              aria-label="Actualiser"
             >
-              <iiiiiiiii iiiiiiiii="iii iii" />
-            </iiiiii>
-            <iiiiii
-              iiiiiii={ii => { iiii iiiiiiii; iiiiiiiiiiiiiiiiiiiiiiiii; }}
-              iiiiiiiii="iiiiiiiiiiii iii iii iiiiiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii iiiii:iiiiiiiiiiiii"
-              iiiii="ii iÃ©iiiiiiiii"
-              iiiiiiiiii="ii iÃ©iiiiiiiii"
+              <RefreshCw className="w-4 h-4" />
+            </button>
+            <button
+              onClick={() => { void logout(); setSelectedDelivery(null); }}
+              className="y-appbar-btn w-9 h-9 rounded-full border flex items-center justify-center transition hover:!text-red-300"
+              title="Se déconnecter"
+              aria-label="Se déconnecter"
             >
-              <iiiiii iiiiiiiii="iii iii" />
-            </iiiiii>
-          </iii>
-        </iiiiii>
-        i}
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </header>
+        )}
 
-        <iiiiiiiiiiiiiii />
-        <iiiiiiiiiiiiiiiii iiiiiii={iiiiiiiiiiiiiiii i== iiii} iiiiii={ii => iiiiiiiiiiiiiiiiiiiiiiiii} />
-        <iiiiiiiiiiiiii />
+        <ApkUpdateBanner />
+        <GlobalOfferBanner visible={selectedDelivery !== null} onOpen={() => setSelectedDelivery(null)} />
+        <GpsStaleBanner />
 
-        {/i iiiiiii iiÃ©iiii ii iiiiiiiiiiii iiiiiÃ©ii iÃ©iÃ  iiiiiiÃ©ii, iiii
-            iiii iiiiiiiiiiiii i Ã©iiiiÃ©i : iiiiiiiiiiiii ii iiii ii
-            iiii ii iiiiiiii iii iiiiii iÃ©iiiÃ©ii iiii ii iiiiiii i/}
-        {iiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiiii iiiiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-            <iiiiiii iiiiiiiii="iii iii iiiiiiii" />
-            <iiii iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiii">{iiiiiiiii}</iiii>
-            <iiiiii iiiiiii={ii => iiii iiiiiiiiiiiii} iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiiii iiiiiiii">
-              iÃ©iiiiiii
-            </iiiiii>
-          </iii>
-        i}
+        {/* Bandeau d'échec de rechargement (données déjà affichées, mais
+            leur actualisation a échoué) : l'utilisateur le voit au
+            lieu de regarder des listes périmées sans le savoir. */}
+        {loadError && (
+          <div className="bg-red-600 text-white px-4 py-2.5 flex items-center gap-2">
+            <WifiOff className="w-4 h-4 shrink-0" />
+            <span className="flex-1 text-xs font-semibold leading-snug">{loadError}</span>
+            <button onClick={() => void refreshData()} className="text-xs font-extrabold underline shrink-0">
+              Réessayer
+            </button>
+          </div>
+        )}
 
-        <iiiiiiiiiiiiiiiiiiii />
+        <PasswordRecoveryForm />
 
-        {iiiiiiiiiiiiiii && iiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-            <iiii iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiii">
-              â ï¸ iiiii iiiiii ii iÃ©iiiÃ©iiiiii iâiii iiiiiiiiiÃ© iii iii iiiiiii iiiiiiiii iiii
-              iÃ©iiiiiÃ© ii iii iiiiii : ii iiiiiii ii iiiiii iâiiiiiiiÃ© iiiiÃ¨i ii iiiiiii ii ii
-              iiiiiii iii iii ii iiiii iiiiii iiii iiiiiiiiiii ii iiii Ãªiii iiiiiÃ©ii
-            </iiii>
-            <iiiiii
-              iiiiiii={ii => {
-                iiiiiiiiiiiiiiiiiiiiiiiii;
-                iii { iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii; } iiiii { /i iiii i/ }
+        {recoveryWarning && currentProfile && !currentProfile.recoveryEmail && (
+          <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
+            <span className="flex-1 text-xs font-semibold leading-snug">
+              ⚠️ Aucun e-mail de récupération n’est enregistré sur ton compte. Ajoute-le dans
+              Sécurité de ton compte : il servira de preuve d’identité auprès du support si tu
+              oublies ton mot de passe (aucun lien automatique ne peut être envoyé).
+            </span>
+            <button
+              onClick={() => {
+                setRecoveryWarning(false);
+                try { window.sessionStorage.removeItem('soutra-recovery-email-warning'); } catch { /* rien */ }
               }}
-              iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiiii iiiiiiii"
+              className="text-xs font-extrabold underline shrink-0"
             >
-              iâii iiiiiii
-            </iiiiii>
-          </iii>
-        i}
+              J’ai compris
+            </button>
+          </div>
+        )}
 
-        {/i iii iiiiiÃ©/iiiiiiiiiiii iiiii iii ii iiiiiii iii ii iiiii ii ii
-            iiiiii : iiiii iiiii iiiiiiÃ©i iiiiiiiiii, iiiiii Â« ii iiiiiiii
-            iii â Â» Ã  iiiii ii iÃ©iiii ii iii iiiiiii iiii iiii ii iiiiiii
-            Â« ii iiiiiiii iii Â» ii iiiiiiii iiiiiiii i/}
-        {iiiiiiiiiiiiiiiiiii === iiiiiiiii && iiiiiiiiii === iiiiiiii || iiiiiiiii === iiiiiiiiiiiiii &&
-          iiiiiiiiiiiiiii?iiiiiii || iiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiiiiii === iiiiiiiiiiiiiiiii && [iiiiiiiiii, iiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiiii]iiiiiiiiiiiiiiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-            <iiiiiiiii iiiiiiiii="iii iii iiiiiiii" />
-            <iiii iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiii">
-              {iiiiiiii ?? iiiiiiiii iii iiiiiiiiiiii : ii ii iiÃ§iii iii iii iiiiii iiiiiii ii ii iiiiii ii iiii iii ii iiiiiiiiii}
-            </iiii>
-          </iii>
-        i}
+        {/* GPS refusé/indisponible alors que le livreur est en ligne ou en
+            course : cause vraie affichée (gpsError), jamais « Ma position
+            GPS ✓ » à tort. Le détail et les actions sont dans le panneau
+            « Ma position GPS » de l'espace livreur. */}
+        {currentProfile.role === 'courier' && (gpsStatus === 'denied' || gpsStatus === 'unavailable') &&
+          (currentCourier?.online || state.deliveries.some((d) => d.courierId === currentProfile.id && ['acceptee', 'recuperee', 'en_route', 'a_restituer'].includes(d.status))) && (
+          <div className="bg-amber-500 text-white px-4 py-2.5 flex items-center gap-2">
+            <MapPinOff className="w-4 h-4 shrink-0" />
+            <span className="flex-1 text-xs font-semibold leading-snug">
+              {gpsError ?? 'Position GPS indisponible : tu ne reçois pas les offres proches et le client ne voit pas ta position.'}
+            </span>
+          </div>
+        )}
 
-        {/i iiiiiii i/}
-        <iiii iiiiiiiii="iiiiii iiii iiii">
-          {iiiiiiiiiiiiiiii ? i
-            <iiiiiiiiiiiiii iiiiiiiiii={iiiiiiiiiiiiiiiiiii} iiii={ii => iiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiiii={iiiiiiiiiiii} />
-          i : iiiiiiiiiiiiiiiiiii === iiiiiii ? i
-            <iiiiiiiii />
-          i : iiiiiiiiiiiiiiiiiii === iiiiiiiii ? i
-            iiiiiiiiiiiiiiiiiiiiii ? <iiiiiiiiiiiiiiiii /> : <iiiiiiiiiii iiiiiiiiiiii={iiiiiiiiiiii} />
-          i : i
-            <iiiiiiiiii iiiiiiiiiiii={iiiiiiiiiiii} />
-          i}
-        </iiii>
+        {/* Contenu */}
+        <main className="flex-1 px-4 py-4">
+          {selectedDelivery ? (
+            <DeliveryDetail deliveryId={selectedDelivery.id} back={() => setSelectedDelivery(null)} openDelivery={openDelivery} />
+          ) : currentProfile.role === 'admin' ? (
+            <AdminHome />
+          ) : currentProfile.role === 'courier' ? (
+            courierNeedsOnboarding ? <CourierOnboarding /> : <CourierHome openDelivery={openDelivery} />
+          ) : (
+            <ClientHome openDelivery={openDelivery} />
+          )}
+        </main>
 
-        {/i iiii iiiÃ©iii iiiiii iÃ©iiii i ii ii iiiiiiiii i/}
-        {iiiiiiiiiiiiiiiiiii === iiiiiiii && iiiiiiii && i
-          <iii iiiiiiiii="iiiii iiiiiii iiii iiiiiiii/ii iiii iiiiiiiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiii}>
-            <iii iiiiiiiii="iiiiiiii iiiiiiii" iiiiiii={iii => iiiiiiiiiiiiiiiiiii}>
-              <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii iiii">
-                <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiii">
-                  {iiiiiiiiiiiiiiiiiiiiiiii ? i
-                    <iii iii={iiiiiiiiiiiiiiiiiiiiiiii} iii={`iiiii ii ${iiiiiiiiiiiiiiiiiii}`} iiiiiiiii="iiiiiiiii iiiiiiiiiiii" />
-                  i : i
-                  <iii iiiiiiiii="iiiiiiiii">
-                    {iiiiiiiiiiiiiiiiiiii || iiiiiiiiiii/\i+/iiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiii => i[i]?iiiiiiiiiiiiii ?? iiiiiiiiiiii}
-                  </iii>
-                  i}
-                  <iii iiiiiiiii="iiiiiii">
-                    <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiii[iiii] iiiiiiii">{iiiiiiiiiiiiiiiiiii}</iii>
-                    <iiii iiiiiiiii="iiiiii iiii">â iiiiii iii</iiii>
-                  </iii>
-                </iii>
-                <iiiiii iiii="iiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiii} iiiiiiiiii="iiiiii ii iiii" iiiiiiiii="iiiiiiiiiiiiii">
-                  <i iiiiiiiii="iii iii" />
-                </iiiiii>
-              </iii>
+        {/* Menu latéral client (écran 5 de la maquette) */}
+        {currentProfile.role === 'client' && menuOpen && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex justify-end" onClick={() => setMenuOpen(false)}>
+            <div className="mk-sheet relative" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3 min-w-0">
+                  {currentProfile.avatarUrl ? (
+                    <img src={currentProfile.avatarUrl} alt={`Photo de ${currentProfile.name}`} className="mk-avatar object-cover" />
+                  ) : (
+                  <div className="mk-avatar">
+                    {(currentProfile.name || 'S').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('')}
+                  </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-display font-extrabold text-ink text-[15px] truncate">{currentProfile.name}</div>
+                    <span className="mk-vip mt-1">★ Client VIP</span>
+                  </div>
+                </div>
+                <button type="button" onClick={() => setMenuOpen(false)} aria-label="Fermer le menu" className="mk-appbar-icon">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
 
-              <iii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiii}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiiiiiiiiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  iii iiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiii:iiiiiiiiii}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiiiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  iii iiiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiii:iiiiiiiiiiiiiii}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  iiiiiiiiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiii:iiiiiiiiiiii}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiiiiiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  iiiiiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii" iiiiiii={ii => { iiiiiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiii; }}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  Ã iiiiii ii iiiiiiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii
-                  iiii="iiiiii"
-                  iiiiiiiii="iiiiiiiiiiii"
-                  iiiiiii={ii => {
-                    iiiiiiiiiiiiiiiiii;
-                    iiiii iii = iiiiii://iiiiiiiiiiiiiiiiiiii;
-                    iii {
-                      ii iiiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiiii{ iiiii: iiiiiiiiiiiii, iiii: iiiiiiiiiiii â iiiiiiiii iiii iiiiii ii iÃ´ii iâiiiiiii, iii }iiiiiiiiii => {}i;
-                      iiii iiii iiiiiiiiiiiiiiiiiii?iiiiiiiiiiiiiii;
-                    } iiiii { /i iiii i/ }
+              <div>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('mes-livraisons')}>
+                  <span className="mk-menu-item-icon"><PackageIcon className="w-[18px] h-[18px]" /></span>
+                  Mes courses
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil:adresses')}>
+                  <span className="mk-menu-item-icon"><MapPin className="w-[18px] h-[18px]" /></span>
+                  Mes adresses
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil:notifications')}>
+                  <span className="mk-menu-item-icon"><Bell className="w-[18px] h-[18px]" /></span>
+                  Notifications
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => goClientTab('profil:assistance')}>
+                  <span className="mk-menu-item-icon"><LifeBuoy className="w-[18px] h-[18px]" /></span>
+                  Assistance
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item" onClick={() => { setMenuOpen(false); setAboutOpen(true); }}>
+                  <span className="mk-menu-item-icon"><Info className="w-[18px] h-[18px]" /></span>
+                  À propos de SOUTRAMOTOR
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button
+                  type="button"
+                  className="mk-menu-item"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    const url = 'https://www.soutramotor.com';
+                    try {
+                      if (navigator.share) void navigator.share({ title: 'SOUTRAMOTOR', text: 'SOUTRAMOTOR — Livraison moto rapide en Côte d’Ivoire', url }).catch(() => {});
+                      else void navigator.clipboard?.writeText(url);
+                    } catch { /* rien */ }
                   }}
                 >
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii"><iiiiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  iiiiiiii iâiiiiiiiiiii
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-                </iiiiii>
-                <iiiiii iiii="iiiiii" iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiii" iiiiiii={ii => { iiiiiiiiiiiiiiiiii; iiii iiiiiiii; iiiiiiiiiiiiiiiiiiiiiiiii; }}>
-                  <iiii iiiiiiiii="iiiiiiiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiii"><iiiiii iiiiiiiii="ii[iiii] ii[iiii]" /></iiii>
-                  ii iÃ©iiiiiiiii
-                </iiiiii>
-              </iii>
+                  <span className="mk-menu-item-icon"><Share2 className="w-[18px] h-[18px]" /></span>
+                  Partager l’application
+                  <ChevronRight className="w-4 h-4 ml-auto text-neutral-300" />
+                </button>
+                <button type="button" className="mk-menu-item !text-red-600" onClick={() => { setMenuOpen(false); void logout(); setSelectedDelivery(null); }}>
+                  <span className="mk-menu-item-icon !bg-red-50 !text-red-600"><LogOut className="w-[18px] h-[18px]" /></span>
+                  Se déconnecter
+                </button>
+              </div>
 
-              <iii iiiiiiiii="iiiiiiiiiiiiii">
-                <iii iii="/iiiiiiiiiiiiiiiiii" iii="iiiiiiiiiii" />
-                <i>iiiiiiiiiii</i>
-                <i>iiiiiiii Ã  iii iÃ´iÃ©i i</i>
-              </iii>
-            </iii>
-          </iii>
-        i}
+              <div className="mk-menu-footer">
+                <img src="/logo-elephant.webp" alt="SOUTRAMOTOR" />
+                <b>SOUTRAMOTOR</b>
+                <p>Toujours à vos côtés !</p>
+              </div>
+            </div>
+          </div>
+        )}
 
-        {iiiiiiiii && i
-          <iii iiiiiiiii="iiiii iiiiiii iiii iiiiiiii/ii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiii}>
-            <iii iiiiiiiii="iiiiiiii iiiiiiiiiii iii iiiiiiii iiiiii iiiiiiiiii" iiiiiii={iii => iiiiiiiiiiiiiiiiiii}>
-              <iii iii="/iiiiiiiiiiiiiiiiii" iii="iiiiiiiiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiii" />
-              <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiii iiii">iiiiiiiiiii</ii>
-              <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iiiiiiiiiiiiiii iiii">
-                iiiiiiiii iiii iiiiii, iÃ©iiiiiÃ©i ii iiiiiii ii iÃ´ii iâiiiiii : iiiiiii, iiiiiÃ©, iiiiiiiiiiii, iii iiiii, iiiiiii, iiiiii
-                i % ii iiiiiiiiii iiii iii iiiiiiii, iiiiiiiiii Ã  i iii i/iiiii
-              </i>
-              <iiiiii iiii="iiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiiiii} iiiiiiiii="iiiiii iiii">
-                iiiiii
-              </iiiiii>
-            </iii>
-          </iii>
-        i}
+        {aboutOpen && (
+          <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center px-6" onClick={() => setAboutOpen(false)}>
+            <div className="bg-white rounded-3xl p-5 max-w-sm w-full shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <img src="/logo-elephant.webp" alt="SOUTRAMOTOR" className="w-16 h-16 rounded-full object-cover mx-auto shadow-lg" />
+              <h3 className="font-display font-extrabold text-ink text-center mt-3">SOUTRAMOTOR</h3>
+              <p className="text-xs text-neutral-600 text-center leading-relaxed mt-2">
+                Livraison moto rapide, sécurisée et partout en Côte d’Ivoire : Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo, Daloa.
+                0 % de commission pour les livreurs, abonnement à 2 000 F/mois.
+              </p>
+              <button type="button" onClick={() => setAboutOpen(false)} className="mk-cta mt-4">
+                Fermer
+              </button>
+            </div>
+          </div>
+        )}
 
-        <iiiiii iiiiiiiii={`iiii iiii ${iiiiiiiiiiiiii ? iiiiiii : iiiiii}`}>
-          <iiiiiiiiiiiiiiiii />
-          <i iiiiiiiii="iiiiiiiiiii iiiii[iiii] iiiiiiiiiiiiiiii iiii">
-            iiiiiiiiiii â iiiiiiiii iiii Ã  iiiiiii, iiiiiÃ©, iiiiiiiiiiii, iii iiiii, iiiiiii ii iiiiii
-            iiiiiiiiii iiiiiii i iii i/iiii, i % ii iiiiiiiiiii
-          </i>
-        </iiiiii>
-      </iii>
-    </iii>
-  i;
+        <footer className={`px-4 pt-1 ${usesBottomDock ? 'pb-24' : 'pb-6'}`}>
+          <InstallAppSection />
+          <p className="text-center text-[11px] text-neutral-400 mt-4">
+            SOUTRAMOTOR — Livraison moto à Abidjan, Bouaké, Yamoussoukro, San Pedro, Korhogo et Daloa.
+            Abonnement livreur 2 000 F/mois, 0 % de commission.
+          </p>
+        </footer>
+      </div>
+    </div>
+  );
 }
 
-iiiiii iiiiiii iiiiiiii iiiii {
-  // iiii ii iiiiiiiiiiii iiiiiiÃ©i : iiiiiiiÃ© ii iiiii ii ii iiiiiiiii,
-  // iiii iiiiiiiÃ© ii iiiiiiiiii iiiiii iiiiii iiÃ©iiiiii, iiii iiiiiiÃ©ii
-  iiiiiiiiiiii => {
-    iiiii iii = iiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiii iiiiiiiiiiiiiiiiiiiiiiii;
-  }, []i;
-  ii iiiiiiiiiiiiiiiiiiiiiii iiiiii <iiiiiiiiiiiiiiiiiii />;
-  // iiii iiiiiiii ii iiiii iiiiiiiiiii iiii iii : /iiiii/<iiiii>, iiii iiiiiii
-  // iiii iiiiiiiii iii ii iiiii : iii iiiiÃ©ii iiiiiiii ii ii iii
-  // iiiiiiiiiiiiiiiiiii, iiiiiiiiiii iiiiiÃ©i Ã  iiiii iiiiiiiiii
-  iiiii iiiiiiiiii =
-    iiiiii iiiiii i== iiiiiiiiiii
-      ? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii/^\/iiiii\/i[iiiiiiiiiii]{ii,}i$/i
-      : iiii;
-  ii iiiiiiiiiiii iiiiii <iiiiiiiiiiiiii iiiii={iiiiiiiiii[i]} />;
-  iiiiii i
-    <iiiiiiiiiiiii>
-      <iiiii />
-    </iiiiiiiiiiiii>
-  i;
+export default function App() {
+  // Lien de localisation partagée : conservé le temps de la connexion,
+  // puis appliqué au formulaire client (point prérempli, prix calculé).
+  useEffect(() => {
+    const loc = sharedLocationFromUrl();
+    if (loc) stashSharedLocation(loc);
+  }, []);
+  if (!isSupabaseConfigured) return <ConfigMissingScreen />;
+  // Page publique de suivi partageable (lot V4) : /suivi/<token>, sans compte.
+  // Elle n'utilise pas le Store : ses données viennent de la RPC
+  // get_public_tracking, strictement limitée à cette livraison.
+  const trackMatch =
+    typeof window !== 'undefined'
+      ? window.location.pathname.match(/^\/suivi\/([A-Za-z0-9_-]{16,})$/)
+      : null;
+  if (trackMatch) return <PublicTracking token={trackMatch[1]} />;
+  return (
+    <StoreProvider>
+      <Shell />
+    </StoreProvider>
+  );
 }
