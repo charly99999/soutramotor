@@ -1,2419 +1,2417 @@
-iiiiii { iiiiiiiii, iiiiiii, iiiiii, iiiiiiii } iiii iiiiiii;
-iiiiii {
-  iiiiiiiiii, iiiiiiii, iiiiii, iiiiiiiiiiii, iiiiiiiiiiii, iiiii, iiiiiiiii, iiiiiii, iii ii iiiiiii,
-  iiiiiiiiii, iiiii, iiii, iiiii, iiiiii, iiiiiii, iii,
-} iiii iiiiiiiiiiiiii;
-iiiiii {
-  iiiiiiii, iiiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiii,
-  iiiiiiiiiiiiii, iiiiiiiiiii, iiiiiii, iiiiiiiiii, iiiiiiiiiiiiii,
-} iiii iii/iiiiii;
-iiiiii iiii { iiiiiiii, iiiiiiiiiiiii, iiiiii } iiii iii/iiiiii;
-iiiiii { iiiiiiiiiiiiiiiiii } iiii iii/iiiiii;
-iiiiii { iiiiiiiiiiiii, iiiiii } iiii iii/iiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiiiiiiiiiiii } iiii iii/iii/iiii;
-iiiiii { iiiiiiiiii ii iiiiiiiiiiiiiiiiii } iiii iii/iii/iiiiiiiii;
-iiiiii iiii { iiiiiiiiiiii } iiii iii/iii/iiiiiiiii;
-iiiiii iiiiiii iiii iii/iiiiiiiiii/iiiiiiii;
-iiiiii {
-  iiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiiii,
-  iiiiiiiiii, iiiii, iiiiiiiiiii, iiiiiiiiiiiiiiiiiiiii, iiiiiiiiiii,
-} iiii iii/iiiiiiiiii/iii;
-iiiiii { iiiiiiiiiiiiiii, iiiiiiiiiiiiiiii } iiii iii/iiiiii;
-iiiiii { iiiiiiiiiiiiiii } iiii iii/iii/iiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiiiii } iiii iii/iii/iiiiiiiiii;
-iiiiii { iiiiiiiiiiiiiiiiiii } iiii iii/iii/iiiiiii;
-iiiiii { iiiiiiiiiiiiii } iiii iii/iii/iiiiiiiiiiiiii;
-iiiiii { iiiiiiiiiiiiii } iiii iii/iii/iiiiiiiiiiii;
-iiiiii {
-  iiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiii, iiii iiiiiiiiii,
-} iiii iii/iii/iiiii;
-iiiiii {
-  iiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiii,
-} iiii iii/iii/iiiiiiiiiiii;
-iiiiii iiiiiiiiiiiiiiiiii iiii iii/iiiiiiiiii/iiiiiiiiiiiiiiiiiii;
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BadgeCheck, Banknote, Camera, CheckCircle2, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
+  Navigation, Pause, Play, Truck, Wallet, XCircle, Zap,
+} from 'lucide-react';
+import {
+  useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive,
+  isStalePending, isThisMonth, isToday, isThisWeek, subscriptionOf,
+} from '../store';
+import type { Delivery, DeliveryOffer, LatLng } from '../types';
+import { SUBSCRIPTION_PRICE } from '../types';
+import { ABIDJAN_AREAS, CITIES } from '../data';
+import { FALLBACK_URBAN_SPEED_KMH, haversineKm, isPickupInCourierZone, nearestArea, trafficCoefficient } from '../lib/geo';
+import { routeOrder as dispatchRouteOrder } from '../lib/dispatch';
+import type { DispatchStop } from '../lib/dispatch';
+import MapView from '../components/MapView';
+import {
+  AccountSecurity, AddressLine, CourierVerificationBadge, EmptyState, RefreshButton,
+  SpeedBadge, Stars, StatusBadge, SupportWhatsAppButton, withTimeout,
+} from '../components/ui';
+import { isPositionStale, positionAgeLabel } from '../store';
+import { requireSupabase } from '../lib/supabase';
+import { uploadCourierDocument } from '../lib/documents';
+import { streetLabelForPoint } from '../lib/places';
+import { buildShareLink } from '../lib/shareLocation';
+import { formatAccuracy } from '../lib/geolocation';
+import {
+  currentPushPermission, enablePushNotifications, type PushStatus,
+} from '../lib/push';
+import {
+  arreterSonnerieOffre, demarrerSonnerieOffre, installerReveilAudio, reveillerAudio,
+} from '../lib/notifSonore';
+import NotificationCenter from '../components/NotificationCenter';
 
-// âââ iiiiiiiiiii iiiiiii ââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Inscription livreur ──────────────────────────────────────────────────────
 
-iiiiii iiiiiiii iiiiiiiiiiiiiiiiii: iiii, ii: iiii: iiiiiii => iiii, iiiiiii?: iiii: iiiiiii => iiiii {
-  ii iiiiiiiiiiiiiiiiiiiiiiiiiiiii/iii {
-    iiiiiii?iiiiiiiiii iii iiiii iiiiii ii iii iiiiii ii ii ii iiÃ¨iiiiii;
-    iiiiii;
+export function fileToDataUrl(file: File, cb: (url: string) => void, onError?: (msg: string) => void) {
+  if (!file.type.startsWith('image/')) {
+    onError?.('Choisis une image (photo de ton visage ou de ta pièce).');
+    return;
   }
-  ii iiiiiiiiii > i i iiii i iiiii {
-    iiiiiii?iiiiiiii iiii iiiiii ii ii iiiiiiii : iiiiiiii ii iiiii ii iiiiiiÃ© iiiiiii iiii iÃ©iiiiiiiii;
-    iiiiii;
+  if (file.size > 8 * 1024 * 1024) {
+    onError?.('Image trop lourde (8 Mo maximum) : reprends la photo en qualité normale puis réessaie.');
+    return;
   }
-  iiiii iiiiii = iii iiiiiiiiiiii;
-  iiiiiiiiiiiii = ii => {
-    iiiii iii = iiiiiiiiiiiiiiiiiiiii;
-    // iiiiiiiiiii iiiii iiiii : iii iiiii ii iÃ©iÃ©iiiii iiiii iiiiiiiiii ii,
-    // Ãi iiiiii ii iiiiiii iiiiiii Ã©iiiiii iiiiiiiiiiiiiiii iii iiiiiii
-    // iiiiiiiiiiiiÃ©i Ã  iiii ii iii, iiii i,ii : iiiiiii, iiiiiiii iii
-    iiiii iii = iii iiiiiii;
-    iiiiiiiiii = ii => {
-      iii {
-        iiiii iiiii = iiiiiiiiii, iiii / iiiiiiiiiiiiiiiiii, iiiiiiiiiiii;
-        ii iiiiii >= i && iiiiiiiiii < iiiiiiii { iiiiiii; iiiiii; }
-        iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        iiiiiiiiiiii = iiiiiiiiiiiiiiiiiiii i iiiiii;
-        iiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiii i iiiiii;
-        iiiii iii = iiiiiiiiiiiiiiiiiiiiiii;
-        ii iiiiii { iiiiiii; iiiiii; }
-        iiiiiiiiiiiiiiiii, i, i, iiiiiiiiiiii, iiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiiiiiiii/iiiii, iiiiii;
-      } iiiii { iiiiiii; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const raw = String(reader.result);
+    // Compression avant envoi : une photo de téléphone brute (plusieurs Mo,
+    // ×3 images en base64) faisait échouer l'enregistrement sur mobile.
+    // Redimensionnée à 1600 px max, JPEG 0,85 : lisible, ~200-500 Ko.
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
+        if (scale >= 1 && raw.length < 900_000) { cb(raw); return; }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) { cb(raw); return; }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        cb(canvas.toDataURL('image/jpeg', 0.85));
+      } catch { cb(raw); }
     };
-    iiiiiiiiiii = ii => iiiiiii;
-    iiiiiii = iii;
+    img.onerror = () => cb(raw);
+    img.src = raw;
   };
-  iiiiiiiiiiiiii = ii => iiiiiii?iiiii iiiii iâi iii ii Ãªiii iii : iÃ©iiiiiiiii;
-  iiiiiiiiiiiiiiiiiiiiiiiiii;
+  reader.onerror = () => onError?.('La photo n’a pas pu être lue : réessaie.');
+  reader.readAsDataURL(file);
 }
 
-/ii iiiii ii iiiiii iiiiÃ©i iii ii, iiiiiiiiÃ©i iiii Ãªiii iiiiiiÃ©i ii iiiiiii i/
-iiiii iiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii: iiiii: iiiiiii<iiiiii> {
-  ii iiiiiiiiiiiiiiiiiiiiiiiiiiiii/iii iiiii iii iiiiiiiiiiiiii iii iiiiiiii;
-  ii iiiiiiiiii > i i iiii i iiiii iiiii iii iiiiiiiiiiii iiii iiiiii ii ii iiiiiiiiiii;
-  iiiii iii = iiiii iii iiiiiii<iiiiii>iiiiiiiii, iiiiiii => {
-    iiiii iiiiii = iii iiiiiiiiiiii;
-    iiiiiiiiiiiii = ii => iiiiiiiiiiiiiiiiiiiiiiiiiiii || iiii;
-    iiiiiiiiiiiiii = ii => iiiiiiiiii iiiiiiiiiiiiii ii iâiiiii iiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiii;
-  }i;
-  iiiii iii = iiiii iii iiiiiii<iiiiiiiiiiiiiiii>iiiiiiiii, iiiiiii => {
-    iiiii iiiii = iii iiiiiii;
-    iiiiiiiiiiii = ii => iiiiiiiiiiiiii;
-    iiiiiiiiiiiii = ii => iiiiiiiiii iiiiiiiiiiii iiiiiiiiii iiiiiii iii iiiii iiiiiiiii;
-    iiiiiiiii = iii;
-  }i;
-  iiiii iiii = iii;
-  iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiiiiiiiiii = iiii; iiiiiiiiiiiii = iiii;
-  iiiii iii = iiiiiiiiiiiiiiiiiiiiiii;
-  ii iiiiii iiiii iii iiiiiiiiiiiiiii iiiii iiiiiiiiiiii iii ii iÃ©iÃ©iiiiiiii;
-  iiiii iiii = iiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii;
-  iiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiii i iiiii / i, iiiiiiiiiiiiiiiiii i iiiii / i, iiii, iiii, i, i, iiii, iiiii;
-  iiiii iii = iiiiiiiiiiiiiiiiiiiiiii/iiiii, iiiii;
-  ii iiiiiiiiiii > iiiiiii iiiii iii iiiiiiiiiiii iiii iiiiii iiiÃ¨i iiiiiiiiiiii iiiiiii iii iiiii iiiiiiii;
-  iiiiii iii;
+/** Photo de profil carrée 320 px, compressée pour être affichée au client. */
+async function fileToCourierAvatarDataUrl(file: File): Promise<string> {
+  if (!file.type.startsWith('image/')) throw new Error('Choisis une image.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Image trop lourde (8 Mo maximum).');
+  const raw = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Lecture de l’image impossible.'));
+    reader.readAsDataURL(file);
+  });
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('Image illisible. Choisis une autre photo.'));
+    image.src = raw;
+  });
+  const size = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = size; canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Retouche image indisponible sur ce téléphone.');
+  const side = Math.min(img.naturalWidth, img.naturalHeight);
+  ctx.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, size, size);
+  const out = canvas.toDataURL('image/jpeg', 0.82);
+  if (out.length > 400000) throw new Error('Photo trop lourde après compression. Choisis une autre image.');
+  return out;
 }
 
-/ii iiiiiiiiiii iiiii iiiii iii iiiiiiiii iiiiiiiiiiiii iiii i/
-iiiiii iiiiiiii iiiiiiiiiiiiiiiiii {
-  iiiiii i
-    <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiii iiiiii iiiiiiiiiiiiiii iiiiiiiiii iiii iiii iiiiiiiiiiiiiii">
-      iiiii iâiiiii, iiiii iiiii ii iiiii iiÃ¨ii iâiiiiiiiÃ© iiiiii ii iiiiii iiii iiiiiiiiii Ã  ii iiiiiiiiiii iiiiiiiii ii iÃ©iiiiiiiiii iâiiiiiiiÃ©, iiiiiiiiii iiii iii iiiiiiiiiii iiiiiiiiiiii ii iii ii iiiii, iâiiiiiiiiiiiiii iiiiiiiiiii iiiiiiii ii iÃ©iiiiiiiiii iii iiiiiiiiiii iÃ¨i iâiiiiii
-    </i>
-  i;
+/** Divulgation avant envoi des documents (transparence IA). */
+export function GeminiDisclosure() {
+  return (
+    <p className="text-[11px] text-neutral-500 bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 leading-relaxed">
+      Avant l’envoi, votre photo et votre pièce d’identité (recto et verso) sont transmises à un prestataire technique de vérification d’identité, uniquement pour une comparaison automatique. En cas de doute, l’administration SOUTRAMOTOR tranche. La vérification est automatique dès l’envoi.
+    </p>
+  );
 }
 
-iiiiii iiiiiiii iiiiiiiiiiiiiiiii {
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiiii } = iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiiii ?? iii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii iiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
+export function CourierRegister() {
+  const { currentProfile, registerCourier } = useStore();
+  const [name, setName] = useState(currentProfile?.name ?? '');
+  const [phone, setPhone] = useState(currentProfile?.phone ?? '');
+  const [plate, setPlate] = useState('');
+  const [city, setCity] = useState('Abidjan');
+  const [zone, setZone] = useState('Cocody');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [idCardUrl, setIdCardUrl] = useState<string | null>(null);
+  const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(null);
+  const [sponsorCode, setSponsorCode] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [saving, setSaving] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  const idBackRef = useRef<HTMLInputElement>(null);
 
-  iiiii iiiii = iiii === iiiiiiiii ? iiiiiiiiiiiii : [iiiiiiiiiiiiii, iiiiiiiiii, iiiiii, iiiiiiiiiiÃ©i, iiÃ©iiiiÃ©iiii];
+  const zones = city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie'];
 
-  iiiii iiiiii = iiiii ii => {
-    ii iiiiiiii iiiiii;
-    ii iiiiiiiiiiiiii iiiiii iiiiiiiiiiiii iii iiiiiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiii iiiiii iiiiiiiiiiiii iiiÃ©ii ii iÃ©iÃ©iiiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiii iiiiii iiiiiiiiiiiâiiiiiiiiiiiiiii ii ii iiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiiÃ©iiiii iâiiiiiiiiiiiiiii ii ii iiii : iiii iiiiii iiiiiiiÃ¨iiiii;
-    // iÃ©iiiiiÃ© iiÃ©iiiiii iiii, ii iÃ©ii iiiii : iiiii iiiiiii iiiiiii â
-    // iiiii ii iiÃ¨ii iiiiiiiiiÃ© iiiiiiiiiiii iiiii ii iiiiiii iiiiiii
-    ii iiiiiiiiiii iiiiii iiiiiiiiiiii iiiii iii iiiiiiiiiii : iiiiii iii iiiii ii iii iiiiii iiii iiiiiiiiiiii;
-    ii iiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiii iii iiiii ii iiiii iiii, iiiiiiâ¦i iiii iiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiiiii ii iiÃ¨ii ii iiiiii iii iiiii ii iiiii iiii iiiiiiiiiiii;
-    iiiiiiiiiiii; iiiiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      // iii iiiiii iiiiiii iiiiiii iiii iiiiiiii iiiiÃ© : ii iiii ii iiÃ§iii
-      // iiiii iiii iiiiÃ©i ii iiiiiii Ã©iiiii, ii iiiii iiiiiii iiiiii iiii iii
-      // iiiiiiiiiiiii iiiii iiiiiiiii
-      iiiiiiiiiiiiiiii iii iiiiiiâ¦ii;
-      iiiii [iiiiiiiiiii, iiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiii iiiiiiiiiiii[
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiii,
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiii,
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiii,
-      ]i;
-      iiiii iiiiii = iiiii iiiiiiiiiiiiiiii{
-        iiii, iiiii, iiiii: iiiiiiiiiiiiiiiiiii, iiii, iiii,
-        iiiiiiii: iiiiiiiiiii ?? iiiiiiii,
-        iiiiiiiii: iiiiiiiiiiii ?? iiiiiiiii,
-        iiiiiiiiiiiii: iiiiiiiiiiiiiiii ?? iiiiiiiiiiiii,
-        iiiiiiiiiiii: iiiiiiiiiiiiiiiiii || iiiiiiiii,
-      }i;
-      ii iiiiiiiiiiiiii === iiiiiiii iiiiiiiiiiiiiiiiiiiiiii ?? iiâiiiiiiiiiiiiii i Ã©iiiiÃ©i iÃ©iiiiiiiii;
-      iiii ii iiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-    } iiiii {
-      iiiiiiiiiiiâiiiiiiiiiiiiii i Ã©iiiiÃ© iiiiiiÃ¨ii ii iiiiiiiiiii iÃ©iiiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
+  const submit = async () => {
+    if (saving) return;
+    if (!name.trim()) return setError('Ton nom complet est obligatoire.');
+    if (!phone.trim()) return setError('Ton numéro de téléphone est obligatoire.');
+    if (!plate.trim()) return setError('L’immatriculation de la moto est obligatoire.');
+    if (plate.trim().length < 4) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
+    // Sécurité (décision Marc, 12 déc. 2026) : aucun livreur anonyme —
+    // photo ET pièce d'identité obligatoires avant de pouvoir rouler.
+    if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage pour continuer.');
+    if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…) pour continuer.');
+    if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso pour continuer.');
+    setError(''); setNotice('');
+    setSaving(true);
+    try {
+      // Les photos partent d'abord dans l'espace privé : la base ne reçoit
+      // qu'un lien signé. Si l'envoi échoue, on garde l'image locale pour que
+      // l'inscription reste possible.
+      setNotice('Envoi des photos…');
+      const [photoStored, idCardStored, idCardBackStored] = await Promise.all([
+        uploadCourierDocument(photoUrl, 'photo'),
+        uploadCourierDocument(idCardUrl, 'cnie-recto'),
+        uploadCourierDocument(idCardBackUrl, 'cnie-verso'),
+      ]);
+      const result = await registerCourier({
+        name, phone, plate: plate.toUpperCase(), city, zone,
+        photoUrl: photoStored ?? photoUrl,
+        idCardUrl: idCardStored ?? idCardUrl,
+        idCardBackUrl: idCardBackStored ?? idCardBackUrl,
+        referralCode: sponsorCode.trim() || undefined,
+      });
+      if (result.status === 'error') setError(result.message ?? 'L’enregistrement a échoué. Réessaie.');
+      else if (result.message) setNotice(result.message);
+    } catch {
+      setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiii iiiiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-      <ii iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiiiiii iiiiiiii">iiiiiii iiiiiii iiiiiiiiiii</ii>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-        iiiiiiiiii iiiiii : <i iiiiiiiii="iiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} / iiii</i> â i % ii iiiiiiiiii,
-        ii iiiiii iii % ii iiii ii iii iiiiiiiiiii
-      </i>
+  return (
+    <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+      <h2 className="font-display text-xl font-extrabold text-ink">Devenir livreur SOUTRAMOTOR</h2>
+      <p className="text-sm text-neutral-500 mt-1">
+        Abonnement unique : <b className="text-brand">{formatPrice(SUBSCRIPTION_PRICE)} / mois</b> — 0 % de commission,
+        tu gardes 100 % du prix de tes livraisons.
+      </p>
 
-      <iii iiiiiiiii="iiiiiiiii iiii">
-        <iiiii iiiii={iiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iii iiiiiii iii iiiiiiÃ¨iii iiii" iiiiiiiii={iiiiiiii} />
-        <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iÃ©iÃ©iiiii iiiiiiiiii" iiiiiiiii="iii" iiiiiiiii={iiiiiiii} />
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiii">iii iii iiii iiiiiiiiiÃ© iii iiii ii iiiiiiÃ© Ã  ii iiÃ¨ii iâiiiiiiiÃ©i iii iiiÃ©ii ii iÃ©iÃ©iiiii iii iâiiiiiiiiiii ii iii iiiiii : ii ii iiii iii Ãªiii iiiiiÃ© iiii</i>
-        <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iiiiiiiiiiiiiii iiii iiii iiiiiiiiiiiiiii" iiiiiiiii={iiiiiiii} />
-        <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-          <iiiiii iiiii={iiii} iiiiiiii={iii => {
-            iiiii iiii = iiiiiiiiiiiiii;
-            iiiiiiiiiiiii;
-            iiiiiiiiiiii === iiiiiiiii ? iiiiiiiiiiiii[i] : iiiiiiiiiiiiiii;
-          }} iiiiiiiii={iiiiiiii}>
-            {iiiiiiiiiiiiii => <iiiiii iii={iiiiii} iiiii={iiiiii}>{iiiiii}</iiiiii>i}
-          </iiiiii>
-          <iiiiii iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-            {iiiiiiiiiiiii => <iiiiii iii={i} iiiii={i}>{i}</iiiiii>i}
-          </iiiiii>
-        </iii>
+      <div className="space-y-3 mt-5">
+        <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Nom complet (80 caractères max)" className={inputCls} />
+        <input value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} placeholder="Téléphone (WhatsApp)" inputMode="tel" className={inputCls} />
+        <p className="text-[11px] text-neutral-400 -mt-1.5">Ton nom sera enregistré tel quel et comparé à ta pièce d’identité. Ton numéro de téléphone est l’identifiant de ton compte : il ne peut pas être changé ici.</p>
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value)} placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
+        <div className="grid grid-cols-2 gap-3">
+          <select value={city} onChange={(e) => {
+            const next = e.target.value;
+            setCity(next);
+            setZone(next === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville');
+          }} className={inputCls}>
+            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+          <select value={zone} onChange={(e) => setZone(e.target.value)} className={inputCls}>
+            {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+          </select>
+        </div>
 
-        <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-          <iiiiii
-            iiiiiii={ii => iiiiiiiiiiiiiiii?iiiiiiii}
-            iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+        <div className="grid grid-cols-2 gap-3">
+          <button
+            onClick={() => photoRef.current?.click()}
+            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
           >
-            {iiiiiiii ? i
-              <iii iii={iiiiiiii} iii="ii iiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii" />
-            i : i
-              <iiiiii iiiiiiiii="iii iii" />
-            i}
-            <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiii ? iiiiii iiiiiÃ©i âi : iii iiiii iiiiiiiiiiiiii}</iiii>
-          </iiiiii>
-          <iiiiii
-            iiiiiii={ii => iiiiiiiiiiiii?iiiiiiii}
-            iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+            {photoUrl ? (
+              <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" />
+            ) : (
+              <Camera className="w-6 h-6" />
+            )}
+            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
+          </button>
+          <button
+            onClick={() => idRef.current?.click()}
+            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
           >
-            {iiiiiiiii ? i
-              <iii iii={iiiiiiiii} iii="iiÃ¨ii iiiiiiiiiÃ©" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" />
-            i : i
-              <iiiiiiiii iiiiiiiii="iii iii" />
-            i}
-            <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiii ? iiiiii iiiiiÃ© âi : iiiÃ¨ii iiiii iiiiiiiiiiiiii}</iiii>
-          </iiiiii>
-          <iiiiii
-            iiiiiii={ii => iiiiiiiiiiiiiiiii?iiiiiiii}
-            iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+            {idCardUrl ? (
+              <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+            ) : (
+              <FileBadge className="w-6 h-6" />
+            )}
+            <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+          </button>
+          <button
+            onClick={() => idBackRef.current?.click()}
+            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition"
           >
-            {iiiiiiiiiiiii ? i
-              <iii iii={iiiiiiiiiiiii} iii="iiiii ii ii iiÃ¨ii iiiiiiiiiÃ©" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" />
-            i : i
-              <iiiiiiiii iiiiiiiii="iii iii" />
-            i}
-            <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiiiiiii ? iiiiii iiiiiÃ© âi : iiiÃ¨ii iiiii iiiiiiiiiiiii â iiiiiiii ii iiÃ¨iii}</iiii>
-          </iiiiii>
-          <iiiii iii={iiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiii; }} />
-          <iiiii iii={iiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiiii, iiiiiiiii; }} />
-          <iiiii iii={iiiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiiiiiiii, iiiiiiiii; }} />
-        </iii>
-        <iiiiiiiiiiiiiiii />
+            {idCardBackUrl ? (
+              <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+            ) : (
+              <FileBadge className="w-6 h-6" />
+            )}
+            <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+          </button>
+          <input ref={photoRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
+          <input ref={idRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
+          <input ref={idBackRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
+        </div>
+        <GeminiDisclosure />
 
-        <iiiii
-          iiiii={iiiiiiiiiii} iiiiiiiii={ii}
-          iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-          iiiiiiiiiii="iiii iiiiiii iâii iiiii iiiiiii iiiiiiiiiii"
-          iiiiiiiii={iiiiiiii}
+        <input
+          value={sponsorCode} maxLength={40}
+          onChange={(e) => setSponsorCode(e.target.value.toUpperCase())}
+          placeholder="Code parrain d’un autre livreur (optionnel)"
+          className={inputCls}
         />
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiii">
-          ii iiiiiii iâi iiiiiÃ© ? iii iiii iii iiiiiii i iiiii iâiiiiiiiiii iiiii ii iiiiiiiii ii iiiii
-        </i>
-      </iii>
+        <p className="text-[11px] text-neutral-400 -mt-1.5">
+          Un livreur t’a invité ? Son code lui offrira 7 jours d’abonnement quand tu activeras le tien.
+        </p>
+      </div>
 
-      {iiiiii && <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiiii}</i>}
-      {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii iiii">{iiiii}</i>}
-      <iiiiii iiiiiii={ii => iiii iiiiiiii} iiiiiiii={iiiiii} iiiiiiiii="iiiiii iiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiiiii iiiiiiiiii">
-        {iiiiii ? iiiiiiiiiiiiiii ii iÃ©iiiiiiiiii iiiiiiiiiii ii iiiiiâ¦i : iiiÃ©ii iii iiiiii iiiiiiii}
-      </iiiiii>
-    </iii>
-  i;
+      {notice && <p className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-3">{notice}</p>}
+      {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
+      <button onClick={() => void submit()} disabled={saving} className="w-full mt-5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition">
+        {saving ? 'Enregistrement et vérification automatique en cours…' : 'Créer mon compte livreur'}
+      </button>
+    </div>
+  );
 }
 
-// âââ iiiiiÃ©iii ii iiiiiii iiiiiiii iiiiiiiii iiii iiiii/iiÃ¨iii âââââââââââââââ
-// iiiiii ii ii iÃ©ii iiii, iiiii + iiÃ¨ii iiiiiiiiiÃ© iiii iiiiiiiiiiii iiii
-// iiiiiii iii iiiiiiii iÃ©iÃ  iiiiiiii iiii iiiiiiiii iiiiii ii iiiiiiii ii
-// iiiiiÃ©iiii ii ii iiiiiii iii iiiiii ii iiiii iiii iiiii iiiii iii iiiiiiÃ©i
+// ─── Compléter le dossier (comptes existants sans photo/pièce) ───────────────
+// Depuis le 12 déc. 2026, photo + pièce d'identité sont obligatoires pour
+// rouler. Les livreurs déjà inscrits sans documents voient ce parcours de
+// complétion et ne peuvent pas passer en ligne tant qu'il n'est pas terminé.
 
-iiiiiiii iiiiiiiiiiiiiiiiiiiii {
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiiii } = iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiiii ?? iii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii || iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii || iiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiii ?? iiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiiii ?? iiiii;
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiiiiiiii ?? iiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii iiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
+function CompleteCourierDocs() {
+  const { currentCourier, registerCourier } = useStore();
+  const [name, setName] = useState(currentCourier?.name ?? '');
+  const [plate, setPlate] = useState(currentCourier?.plate ?? '');
+  const [city, setCity] = useState(currentCourier?.city || 'Abidjan');
+  const [zone, setZone] = useState(currentCourier?.zone || 'Cocody');
+  const [notice, setNotice] = useState('');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
+  const [idCardUrl, setIdCardUrl] = useState<string | null>(currentCourier?.idCardUrl ?? null);
+  const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(currentCourier?.idCardBackUrl ?? null);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  const idBackRef = useRef<HTMLInputElement>(null);
+  if (!currentCourier) return null;
 
-  iiiii iiiiii = iiiii ii => {
-    ii iiiiiiii iiiiii;
-    ii iiiiiiiiiii iiiiii iiiiiiiiiiii iiiii iii iiiiiiiiiii : iiiiii iii iiiii ii iii iiiiiiiii;
-    ii iiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiii iii iiiii ii iiiii iiii, iiiiiiâ¦iiii;
-    ii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiiiii ii iiÃ¨ii ii iiiiii iii iiiii ii iiiiiiii;
-    ii iiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiiii iii iiiiiii iii iiiiiiiiiii iii iiii iiiiiiÃ© Ã  ii iiÃ¨iiiiii;
-    ii iiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiii < ii iiiiii iiiiiiiiiiiâiiiiiiiiiiiiiii ii ii iiii iii iiiiiiiiiii iiiiiii iiii iiiiii = iiiiiii iiiiiiiiiiiii;
-    ii iiiiiiiiiiiii || iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiii ii iiii iâiiiiiiiÃ© iiii iiiiiiiiiiiiiii;
-    iiiiiiiiiiii; iiiiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      iiiii iiiiii = iiiii iiiiiiiiiiiiiiii{
-        iiii: iiiiiiiiiii, iiiii: iiiiiiiiiiiiiiiiiiii, iiiii: iiiiiiiiiiiiiiiiiiiiiiiiii,
-        iiii, iiii, iiiiiiii, iiiiiiiii, iiiiiiiiiiiii,
-      }i;
-      ii iiiiiiiiiiiiii === iiiiiiii iiiiiiiiiiiiiiiiiiiiiii ?? iiâiiiiiiiiiiiiii i Ã©iiiiÃ©i iÃ©iiiiiiiii;
-      iiii ii iiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-    } iiiii {
-      iiiiiiiiiiiâiiiiiiiiiiiiii i Ã©iiiiÃ© iiiiiiÃ¨ii ii iiiiiiiiiii iÃ©iiiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
+  const submit = async () => {
+    if (saving) return;
+    if (!photoUrl) return setError('Ta photo est obligatoire : ajoute une photo de ton visage.');
+    if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire : ajoute une photo du recto (CNI, permis…).');
+    if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce et ajoute une photo du verso.');
+    if (name.trim().length < 2) return setError('Ton nom complet est obligatoire (il sera comparé à ta pièce).');
+    if (!plate.trim() || plate.trim().length < 4) return setError('L’immatriculation de ta moto est obligatoire (profil sans plaque = dossier incomplet).');
+    if (!city.trim() || !zone.trim()) return setError('Ville et zone d’activité sont obligatoires.');
+    setError(''); setNotice('');
+    setSaving(true);
+    try {
+      const result = await registerCourier({
+        name: name.trim(), phone: currentCourier.phone, plate: plate.trim().toUpperCase(),
+        city, zone, photoUrl, idCardUrl, idCardBackUrl,
+      });
+      if (result.status === 'error') setError(result.message ?? 'L’enregistrement a échoué. Réessaie.');
+      else if (result.message) setNotice(result.message);
+    } catch {
+      setError('L’enregistrement a échoué (problème de connexion). Réessayez.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  iiiiii i
-    <iii iiiiiiiii="iiii iiiiiiiiiii iii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii">
-      <i iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiii iiiiiii">ðªª iiiiiii iiiiiiiii â {iiiiiiiiiiiiiiiiiiii ? iiiiii ii iiÃ¨ii iâiiiiiiiÃ© iiiii + iiiii iiiiiiiiiiiii : iiiiiii, iiiii ii iiÃ¨ii iâiiiiiiiÃ© iiiii + iiiii iiiiiiiiiiiii}</i>
-      <iii iiiiiiiii="iiiiiiiii iiii">
-        <iiiii iiiii={iiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iii iiiiiii iiiiii iii ii iiÃ¨iii"
-          iiiiiiiii="iiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiii iiiiiiii" />
-        <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiii="iiiiiiiiiiiiiii iiii iiiiiiiiiiiii"
-          iiiiiiiii="iiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiii iiiiiiii" />
-        <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-          <iiiiii iiiii={iiii} iiiiiiii={iii => { iiiiiiiiiiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiiiiiii === iiiiiiiii ? iiiiiiiiiiiii[i] : iiiiiiiiiiiiiii; }}
-            iiiiiiiii="iiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiii iiiiiiii">
-            {iiiiiiiiiiiiii => <iiiiii iii={iiiiii} iiiii={iiiiii}>{iiiiii}</iiiiii>i}
-          </iiiiii>
-          <iiiiii iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii}
-            iiiiiiiii="iiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiii iiiiiiii">
-            {iiiii === iiiiiiiii ? iiiiiiiiiiiii : [iiiiiiiiiiiiii, iiiiiiiiii, iiiiii, iiiiiiiiiiÃ©i, iiÃ©iiiiÃ©iiii]iiiiiiiii => <iiiiii iii={i} iiiii={i}>{i}</iiiiii>i}
-          </iiiiii>
-        </iii>
-      </iii>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-        iiii ii iÃ©iiiiiÃ© iii iiiiiii, iiiii iiiiiii iiiiiiiiiii iâiii iiiiiiii
-        iiiiii ii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© : ii iiiiiii iiiiiii iiiiii ii iiiii ii iiiiiiii iii iiiiiiii
-      </i>
-      <iii iiiiiiiii="iiii iiiiiiiiiii iiiii iiii">
-        <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiii?iiiiiiii} iiiiiiiii="iiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii">
-          {iiiiiiii ? <iii iii={iiiiiiii} iii="ii iiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii" /> : <iiiiii iiiiiiiii="iii iii" />}
-          <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiii ? iiiiii iiiiiÃ©i âi : iii iiiii iiiiiiiiiiiiii}</iiii>
-        </iiiiii>
-        <iiiiii iiiiiii={ii => iiiiiiiiiiiii?iiiiiiii} iiiiiiiii="iiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii">
-          {iiiiiiiii ? <iii iii={iiiiiiiii} iii="iiÃ¨ii iiiiiiiiiÃ©" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" /> : <iiiiiiiii iiiiiiiii="iii iii" />}
-          <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiii ? iiiiii iiiiiÃ© âi : iiiÃ¨ii iiiii iiiiiiiiiiiiii}</iiii>
-        </iiiiii>
-        <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiiii?iiiiiiii} iiiiiiiii="iiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiiiii">
-          {iiiiiiiiiiiii ? <iii iii={iiiiiiiiiiiii} iii="iiiii ii ii iiÃ¨ii iiiiiiiiiÃ©" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" /> : <iiiiiiiii iiiiiiiii="iii iii" />}
-          <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiiiiiii ? iiiiii iiiiiÃ© âi : iiiÃ¨ii iiiii iiiiiiiiiiiii â iiiiiiii ii iiÃ¨iii}</iiii>
-        </iiiiii>
-        <iiiii iii={iiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-          iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiii, iiiiiiiii; }} />
-        <iiiii iii={iiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-          iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiiii, iiiiiiiii; }} />
-        <iiiii iii={iiiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-          iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iiiiiiiiiiiiiiii, iiiiiiiii; }} />
-      </iii>
-      <iii iiiiiiiii="iiii"><iiiiiiiiiiiiiiii /></iii>
-      {iiiiii && <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiiii}</i>}
-      {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii iiii">{iiiii}</i>}
-      <iiiiii iiiiiii={ii => iiii iiiiiiii} iiiiiiii={iiiiii} iiiiiiiii="iiiiii iiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii">
-        {iiiiii ? iiiiiiiiiiiiiii ii iÃ©iiiiiiiiii iiiiiiiiiii ii iiiiiâ¦i : iiiiiiii iii iiiiiiii}
-      </iiiiii>
-    </iii>
-  i;
+  return (
+    <div className="mt-3 rounded-3xl p-4 bg-red-50 border border-red-200 shadow-card">
+      <p className="font-display font-extrabold text-red-800 text-sm">🪪 Dossier incomplet — {currentCourier.plate ? 'photo et pièce d’identité recto + verso obligatoires' : 'plaque, photo et pièce d’identité recto + verso obligatoires'}</p>
+      <div className="space-y-2 mt-3">
+        <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Nom complet (comme sur ta pièce)"
+          className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white" />
+        <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())} placeholder="Immatriculation moto (obligatoire)"
+          className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white" />
+        <div className="grid grid-cols-2 gap-2">
+          <select value={city} onChange={(e) => { setCity(e.target.value); setZone(e.target.value === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville'); }}
+            className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white">
+            {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+          <select value={zone} onChange={(e) => setZone(e.target.value)}
+            className="w-full border border-red-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink text-sm bg-white">
+            {(city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie']).map((z) => <option key={z} value={z}>{z}</option>)}
+          </select>
+        </div>
+      </div>
+      <p className="text-xs text-red-700 mt-1.5 leading-relaxed">
+        Pour la sécurité des clients, aucun livreur SOUTRAMOTOR n’est anonyme.
+        Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
+      </p>
+      <div className="grid grid-cols-2 gap-3 mt-3">
+        <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+          {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+          <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
+        </button>
+        <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+          {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+          <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+        </button>
+        <button onClick={() => idBackRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
+          {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+          <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+        </button>
+        <input ref={photoRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
+        <input ref={idRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
+        <input ref={idBackRef} type="file" accept="image/*" className="hidden"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
+      </div>
+      <div className="mt-3"><GeminiDisclosure /></div>
+      {notice && <p className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-3">{notice}</p>}
+      {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
+      <button onClick={() => void submit()} disabled={saving} className="w-full mt-3 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition">
+        {saving ? 'Enregistrement et vérification automatique en cours…' : 'Valider mon dossier'}
+      </button>
+    </div>
+  );
 }
 
 
-// âââ iiiiiiii iii iiiiii : iiiiii iiiiiiiiiiii ââââââââââââââââââââââââââââââââ
-// iii iiiiiiii iiii iiiiiiÃ©ii iiiiiii iii iiiiiiii ii iiiii iii iiii
-// iiiiiii, iii iiiiii ii ii i, iiiii iiiiiiii ii iiiii Â« iiiiiiii Â» ii
-// iiiiiiii iiii iii ii iiiiiii iiiiiiiiiiiiii : iii iiiiiiii ii iiiiii
-// iii iiii iii iiiiÃ©ii iiiii iiiiiii
+// ─── Dispatch par vagues : offres prioritaires ────────────────────────────────
+// Les demandes sont proposées d'abord aux livreurs en ligne les plus
+// proches, par vagues de 30 s, refus gratuit. La liste « Demandes » ne
+// contient plus que le secours (dispatchOpen) : les demandes en vagues
+// n'y sont pas listées comme libres.
 
-iiiiiiii iiiiiiiiiii: iiiiiii: iiiiii {
-  iiiiii ii < i
-    ? `${iiiiiiiiiiiii i iiiii} i`
-    : `${iiiiiiiiiiiiiiiiiiiiiiiii, i,ii} ii`;
+function formatKm(km: number): string {
+  return km < 1
+    ? `${Math.round(km * 1000)} m`
+    : `${km.toFixed(1).replace('.', ',')} km`;
 }
 
-/ii iiiiiiii ii iiiiii iiiiii / iiiiiiii + iiiiiiiii, Ã  iiiiiiiÃ©i iiiii iiiiii i/
-iiiiiiii iiiiiiiiiiiiiiii {
-  iii {
-    iiiiiiiiiiiiiiiii?ii[iii, iii, iii]i;
-  } iiiii {
-    /i iiiiiiiii iii iiiiiiiÃ©i : ii iiiiiiii iiiiii i/
+/** Sonnerie de course (Yango / inDrive) + vibration, à l'arrivée d'une offre. */
+function playOfferAlert() {
+  try {
+    navigator.vibrate?.([200, 100, 200]);
+  } catch {
+    /* vibration non supportée : la sonnerie suffit */
   }
-  // iiiiiiii iiiiii ii iiiii, ii iiiiii, iiiiiiÃ  iiiiiiiiiii, iiiii ii
-  // iiiiiiiiii : ii iiiiii iii iiiiiii iiiiiiiii iii iii iiiii
-  iiiiiiiiiiiiiiii;
-  iiiiiiiiiiiiiiiiiiiiiii;
+  // Sonnerie longue et forte, en boucle, jusqu'à acceptation, refus ou
+  // expiration : un simple bip restait inaudible sur une moto.
+  reveillerAudio();
+  demarrerSonnerieOffre();
 }
 
-iiiiiiiii iiiiiiiii {
-  iiiiiiii: iiiiiiii;
-  iiii: iiiiiiii | iiiiiiiii;
-  iiiii: iiiiii;
-  iiiii: iiiiii;
+interface RouteStop {
+  delivery: Delivery;
+  kind: 'pickup' | 'dropoff';
+  label: string;
+  point: LatLng;
 }
 
-/ii
- i iiiii iii iiiiii iii iiiiiii iiiiiii iâ¤ i, iiiiiiiÃ©ii iÃªii iiiiiiiiii :
- i iiiiiiiiii ii iii/iiiiiiii iiÃªii iiiiÃ¨ii iii ii iii : iiii iiiiii
- i iiiiiiiÃ©, iiiiiii iiiii iiiiiiiiiii iiii iiiiiiii iii ii iiiiiii, ii
- i iiii ii iiiiiii iiiii iiiiiii â iiiiiii iiiii iiiiii, iiiii iiiii iiii
- i/
-iiiiiiii iiiiiiiiiiiiiiiiiii: iiiiiiii[], iiii: iiiiii | iiiii: iiiiiiiii[] {
-  iiiii iiiii: iiiiiiiii[] = [];
-  iii iiiiii i ii iiiiiii {
-    ii iiiiiiiii === iiiiiiiiiii {
-      iiiiiiiiiii{ iiiiiiii: i, iiii: iiiiiiii, iiiii: iiiiiiiiiiiii, iiiii: iiiiiiii }i;
+/**
+ * Ordre des points des courses actives (≤ 2, regroupées même direction) :
+ * routeOrder de lib/dispatch (même critère que le SQL : pire retard
+ * minimisé, retrait avant livraison). Sans position GPS du livreur, on
+ * part du premier point restant — l'ordre reste valide, juste moins fin.
+ */
+function orderedStops(active: Delivery[], from: LatLng | null): RouteStop[] {
+  const stops: RouteStop[] = [];
+  for (const d of active) {
+    if (d.status === 'acceptee') {
+      stops.push({ delivery: d, kind: 'pickup', label: d.pickupLabel, point: d.pickup });
     }
-    ii i[iiiiiiiiii, iiiiiiiiiii, iiiiiiiiii]iiiiiiiiiiiiiiiiiiii {
-      iiiiiiiiiii{ iiiiiiii: i, iiii: iiiiiiiii, iiiii: iiiiiiiiiiiiii, iiiii: iiiiiiiii }i;
+    if (['acceptee', 'recuperee', 'en_route'].includes(d.status)) {
+      stops.push({ delivery: d, kind: 'dropoff', label: d.dropoffLabel, point: d.dropoff });
     }
   }
-  ii iiiiiiiiiiiiiii iiiiii [];
-  iiiii iiii = iii iiiiiiiiiiiiiiiiiiii => [`${iiiiiiiiiiiiiiii}:${iiiiiiiii}`, iiii]ii;
-  iiiii iiiiiiiiiiiii: iiiiiiiiiiii[] = iiiiiiiiiiiiiiii => i{
-    ii: `${iiiiiiiiiiiiiiii}:${iiiiiiiii}`,
-    iiiiiiii: iiiiiiiiiiiiiiii,
-    iiii: iiiiiiiii,
-    iiiii: iiiiiiiiii,
-  }ii;
-  iiiii iiiii = iiii ?? iiiii[i]iiiiii;
-  iiiiii iiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiii
-    iiiiiiiii => iiiiiiiiiiiiiiii
-    iiiiiiiiiiiiii: iiii ii iiiiiiiii => iiiiiiiiiiiiii;
+  if (!stops.length) return [];
+  const byId = new Map(stops.map((stop) => [`${stop.delivery.id}:${stop.kind}`, stop]));
+  const dispatchStops: DispatchStop[] = stops.map((stop) => ({
+    id: `${stop.delivery.id}:${stop.kind}`,
+    courseId: stop.delivery.id,
+    kind: stop.kind,
+    point: stop.point,
+  }));
+  const start = from ?? stops[0].point;
+  return dispatchRouteOrder(start, dispatchStops)
+    .map((ds) => byId.get(ds.id))
+    .filter((stop): stop is RouteStop => Boolean(stop));
 }
 
-/ii iiiii iiiiiii iiiiiiiiiii : iiii ii iiiii iiii iiii iÃ©iiiii ii ii ii i/
-iiiiiiii iiiiiiiiii{
-  iiiii,
-  iiiiiiii,
-  iiiii,
-  iiii,
-  iiiiiiiiii,
-  iiiiiiiiiiiiiii,
-  iiiiiiii,
-  iiiiiiii,
+/** Carte d'offre prioritaire : tout ce qu'il faut pour décider en 30 s. */
+function OfferCard({
+  offer,
+  delivery,
+  nowMs,
+  busy,
+  activeRuns,
+  courierPosition,
+  onAccept,
+  onRefuse,
 }: {
-  iiiii: iiiiiiiiiiiii;
-  iiiiiiii: iiiiiiii | iiiiiiiii;
-  iiiii: iiiiii;
-  iiii: iiiiiii;
-  iiiiiiiiii: iiiiiiii[];
-  iiiiiiiiiiiiiii: iiiiii | iiii;
-  iiiiiiii: ii => iiii;
-  iiiiiiii: ii => iiii;
-}i {
-  iiiii iiiiiiiiiii = iiiiiiiiii, iiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii i iiiiii / iiiiii;
-  iiiii iiiiiiii = iiiiiiiii
-    i,
-    iiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii i iii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii / iiiii || ii,
-  i;
-  iiiii iii = iiiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiii / iiiiiiiii i iiiii;
-  // iiiiiiii iiiiiii â iiiiiiiii Ã  iii iiiiiiii iiiiiiiiiii, Ã©iiiiiiÃ©i iiiii iiiiii
-  iiiii iiiiii = iiiiiiii ? iiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiii : iiii;
-  // iiiÃ©i iiiiiÃ©i iiiiÃªii : iiiiiiii iiiiiÃ¨ii iiiiiÃ©i iiii iiiiiiii Ã i,iii
-  // Ã  ii ii/i, iiiiiiÃ©i iii ii iiiiiiiiiii iiiiiii ii iiiiii iiiiiiiiii
-  iiiii iiiiii = iiiiii i== iiii
-    ? iiiiiiiiii, iiiiiiiiiiiiiiiiiii i iiiii / iiiiiiiiiiiiiiiiiiiiiiiii i ii i iiiiiiiiiiiiiiiiiiiiii
-    : iiii;
-  // iii ii i iiiiiiii iiiii : iii â iiiiiii, iiii iiiiiii â iiiiiiiiii
-  iiiii iiiiiiiiiii = iiiiiiiiiiiiiiii i== iiii
-    ? iiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiiiiiiiii i iiiii / iiiiiiiiiiiiiiiiiiiiiiiii i ii i iiiiiiiiiiiiiiiiiiiiii
-    : iiii;
-  iiiii iiiiiiiiiii = iiiiiiiiiii i== iiii && iiiiii i== iiii ? iiiiiiiiiii + iiiiii : iiii;
-  iiiii iiiiiiiiii = iiiiiiii && iiiiiiiiiiiiiiiii > i
-    ? iiiiiiiiiiiii[iiiiiiiiiiiii, iiiiiiii], iiiiiiiiiiiiiiii
+  offer: DeliveryOffer;
+  delivery: Delivery | undefined;
+  nowMs: number;
+  busy: boolean;
+  activeRuns: Delivery[];
+  courierPosition: LatLng | null;
+  onAccept: () => void;
+  onRefuse: () => void;
+}) {
+  const secondsLeft = Math.max(0, Math.ceil((new Date(offer.expiresAt).getTime() - nowMs) / 1000));
+  const totalSec = Math.max(
+    1,
+    Math.round((new Date(offer.expiresAt).getTime() - new Date(offer.offeredAt).getTime()) / 1000) || 30,
+  );
+  const pct = Math.min(100, Math.max(0, (secondsLeft / totalSec) * 100));
+  // Distance retrait → livraison à vol d'oiseau (haversine), étiquetée comme telle.
+  const tripKm = delivery ? haversineKm(delivery.pickup, delivery.dropoff) : null;
+  // Durée estimée honnête : distance routière estimée (vol d'oiseau × 1,35)
+  // à 25 km/h, allongée par le coefficient d'heure de pointe d'Abidjan.
+  const etaMin = tripKm !== null
+    ? Math.max(1, Math.round(((tripKm * 1.35) / FALLBACK_URBAN_SPEED_KMH) * 60 * trafficCoefficient()))
+    : null;
+  // ETA en 2 segments (M14) : toi → retrait, puis retrait → livraison.
+  const toPickupMin = offer.distanceKm !== null
+    ? Math.max(1, Math.round(((offer.distanceKm * 1.35) / FALLBACK_URBAN_SPEED_KMH) * 60 * trafficCoefficient()))
+    : null;
+  const totalEtaMin = toPickupMin !== null && etaMin !== null ? toPickupMin + etaMin : null;
+  const multiOrder = delivery && activeRuns.length > 0
+    ? orderedStops([...activeRuns, delivery], courierPosition)
     : [];
-  iiiiii i
-    <iii iiiiiiiii="iiiiii iiiiiiii iiiiiiiiiiii iiiiiiiiiii iii iiiiiiiiiii">
-      <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii">
-        <iiii iiiiiiiii="iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii">ðï¸ iiiiiiii iiiiii iiii iii</iiii>
-        {iiiiiiii ? <iiiiiiiiii iiiii={iiiiiiiiiiiiii} /> : i
-          <iiii iiiiiiiii="iiiii[iiii] iiiiiiiiii iiiiiiii iiiiiiiiii iiiiii iiiiii iiiiiiiiiiii">iiiii</iiii>
-        i}
-      </iii>
+  return (
+    <div className="bg-ink border-2 border-brand rounded-3xl p-5 shadow-dock">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-white font-display font-extrabold text-sm">🏍️ Nouvelle course pour toi</span>
+        {delivery ? <SpeedBadge speed={delivery.speed} /> : (
+          <span className="text-[11px] font-black bg-brand text-white px-2.5 py-0.5 rounded-full">OFFRE</span>
+        )}
+      </div>
 
-      {/i iiiiii Ã  iiiiiii iÃ©ii ii iiiiiii iii i iii iiiiii i/}
-      <iii iiiiiiiii="iiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiiiii iiiiiiiii">
-          <iiii iiiiiiiii="iiiiiiiiiiiiiiii">iiiii iiii iÃ©iiiiii</iiii>
-          <iiii iiiiiiiii={`iiiiiiiiiiii ${iiiiiiiiiii <= ii ? iiiiiiiiiiiii iiiiiiiiii iiiiiiiiii : iiiiiiiiiii iiiiiiiiii iiiiiiiiii}`}>
-            {iiiiiiiiiii} i
-          </iiii>
-        </iii>
-        <iii iiiiiiiii="iii iiiiiiiiiiiiii iiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-          <iii
-            iiiiiiiii={`iiiiii iiiiiiiiiiii iiiiiiiiiii[iiiii] iiiiiiiiiiii ${iiiiiiiiiii <= ii ? iiiiiiiiiiii : iiiiiiiiii}`}
-            iiiii={{ iiiii: `${iii}%` }}
+      {/* Compte à rebours réel de l'offre (30 s par vague) */}
+      <div className="mt-3">
+        <div className="flex items-center justify-between text-xs font-bold">
+          <span className="text-neutral-300">Temps pour répondre</span>
+          <span className={`tabular-nums ${secondsLeft <= 10 ? 'text-red-400 font-black text-base' : 'text-white font-black text-base'}`}>
+            {secondsLeft} s
+          </span>
+        </div>
+        <div className="h-2 bg-neutral-800 rounded-full mt-1 overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-[width] duration-500 ${secondsLeft <= 10 ? 'bg-red-500' : 'bg-brand'}`}
+            style={{ width: `${pct}%` }}
           />
-        </iii>
-      </iii>
+        </div>
+      </div>
 
-      {iiiiiiii ? i
+      {delivery ? (
         <>
-          <iii iiiiiiiii="iiii iiii iiiiiiiii iiiiiiiiiiiiiii iiiii">
-            <iii>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiii iiiiiiiiiiiiii iiiiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii}</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiiiiiii">iii % iiii iii â i % ii iiiiiiiiii</iii>
-            </iii>
-            {iiiiiiiiiiiiii === iiiiiiii && i
-              <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiii">
-                iiiiiii iÃ©iiÃ©,<ii />iiiiii iiiiiiiÃ©i
-              </iiii>
-            i}
-          </iii>
-          <iii iiiiiiiii="iiiiiiii iiiiiiiiiii iiiii iiii iiiiiiiii">
-            <iiiiiiiiiii iiii="iiiiii" iiiii={iiiiiiiiiiiiiiiiiiii} />
-            <iiiiiiiiiii iiii="iiiiiii" iiiii={iiiiiiiiiiiiiiiiiiiii} />
-            <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiii iiiiiiiiiiiiiiiiii">ð¦ {iiiiiiiiiiiiiiiiiiiiiiiiii}</i>
-            {iiiiiiiiiiiiiiiiiiiiiii && i
-              <iii iii={iiiiiiiiiiiiiiiiiiiiiii} iii="iiiii ii iiiii" iiiiiiiii="iiiiii iiii iiiiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii" />
-            i}
-          </iii>
-          <iii iiiiiiiii="iiii iiiiiiiii iiiiiii iiii">
-            <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiii iiii iiiiiiiiiiii">
-              {iiiiiiiiiiiiiiii i== iiii
-                ? `ð iiiiiii Ã  i${iiiiiiiiiiiiiiiiiiiiiiiiii} ii iii`
-                : ið iiiiiiii iiiiiâii iiiiiii : iiiiiiii â iiii}
-            </iiii>
-            {iiiiii i== iiii && i
-              <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiii iiii iiiiiiiiiiii">
-                ð£ï¸ iiiiiiiii : i{iiiiiiiiiiiiiiii} Ã  iii iâiiiiii
-              </iiii>
-            i}
-            {iiiiiiiiiii i== iiii && i
-              <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiii iiii iiiiiiiiiiii">
-                â±ï¸ iiiiiâii iiiiiii : i{iiiiiiiiiii} iii iiiiiiiiiiii
-              </iiii>
-            i}
-            {iiiiii i== iiii && i
-              <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiii iiii iiiiiiiiiiii">
-                â±ï¸ iiii iiiiiiiii : i{iiiiii} iii iiiiiiiiiiii
-              </iiii>
-            i}
-            {iiiiiiiiiii i== iiii && i
-              <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiii iiiiiiiiii iiiiii iiii iiiiiiiiiiii">
-                iiiii iiiiiÃ© : i{iiiiiiiiiii} iii
-              </iiii>
-            i}
-          </iii>
-          {iiiiiiiiiiiiiiiii > i && i
-            <iii iiiiiiiii="iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iii iiii">
-              <i iiiiiiiii="iiiiiii iiiiiiiiii iiiiiiiiiiiiii">
-                â ï¸ ii ii iÃ©iÃ  {iiiiiiiiiiiiiiiii} iiiiii{iiiiiiiiiiiiiiiii > i ? iii : ii} ii iiiii
-                {iiiiiiiiiiiiii === iiiiiiii ? i â iii iiiiii iiiiii iiii Ãªiii iiiii iiiii, ii iiiiiii iiiiiiii ii iiiiiiiiiiiiii : i : ii iiiii iiiiii iiiiiiiÃ© iiii ii iiiiii ii iiiiiii}
-              </i>
-              {iiiiiiiiiiiiiiiii > i && i
-                <ii iiiiiiiii="iiii iiiiiiiii">
-                  {iiiiiiiiiiiiiiiiiiii, ii => i
-                    <ii iii={`${iiiiiiiiiiiiiiii}i${iiiiiiiii}`} iiiiiiiii="iiiiiii iiiiiiiiiiiiii">
-                      <i>{i + i}i</i> {iiiiiiiii === iiiiiiii ? ið¦ iiiiiiii : ið iiiiiiiiii} â {iiiiiiiiii}
-                      {iiiiiiiiiiiiiiii === iiiiiiiiiii ? i iiiiiiiii iiiiiiii : i iiiiiii ii iiiiiii}
-                    </ii>
-                  ii}
-                </ii>
-              i}
-              <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiii iiiiii">iiiii iiiiiiiiÃ© iii iiiiii iiiii iiiiiiiiiii iiiiiiii iiiii iiiiiiiii iiii iiiiii iiiiiii</i>
-            </iii>
-          i}
+          <div className="mt-3 flex items-end justify-between gap-2">
+            <div>
+              <div className="font-display text-3xl font-extrabold text-white tabular-nums">{formatPrice(delivery.price)}</div>
+              <div className="text-xs font-bold text-emerald-400">100 % pour toi — 0 % de commission</div>
+            </div>
+            {delivery.speed === 'urgent' && (
+              <span className="text-[11px] font-bold text-red-300 text-right leading-tight">
+                Livreur dédié,<br />jamais regroupée
+              </span>
+            )}
+          </div>
+          <div className="bg-white rounded-2xl p-3.5 mt-3 space-y-2">
+            <AddressLine icon="pickup" label={delivery.pickupLabel} />
+            <AddressLine icon="dropoff" label={delivery.dropoffLabel} />
+            <p className="text-xs text-neutral-500 pt-1 border-t border-neutral-100">📦 {delivery.parcelDescription}</p>
+            {delivery.parcelPhotoUrl && (
+              <img src={delivery.parcelPhotoUrl} alt="Photo du colis" className="w-full h-28 rounded-xl object-cover border border-neutral-200" />
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5 mt-3">
+            <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+              {offer.distanceKm !== null
+                ? `📍 Retrait à ~${formatKm(offer.distanceKm)} de toi`
+                : '📍 Distance jusqu’au retrait : inconnue — GPS'}
+            </span>
+            {tripKm !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+                🛣️ Livraison : ~{formatKm(tripKm)} à vol d’oiseau
+              </span>
+            )}
+            {toPickupMin !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+                ⏱️ Jusqu’au retrait : ~{toPickupMin} min (estimation)
+              </span>
+            )}
+            {etaMin !== null && (
+              <span className="text-[11px] font-bold bg-neutral-800 text-neutral-200 px-2.5 py-1 rounded-full">
+                ⏱️ Puis livraison : ~{etaMin} min (estimation)
+              </span>
+            )}
+            {totalEtaMin !== null && (
+              <span className="text-[11px] font-bold bg-brand text-white px-2.5 py-1 rounded-full">
+                Total estimé : ~{totalEtaMin} min
+              </span>
+            )}
+          </div>
+          {activeRuns.length > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-2xl p-3 mt-3">
+              <p className="text-xs font-black text-amber-900">
+                ⚠️ Tu as déjà {activeRuns.length} course{activeRuns.length > 1 ? 's' : ''} en cours
+                {delivery.speed === 'urgent' ? ' — une course URGENT doit être faite seule, le serveur refusera ce regroupement.' : ' : ce colis serait regroupé avec la course en cours.'}
+              </p>
+              {multiOrder.length > 0 && (
+                <ol className="mt-2 space-y-1">
+                  {multiOrder.map((stop, i) => (
+                    <li key={`${stop.delivery.id}-${stop.kind}`} className="text-xs text-amber-900">
+                      <b>{i + 1}.</b> {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
+                      {stop.delivery.id === delivery.id ? ' (nouvelle course)' : ' (course en cours)'}
+                    </li>
+                  ))}
+                </ol>
+              )}
+              <p className="text-[11px] text-amber-800 mt-1.5">Ordre conseillé des points avant acceptation (retrait avant livraison pour chaque colis).</p>
+            </div>
+          )}
         </>
-      i : i
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-          iÃ©iiiii ii ii iiiiii ii iiiii ii iiiiiiiiiiâ¦ iâiiiiiii iii Ã  iâiiiiiii :
-          ii iiiiii Â« iiiiiiii Â» iâiiiiiiii iÃ¨i iii ii iiii ii iii iiiiiiii iiiiii iiiiiiÃ©ii
-          ii iiii iiiiiii iiii ii iiiii, iâiii iiiiiiii
-        </i>
-      i}
+      ) : (
+        <p className="text-sm text-neutral-300 mt-3">
+          Détails de la course en cours de chargement… N’accepte pas à l’aveugle :
+          le bouton « Accepter » s’activera dès que le prix et les adresses seront affichés.
+          Tu peux refuser tout de suite, c’est gratuit.
+        </p>
+      )}
 
-      <iii iiiiiiiii="iiii iiiiiiiiiii iiiiiii iiii">
-        <iiiiii
-          iiiiiii={iiiiiiii}
-          iiiiiiii={iiii}
-          iiiiiiiii="iiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiii iiiiiiiii iiiiiii"
+      <div className="grid grid-cols-2 gap-2.5 mt-4">
+        <button
+          onClick={onRefuse}
+          disabled={busy}
+          className="py-3.5 rounded-full bg-neutral-800 disabled:opacity-50 text-white font-bold text-sm"
         >
-          iiiiiii
-        </iiiiii>
-        <iiiiii
-          iiiiiii={iiiiiiii}
-          iiiiiiii={iiii || iiiiiiiiiii === i || iiiiiiiii}
-          iiiiiiiii="iiiiii iiiiiiiiiiii iiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiiii"
+          Refuser
+        </button>
+        <button
+          onClick={onAccept}
+          disabled={busy || secondsLeft === 0 || !delivery}
+          className="py-3.5 rounded-full bg-brand disabled:bg-neutral-600 text-white font-bold text-sm"
         >
-          {iiii ? iiiiiiiiiâ¦i : iâ iiiiiiiii}
-        </iiiiii>
-      </iii>
-      <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiiii iiii">
-        iiiii iiiiiii : iiiii iiiiii iii iii iiiiii ii iii iii iiiiiiiiii iiiiiii
-        iiii iÃ©iiiii, iâiiiii iiiii ii iiiiiii iiiiiiii
-      </i>
-    </iii>
-  i;
+          {busy ? 'Patiente…' : '✅ Accepter'}
+        </button>
+      </div>
+      <p className="text-[11px] text-neutral-400 text-center mt-2">
+        Refus gratuit : aucun impact sur ton compte ni sur tes prochaines offres.
+        Sans réponse, l’offre passe au livreur suivant.
+      </p>
+    </div>
+  );
 }
 
-// âââ iiiiii iiiiiii âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Espace livreur ───────────────────────────────────────────────────────────
 
-iiii iii = iiiiiiiiii | iiiiiiiii | iiiiiii | iiiiiii | iiiiiiiiiiii | iiiiiiii;
+type Tab = 'demandes' | 'courses' | 'gains' | 'stats' | 'abonnement' | 'profil';
 
-// ââ iiiiiii : iÃ©iiiiii iiiii iiÃiii iiiiiii iiiiiiiiii iiii ââââââââââââââââ
-// iiiii iiiiiiiiiiii : iiiiiiiiii = iÃ©iiiiiiiiii iiiiiiiiiii Ã  iiiiii ;
-// iiiiiiiiii = iiiiiiiii Ã  iiiiiiii iii ii iiiiiii iii iÃ©iiiiiiiiii iiiiii
-// iÃ¨i iiiiiii iii iiiiiiiiiiiiiiii, ii ii iiiiiiiii iii ii iÃªii iiiiiiii
-// iiiiii iiiiiiii iiiiii + iiiiiii iiii ii iiiii iiiiii
+// ── Auto-IA : décision selon l'ÉTAT SERVEUR uniquement (M3) ────────────────
+// Aucun localStorage : en_attente = vérification automatique à lancer ;
+// a_renvoyer = documents à renvoyer par le livreur (la vérification repart
+// dès l'envoi via registerCourier), on ne re-soumet pas le même dossier.
+// Verrou promesse unique + timeout dans le store (C-3).
 
 
-// âââ iiiiiii iiii : iiiiiiiiiiii + Ã©iii iiiiÃªii ââââââââââââââââââââââââââââ
-// iiii iiiiiiiiiiii, iiiiii iiiiii iÃ©iÃ©iiiii iiiiiiiiiÃ© : ii ii iii ii ii
-// iiiiiii iiiiiiiiiiii ii ii iiiiii iii iiiii â  iiiiiiiiiiiii iiiiiiii
-iiiiiiii iiiiiiiiiiiiiiii{ iiiiii }: { iiiiii: iiiiiii }i {
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiii<iiiiiiiiii | iiii>iiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiii;
-  iiiii iiiiiiiiii = iiiiii?iiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiii;
-  ii iiiiiiiiiii === iiiiiiiii && iiiiii?iiiiiiiiiii i== iiiii && iiiiiii?iiiiiiiii {
-    iiiiii iiii;
+// ─── Alertes push : autorisation + état honnête ────────────────────────────
+// Sans autorisation, aucune alerte téléphone verrouillé : on le dit et on
+// propose l'activation en un geste. GPS actif ≠ notifications actives.
+function PushAlertBanner({ online }: { online: boolean }) {
+  const [status, setStatus] = useState<PushStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const permission = status?.permission ?? currentPushPermission();
+  if (permission === 'granted' && status?.registered !== false && !status?.message) {
+    return null;
   }
-  iiiii iiiiii = iiiii ii => {
-    iiiiiiiiiiiii;
-    iii { iiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiiiiiiiiii; }
-    iiiiiii { iiiiiiiiiiiiii; }
+  const enable = async () => {
+    setBusy(true);
+    try { setStatus(await enablePushNotifications()); }
+    finally { setBusy(false); }
   };
-  iiiiii i
-    <iii iiiiiiiii={`iiiiiiiiiii iiii iiiiii iiii iiiiii iiiiiiiii ${
-      iiiiiiiiii === iiiiiiii
-        ? iiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiii
-        : iiiiiiiii iiiiiiiiiiiiiiiiiii iiiiiiiii}`}>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiii">
-        {iiiiiiiiii === iiiiiiii
-          ? ið iiiiiii ii iiiiiii iÃ©iiiiiiÃ©ii iii ii iÃ©iÃ©iiiiii
-          : iiiiiiiiii === iiiiiiiiiiiiiiii
-            ? ið iiiiiii iiii ii iiiii ii iiiiiiiiiiiiii
-            : ið iiiiii iii iiiiiii ii iiiiiiiii iiiiiiii}
-      </i>
-      <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiii iiii">
-        {iiiiii?iiiiiiii ?? iiiiiiiiiii === iiiiiiii
-          ? iiiii iiiiiiiiiiii, ii ii iiiii iii iiiiiÃ© iÃ©iÃ©iiiii iiiiiiiiiÃ© ii iiiiiiiiiii iiiiÃ©i : ii iiiiiii ii iiiiiii iii iiiiiiii iiiiii iii iiiiiiiiiiiii iiiiiiiiiii iiii iii iÃ©iiiiii ii iÃ©iÃ©iiiii, iiii iiiiiii iiiii
-          : iiiiiiiiii === iiiiiiiiiiiiiiii
-            ? iii iiiiiii iâiiiiiii iiiiiiii iâiii iii iiiiii iiiiiiÃ© : iiiii iâiiiiiiiiiii iiiiiii iiiii ii ii ii iiiii, iii iiiiii iiiiiiii iii ii i iiiiiiiiii
-            : `iiiiiiii iiiiii iiiiii ii iii = iiiiiiii + iiiiiiiii + iiiÃªiii iâiiiiiiiiiii ii iiiiiiii, iÃªii Ã©iiii iiiiiiiiiÃ©${iiiiii ? ii : i iiiiii ii iiiii ii iiiiiii}i`i}
-      </i>
-      {iiiiiiiiii i== iiiiiiiiiiiiiiii && iiiiiiiiii i== iiiiiiiiiiiii && i
-        <iiiiii
-          iiiiiii={ii => iiii iiiiiiii}
-          iiiiiiii={iiii}
-          iiiiiiiii="iiiiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiii"
+  return (
+    <div className={`rounded-3xl px-4 py-3.5 mt-3 border shadow-sm ${
+      permission === 'denied'
+        ? 'bg-red-50 border-red-200 text-red-900'
+        : 'bg-peach border-peach-border text-ink'}`}>
+      <p className="text-sm font-extrabold">
+        {permission === 'denied'
+          ? '🔕 Alertes de courses désactivées sur ce téléphone'
+          : permission === 'not_configured'
+            ? '🔔 Alertes push en cours de configuration'
+            : '🔔 Active les alertes de nouvelles courses'}
+      </p>
+      <p className="text-xs leading-relaxed mt-1">
+        {status?.message ?? (permission === 'denied'
+          ? 'Sans autorisation, tu ne seras pas alerté téléphone verrouillé ou application fermée : tu risques de manquer les courses. Active les notifications SOUTRAMOTOR dans les réglages du téléphone, puis reviens ici.'
+          : permission === 'not_configured'
+            ? 'Le serveur d’alertes Firebase n’est pas encore branché : garde l’application ouverte quand tu es en ligne, les offres arrivent ici en 5 secondes.'
+            : `Nouvelle course proche de toi = sonnerie + vibration + fenêtre d’acceptation 30 secondes, même écran verrouillé${online ? '' : ' (quand tu seras en ligne)'}.`)}
+      </p>
+      {permission !== 'not_configured' && permission !== 'unsupported' && (
+        <button
+          onClick={() => void enable()}
+          disabled={busy}
+          className="mt-2.5 bg-brand hover:bg-brand-dark text-white text-xs font-bold px-4 py-2 rounded-full disabled:opacity-50 transition"
         >
-          {iiii ? iiiiiiiiiiiâ¦i : iiiiiiiiii === iiiiiiii ? iiÃ©iiiiiii iâiiiiiiiiiii : iiiiiiii iii iiiiiiii}
-        </iiiiii>
-      i}
-    </iii>
-  i;
+          {busy ? 'Activation…' : permission === 'denied' ? 'Réessayer l’activation' : 'Activer les alertes'}
+        </button>
+      )}
+    </div>
+  );
 }
 
-iiiiii iiiiiii iiiiiiii iiiiiiiiiiii{ iiiiiiiiiiii }: { iiiiiiiiiiii: ii: iiiiiiiii => iiii }i {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iii, iiiiii] = iiiiiiii<iii>iiiiiiiiiiii;
-  // iiii iiiii ii iiiiiii ii ii iiii ii iiiiiiii iiiiii i?iiiiii=iiiiiii :
-  // iiÃ©iiii iiiiiiiiii iiiiiii iiiii ii iiiiiii Â« iiiiiiiiii ii iiiii Â»
-  // iiii ii iiiiiiiiiiii iÃ¨i iii ii iiiiiii i iiiiiÃ© iiiiiiiiiiiii
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  // iiiiiiiiiii iiiii iiiiiii : iiiiii ii iiiii + iiiiiii iiÃ©iiii iiiiiii
-  // iiiiii, ii Ã©iiii â iiiiii iÃ©iÃ  iiiii, iiiiiiiiii iiiiiii â ii iiiiii
-  // iiii ii iiiiiii, iii iiiiiii Ã  ii iii ii iiiiiiiiiiiiiii
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  // iiiiiii Â« ii iiiiiiii iii Â» iiiii iii ii iiiiiii : Ã  iiii Ã§i iiii,
-  // Ã©iii iiii, iÃ©iiii + iiiiiii iiiiiiiiii, iiiiiiii, iiiiiiiiii
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiii<{ iii: iiiiii; iiiii: iiiiii } | iiii>iiiiii;
-  iiiii iiiiiii = iiiiii<iiiiiiiiiiiiii>iiiiii;
-  // iiiiii iiiii iiiiiiii iiiiiii iiii ii iiiii iÃ©iiiiiiii
-  iiiiiiiiiiii => {
-    iiiiiiiiiiiiiii?iiiiiiiiiiiiiiii[iiiiiiiiiii="iiii"]ii?iiiiiiiiiiiiiiii{ iiiiiiii: iiiiiiii, iiiiii: iiiiiiii, iiiii: iiiiiiiii }i;
-  }, [iii]i;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiii = iiiiii<iiiiii | iiii>iiiiii;
-  // iiiiii ii iiiiiiii iiiiiii ii ii ii : iiiiiii i i iiiii ii iiiiii
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiii<iiiiiiiiiiiii[]>i[]i;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiii => iiiiiiiiiii;
-  // iiiiiii iiÃ¢ii iii : iÃ©Ã©iiiii Â« ii iiiiii / iÃ©iiiÃ©i Â» iiiiii iii ii i,
-  // iiiii ii Ã©iiii iiiiÃ© iiiiii iiiiiiiiiii Â« ii i i i i Â» iiiÃ©iiiiiiiii
-  iiiii [, iiiiiiiiii] = iiiiiiiiiii;
-  iiiiiiiiiiii => {
-    iiiii iiiii = iiiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiii => i + ii, iiiiiii;
-    iiiiii ii => iiiiiiiiiiiiiiiiiiiiiiiiiii;
-  }, []i;
-  iiiii iiiiiiiiiiiii = iiiiii<iii<iiiiii, iiiiii>>iiii iiiiii;
-  iiiii iiiiiiiiiiii = iiiiiiiii;
-  iiiii iiiiiiiiiiiiiiiii = iiiiii<iiiiiiii[]>i[]i;
-  iiiiiiiiiiiiiiiiiiiiiiiii = iiiiiiiiiiiiiiii;
-  iiiii iiiiiiiii = iiiiii ii iiiiiii ii iiiiii<iiiiii, iiiiiii>iiiiiiiiiii ii iiiiii | iiiiiiiii;
-  iiiii iiiiiiii = iiiiii ii iiiiiii ii iiiiii<iiiiii, iiiiiii>iiiiiiiiii ii iiiiii | iiii | iiiiiiiii;
+export default function CourierHome({ openDelivery }: { openDelivery: (d: Delivery) => void }) {
+  const store = useStore();
+  const { state, currentCourier } = store;
+  const [tab, setTab] = useState<Tab>('demandes');
+  // Vrai quand on revient de la page de paiement SasPay (?saspay=retour) :
+  // l'écran Abonnement affiche alors un bandeau « activation en cours »
+  // puis la confirmation dès que le webhook a activé l'abonnement.
+  const [saspayReturn, setSaspayReturn] = useState(false);
+  // Acceptation d'une demande : course en cours + message d'échec visible
+  // (avant, un échec — course déjà prise, abonnement inactif — ne disait
+  // rien au livreur, qui croyait à un bug de l'application).
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [acceptError, setAcceptError] = useState('');
+  const [onlineError, setOnlineError] = useState('');
+  const [onlineBusy, setOnlineBusy] = useState(false);
+  // Panneau « Ma position GPS » (clic sur le bouton) : à quoi ça sert,
+  // état vrai, détail + actions (recentrer, relancer, partager).
+  const [gpsPanelOpen, setGpsPanelOpen] = useState(false);
+  const [gpsStreet, setGpsStreet] = useState<string | null>(null);
+  const [gpsStreetBusy, setGpsStreetBusy] = useState(false);
+  const [gpsShareNote, setGpsShareNote] = useState('');
+  const [mapFocus, setMapFocus] = useState<{ pos: LatLng; nonce: number } | null>(null);
+  const tabsRef = useRef<HTMLDivElement>(null);
+  // Onglet actif toujours visible dans la barre défilante.
+  useEffect(() => {
+    tabsRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+  }, [tab]);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiMsg, setAiMsg] = useState('');
+  const aiAutoTriedRef = useRef<string | null>(null);
+  // Offres de dispatch (vagues de 30 s) : polling 5 s quand en ligne.
+  const [offers, setOffers] = useState<DeliveryOffer[]>([]);
+  const [offerBusyId, setOfferBusyId] = useState<string | null>(null);
+  const [dismissedOfferKey, setDismissedOfferKey] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  // Horloge d'âge GPS : réévalue « en direct / périmée » toutes les 15 s,
+  // sinon un écran resté ouvert afficherait « il y a 5 s » indéfiniment.
+  const [, setGpsTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setGpsTick((t) => t + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seenOffersRef = useRef<Map<string, string>>(new Map());
+  const offersSeqRef = useRef(0);
+  const stateRefForOffers = useRef<Delivery[]>([]);
+  stateRefForOffers.current = state.deliveries;
+  const gpsStatus = (store as unknown as Record<string, unknown>).gpsStatus as string | undefined;
+  const gpsError = (store as unknown as Record<string, unknown>).gpsError as string | null | undefined;
 
-  // iiiiii iiiiii iii iiii ii iiiiiiii iÃ©iiiiÃ©i : iiiiiiii iiiiiiii
-  // ?iiiiiiiii=â¦ iii iiiiii=â¦i Ã  iiiii, iiiiii iiiiiii iii
-  // ?iiiiii=iiiiii iiiiiiiiiiiii ii iiiii iiiiiiii iiiiiiiiii, ii
-  // iiiiiii iiiii, ii ii iiiiiÃ®iiii iii iiiiÃ©ii iiiiiiiii iiii â iiiii ii
-  // iiiiiii iii iiiiii iiiiiiiiiiii, iiiiiii iiiiiiii iiiiiiii iiiÃ¨i ii
-  // iiiiii ii iiiiiii iii iiiii iÃ©ii iiiii iiiiiii ii iiiiiiii
-  iiiiiiiiiiii => {
-    iiiii iiiiii = iii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiiiii;
-    iiiii iiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiiiii;
-      iiiii iiiii = iiiiii ii iiiiiii ii iiiiii<iiiiii, iiiiiii>iiiiiiiiiiiiiiiiiiiiiiiii ii iii => iiiii | iiiiiiiii;
-      iiiii?iiiiiiiiiiii;
+  // Retour depuis une page de paiement hébergée : Paystack ajoutait
+  // ?reference=… (et trxref=…) à l'URL, SasPay revient sur
+  // ?saspay=retour (return_url). On ouvre l'onglet Abonnement, on
+  // nettoie l'URL, et on rafraîchit les données plusieurs fois — c'est le
+  // webhook qui active l'abonnement, parfois quelques secondes après le
+  // retour du livreur (le temps réel prend ensuite le relais).
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.get('reference') && !params.get('trxref') && !params.get('saspay')) return;
+    setTab('abonnement');
+    const fromSaspay = Boolean(params.get('saspay'));
+    if (fromSaspay) {
+      setSaspayReturn(true);
+      const begin = (store as unknown as Record<string, unknown>).beginPaymentReturnCheck as (() => void) | undefined;
+      begin?.call(store);
     }
-    iiiiiiiiiiiiiiiiiiiiiiiiiiii{}, ii, iiiiiiiiiiiiiiiiiiiiiiiii;
-    // iiiiii iiiiii : ii iiiii iiÃ©iii iiiiii iii ii i iiiiiii ii iiiiii,
-    // ii iiiii iii ii iiiiiii iiiiii iiiiiiiiiiii iii iiiiiii ii iiiiiii
-    // iiiiiiiiii iiiii iiiii ii iiiiiiiiiiii ii iiiiÃ¨iii
-    iiiii iiiiii = iiiiiiiiii
-      ? iiiiiiiiiii{ iiiiii: ii }, ii, ii => i i iiiii // i â ii i iiiiiii
-      : [i, iiii, iiii, iiiii];
-    iiiii iiiiii = iiiiiiiiiiiiiiiiii =>
-      iiiiiiiiiiiiiiiiiiii => {
-        iiii iiiiiiiiiiiiiiiiiii;
-      }, iiiiii,
-    i;
-    iiiiii ii => iiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiii;
-    // ii iiiiiii iiiiiiiiii : `iiiii` iii iiiiii iiii iiiii iÃ©iiiiiiiiiii
-    // iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  }, []i;
+    window.history.replaceState({}, '', window.location.pathname);
+    // Retour SasPay : on relit l'état toutes les ~5 s pendant ~1 minute,
+    // le temps que le webhook active l'abonnement (le bandeau du panneau
+    // Abonnement passe alors en confirmation de succès).
+    const delays = fromSaspay
+      ? Array.from({ length: 19 }, (_, i) => i * 5000) // 0 → 90 s maximum
+      : [0, 2500, 6000, 12000];
+    const timers = delays.map((delay) =>
+      window.setTimeout(() => {
+        void store.refreshData();
+      }, delay),
+    );
+    return () => timers.forEach((t) => window.clearTimeout(t));
+    // Au montage uniquement : `store` est stable pour cette vérification.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // ââ iiiiii ii iiiiiiii : iiiiiÃ®iiiii iiiiii iii i i iiiii ii iiiiiii
-  // iii ii iiiii iiiiiiiiiii iiiiiii iii + iiiiiiiii iiiiiiiiii Ã 
-  // iiiiiiiÃ©i iiiii iiiiiiii iiiii, iiiiii ii iiiiiii iiiiiiiiii iiiiiiÃ©
-  // ii iÃ©iiiiiii / iiiiiii iiii iiiii : iiiiii iiiiii
-  iiiii iiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiii?iiiiiiii;
-  iiiii iiiiiiiiiiiiiiiiii = iiiiiiiiiiiiii?iii ?? iiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiiii {
-      iiiiiiiiii[]i;
-      iiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      iiiiii;
+  // ── Offres de dispatch : rafraîchies toutes les 5 s quand le livreur
+  // est en ligne (abonnement actif). Son + vibration uniquement à
+  // l'arrivée d'une NOUVELLE offre, jamais en boucle. Intervalle nettoyé
+  // au démontage / passage hors ligne : aucune fuite.
+  const courierOnline = Boolean(currentCourier?.online);
+  const courierIdForOffers = currentCourier?.id ?? null;
+  useEffect(() => {
+    if (!courierOnline || !courierIdForOffers) {
+      setOffers([]);
+      seenOffersRef.current.clear();
+      return;
     }
-    iii iiiiiiiii = iiiii;
-    iiiii iiii = iiiii ii => {
-      iiiii iii = ++iiiiiiiiiiiiiiiiiiii;
-      iii {
-        iiiii iiiii = iiiii iiiiiiiiiiiiiiiiiii;
-        // iiiiiiÃ©iiiii iiiiiii iiiii + Ã©iiii â  iiiiii iiiiii
-        ii iiiiiiiiii || iii i== iiiiiiiiiiiiiiiiiiii || iiiii === iiiii iiiiii;
-        iiiii iiii = iiiiiiiiiiiiiiiiiiiii;
-        iiiii iiiiii = iiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiii = iii iiiiiiiiiiiiiiiii => [iiiiiiiiiiii, iiiiiiiiiii]ii;
-        iiiiiiiiiiiiiiii;
-        ii iiiiiiii iiiiiiiiiiiiiiii;
-        // iÃ©iiiii iiiii iiiii iiiiiii ii iiÃ©iii iiiii : iiiiiiiii iii iiiii
-        ii iiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiiiiiii {
-          iiii iiiiiiiiiiiiiii;
+    let cancelled = false;
+    const poll = async () => {
+      const seq = ++offersSeqRef.current;
+      try {
+        const fresh = await store.getMyOffers();
+        // Anti-réponse tardive (M13) + échec ≠ aucune offre.
+        if (cancelled || seq !== offersSeqRef.current || fresh === null) return;
+        const seen = seenOffersRef.current;
+        const hasNew = fresh.some((o) => seen.get(o.deliveryId) !== o.expiresAt);
+        seenOffersRef.current = new Map(fresh.map((o) => [o.deliveryId, o.expiresAt]));
+        setOffers(fresh);
+        if (hasNew) playOfferAlert();
+        // Détails d'une offre absents de l'état local : recharger une fois.
+        if (fresh.some((o) => !stateRefForOffers.current.some((d) => d.id === o.deliveryId))) {
+          void store.refresh();
         }
-      } iiiii {
-        /i iÃ©iiii : ii iiiiiiii iiiiiii iÃ©iiiiiiii, iii iiiiii iiiiiiÃ©ii
-           iiiiiiii iiiiiiiiiÃªiii iii ii iiiiii Ã  iiiiiii i/
+      } catch {
+        /* réseau : le prochain polling réessaiera, les offres affichées
+           expirent d'elles-mêmes via le compte à rebours */
       }
     };
-    iiii iiiiii;
-    iiiii iiiii = iiiiiiiiiiiiiiiiiiiii => iiii iiiiii, iiiiii;
-    iiiiii ii => {
-      iiiiiiiii = iiii;
-      iiiiiiiiiiiiiiiiiiiiiiiiiii;
+    void poll();
+    const timer = window.setInterval(() => void poll(), 5_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
     };
-    // iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  }, [iiiiiiiiiiiii, iiiiiiiiiiiiiiiiii]i;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [courierOnline, courierIdForOffers]);
 
-  // iÃ©iiii ii iii iÃ¨i ii iiiiiii iiiiiii ii iiÃ©iiii : iiii iiii iiiiii
-  // iiiii iiiiiii ii iiiii ii ii iiiiiiii iiiii iiiiiii
-  iiiiiiiiiiii => {
-    iiiiiiiiiiiiiiiiiiiiii;
-  }, []i;
+  // Réveil du son dès le premier toucher de l'écran : sans cela Chrome
+  // garde l'audio en pause et la sonnerie reste muette.
+  useEffect(() => {
+    installerReveilAudio();
+  }, []);
 
-  // iiiiiiii ii iiiiii iiii iiiiii iiiii iii iiiiiii ; iiii iiiiiÃªii Ã 
-  // iiiiiiiiiiiii, ii iiiii, Ã  iiiiiiiiiiii ii iiii iiiiii
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiii > ii iiiiiiiiiiiiiiiiiiiiiii;
-    iiii iiiiiiiiiiiiiiiiiiiiii;
-    iiiiii ii => iiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiiii]i;
+  // Sonnerie en boucle tant qu'une offre est vivante ; elle s'arrête à
+  // l'acceptation, au refus, à l'expiration ou hors ligne.
+  useEffect(() => {
+    if (offers.length > 0) demarrerSonnerieOffre();
+    else arreterSonnerieOffre();
+    return () => arreterSonnerieOffre();
+  }, [offers.length]);
 
-  // iiiiiii i i iiii ii iiiiii Ã  iiiiiii, iiiiiiiii iiiii iii iiiii iiii
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiiiii;
-    iiiii iiiii = iiiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiii, iiiiii;
-    iiiiii ii => iiiiiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiiii]i;
+  // Horloge 1 s pour le compte à rebours, seulement quand une offre vit.
+  useEffect(() => {
+    if (!offers.length) return;
+    setNowMs(Date.now());
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [offers.length]);
 
-  iiiii iii = iiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii : iiiiiiiii;
-  iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiii;
+  const sub = currentCourier ? subscriptionOf(state, currentCourier.id) : undefined;
+  const subActive = isSubscriptionActive(sub);
 
-  // iiiii Â« iiiiiiii Â» = iiiiiii iiiiiiiiii iiiiiiiiiiiiii : iiiÃ¨i iii
-  // iiiiii iiiiiiii iii iiiiiiii iii iiii iiiiiii, ii iiiiiii iiiiiii
-  // iiiiiii Ã  iiii iii iiiiiiii Ã©iiiiiiiii iii iiiiiiii iiiiii ii iiiiii
-  // ii iiii iii iiiiÃ©ii iii iiiii iiiiii â iiiii iiiiiiii ii iiiii
-  // iiiiiiiiiii iiiiiiiiii iii iiiiiii : iiiiiiiiiii, iÃªii iiiiiii, iiiiiii
-  iiiii iiiiiiiii = iiiiiiii
-    ii =>
-      iiiiiiiiiiiiiiii
-        iiiiiiiiiii => iiiiiiii === iiiiiiiiiiii && iiiiiiiiiiiiii && iiiiii === iiiiiiiiiiiiii?iiiii && iiiiiiiiiiiiiiiiiii
-        iiiiiiii => i{
-          iiiiiiii: i,
-          iiiiiiiii: iiiiiiiiiiiiii
-            ? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiii, iiiiiiiiiiiiii
-            : iiiii,
-          // iiiiiiii iiiiiiiii iiiiii iii iiiiiiii iii iiiÃ®iii iâ¤ i iiii :
-          // iii iiiiiiii iÃ©iiiÃ©i ii iiii iii iiiiii ii Â« iiiiiii Ã  i ii Â»i
-          iiiiii: iiiiiiiiiiiiii?iiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-            ? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiii
-            : iiii,
-        }ii
-        iiiiiiii, ii => {
-          ii iiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiiii ? ii : i;
-          ii iiiiiiiiiiii i== iiiiiiiiiiii iiiiii iiiiiiiiiii ? ii : i;
-          ii iiiiiiiii i== iiii && iiiiiiii i== iiii && iiiiiiii i== iiiiiiiii iiiiii iiiiiiii i iiiiiiii;
-          ii iiiiiiiii i== iiii && iiiiiiii === iiiii iiiiii ii;
-          ii iiiiiiiii === iiii && iiiiiiii i== iiiii iiiiii i;
-          iiiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        }i,
-    [iiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iiiii, iiiiiiiiiiiiii?iiiii, iiiiiiiiiiiiii?iiiiiiiii, iiiiiiiiiiiiii?iiiiiiiiiiiiiiiiii],
-  i;
-  iiiii iiiiii = iiiiiiii
-    ii =>
-      iiiiiiiiiiiiiiii
-        iiiiiiiiiii => iiiiiiiiiii === iiiiiiiiiiiiii?iiii
-        iiiiiiii, ii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-    [iiiiiiiiiiiiiiii, iiiiiiiiiiiiii?iii],
-  i;
-  iiiii iiiiiiiiii = iiiiiiiiiiiiiiiii => [iiiiiiiiii, iiiiiiiiiii, iiiiiiiiii, iiiiiiiiiiiii]iiiiiiiiiiiiiiiiiiii;
+  // Liste « Demandes » = SECOURS uniquement (dispatchOpen) : après les
+  // vagues d'offres aux livreurs les plus proches, la demande devient
+  // ouverte à tous les livreurs éligibles. Les demandes encore en vagues
+  // ne sont PAS listées ici comme libres — elles arrivent en offre
+  // prioritaire ci-dessus. Tri secours : prioritaire, même secteur, proche.
+  const available = useMemo(
+    () =>
+      state.deliveries
+        .filter((d) => d.status === 'en_attente' && d.dispatchOpen && d.city === currentCourier?.city && !isStalePending(d))
+        .map((d) => ({
+          delivery: d,
+          zoneMatch: currentCourier
+            ? isPickupInCourierZone(currentCourier.zone, d.pickup, d.pickupLabel)
+            : false,
+          // Distance seulement depuis une position GPS fraîche (≤ 2 min) :
+          // une position périmée ne doit pas donner un « retrait à X km ».
+          distKm: currentCourier?.position && !isPositionStale(currentCourier.positionUpdatedAt)
+            ? haversineKm(currentCourier.position, d.pickup)
+            : null,
+        }))
+        .sort((a, b) => {
+          if (a.delivery.priority !== b.delivery.priority) return a.delivery.priority ? -1 : 1;
+          if (a.zoneMatch !== b.zoneMatch) return a.zoneMatch ? -1 : 1;
+          if (a.distKm !== null && b.distKm !== null && a.distKm !== b.distKm) return a.distKm - b.distKm;
+          if (a.distKm !== null && b.distKm === null) return -1;
+          if (a.distKm === null && b.distKm !== null) return 1;
+          return b.delivery.createdAt.localeCompare(a.delivery.createdAt);
+        }),
+    [state.deliveries, currentCourier?.city, currentCourier?.zone, currentCourier?.position, currentCourier?.positionUpdatedAt],
+  );
+  const myRuns = useMemo(
+    () =>
+      state.deliveries
+        .filter((d) => d.courierId === currentCourier?.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [state.deliveries, currentCourier?.id],
+  );
+  const activeRuns = myRuns.filter((d) => ['acceptee', 'recuperee', 'en_route', 'a_restituer'].includes(d.status));
 
-  // iiiiiiiiiii iiiiii ii iiiiiiii : ii iii iiiiiii ii iiiiii iiiiii,
-  // iiiiiiÃ©i iiiii iiiiii â iiiiii ii Ã©iiii iiiii
-  iiiii iiiiiiiiiiii = iiiii iiiiiiiiiii: iiiiiii => {
-    ii iiiiiiiiiiii i== iiii || iiiiiiiiiii i== iiiii iiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iiiiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiiiiiii {
-        iiiiiiiiiiiiiiii => iiiiiiiiiiiiiii => iiiiiiiiiiii i== iiiiiiiiiiii;
-        iiiii i = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiii;
-        ii iii iiiiiiiiiiiiiii;
-        iiii iiiiiiiiiiiiiiiii;
-      } iiii {
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        ii i[iiiiiiiiiiiiiii, iiiiiiiiiiiii, iiiiiiiii, iiiiiiiiiii]iiiiiiiiiiiiiiiiiiiiiiiii {
-          iiiiiiiiiiiiiiii => iiiiiiiiiiiiiii => iiiiiiiiiiii i== iiiiiiiiiiii;
+  // Acceptation (offre ou secours) : la RPC renvoie la raison exacte,
+  // affichée telle quelle — jamais un échec muet.
+  const handleAccept = async (deliveryId: string) => {
+    if (acceptingId !== null || offerBusyId !== null) return;
+    setAcceptError('');
+    setAcceptingId(deliveryId);
+    setOfferBusyId(deliveryId);
+    try {
+      const result = await store.acceptDelivery(deliveryId);
+      if (result.ok) {
+        setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+        const d = stateRefForOffers.current.find((x) => x.id === deliveryId);
+        if (d) openDelivery(d);
+        else setTab('courses');
+      } else {
+        setAcceptError(result.message);
+        if (['already_taken', 'not_offered', 'expired', 'not_found'].includes(result.reason)) {
+          setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
         }
       }
-    } iiiii {
-      iiiiiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiii iiiiiiiiiiii iÃ©iiiii iii iiiiiiii iiii iÃ©iiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
-      iiiiiiiiiiiiiiiiiiii;
+    } catch {
+      setAcceptError('Acceptation impossible (connexion). Vérifie ton internet puis réessaie.');
+    } finally {
+      setAcceptingId(null);
+      setOfferBusyId(null);
     }
   };
 
-  // iiiii iiiiiii : iiiiiii, ii iiiiiii iiiii ii iiiiiii iiiiiiii
-  iiiii iiiiiiiiiiii = iiiii iiiiiiiiiii: iiiiiii => {
-    ii iiiiiiiiiiii i== iiiii iiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiii {
-        iiiiiiiiiiiiiiii => iiiiiiiiiiiiiii => iiiiiiiiiiii i== iiiiiiiiiiii;
-      } iiii {
-        // iiiii iii iiiiiiiÃ© : iiiiiii iiiii iiiiiiÃ©i iiiiiiÃ  iii iiiiiiiiiii
-        iiiiiiiiiiiiiiiiiii iiiii iâi iii Ã©iÃ© iiiiiiiÃ© iii ii iiiiiii iiiiiiiiii ?i : iâiiiii iiiii iiiiiiÃ©i ii iiiiiiii iâiiiiiiÃªii iiii iiiiiiii iiiiiiii, iiii iiiii iiiiii iii iii iiiiiiiii;
+  // Refus d'offre : gratuit, la demande passe au livreur suivant.
+  const handleRefuse = async (deliveryId: string) => {
+    if (offerBusyId !== null) return;
+    setAcceptError('');
+    setOfferBusyId(deliveryId);
+    try {
+      const ok = await store.refuseOffer(deliveryId);
+      if (ok) {
+        setOffers((prev) => prev.filter((o) => o.deliveryId !== deliveryId));
+      } else {
+        // Refus NON confirmé : l'offre reste affichée jusqu'à son expiration.
+        setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
       }
-    } iiiii {
-      iiiiiiiiiiiiiiiiiii iiiii iâi iii Ã©iÃ© iiiiiiiÃ© iii ii iiiiiii iiiiiiiiii ?i : iâiiiii iiiii iiiiiiÃ©i ii iiiiiiii iâiiiiiiÃªii iiii iiiiiiii iiiiiiii, iiii iiiii iiiiii iii iii iiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+    } catch {
+      setAcceptError('Ton refus n’a pas été confirmé par le serveur (connexion ?) : l’offre reste affichée et expirera d’elle-même dans quelques secondes, sans aucun impact sur ton compte.');
+    } finally {
+      setOfferBusyId(null);
     }
   };
 
-  iiiii iiiiiiiii = iiiiiiiiiiiiiiiii => iiiiiiii === iiiiiiiii;
-  iiiii iiiiiiiiii = iiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, ii => i + iiiiiii, ii;
-  iiiii iiiiiiiii = iiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, ii => i + iiiiiii, ii;
-  iiiii iiiiiiiiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-  // iiiiiiiiiiii iiii iii
-  iiiii iiiiiiiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiii = iiiiiiiiiiiiiiiiiii, ii => i + iiiiiii, ii;
-  iiiii iiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiiiii, ii => i + iiiiiii, ii;
-  iiiii iiiiiiiiiiiii = iiiiiiiiiii
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii?iiiiiiiiiiiiiiiiiii ?? i, iiiiiiiiiiiiiiiii i iii,
-  i;
+  const delivered = myRuns.filter((d) => d.status === 'livree');
+  const gainsToday = delivered.filter((d) => isToday(d.deliveredAt)).reduce((s, d) => s + d.price, 0);
+  const gainsWeek = delivered.filter((d) => isThisWeek(d.deliveredAt)).reduce((s, d) => s + d.price, 0);
+  const deliveredTodayCount = delivered.filter((d) => isToday(d.deliveredAt)).length;
+  // Statistiques (lot V4)
+  const deliveredThisMonth = delivered.filter((d) => isThisMonth(d.deliveredAt));
+  const gainsTotal = delivered.reduce((s, d) => s + d.price, 0);
+  const gainsMonth = deliveredThisMonth.reduce((s, d) => s + d.price, 0);
+  const cancelRatePct = Math.round(
+    cancellationRate(currentCourier?.cancellationsCount ?? 0, delivered.length) * 100,
+  );
 
-  // ââ Ãiiii Â« iii iiiiiiiiiiii Â» : iiii ii iiiiiiiii, iÃ©iiiiiiiii, iii iiiiiiii ââ
-  iiiii iiiiiiiiiiiiii = iiiiiiiiiiiiii?iiiiiiiiiiiiiiiiiii ?? i;
-  iiiii iiiiiiiiiiiii = iiiiiiiiiiiiiiii + iiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiiiii = iiiiiiiiiiiii > i ? iiiiiiiiiiiiiiiii / iiiiiiiiiiiiii i iii : i;
-  iiiii iiiiiiii = iiiiiiiiii => {
-    iiiii iiiiii = iii iii<iiiiii, iiiiii>ii;
-    iii iiiiii i ii iiiiiiiiii {
-      iiiii iiii = iiiiiiiiiiiiiiiiiiiiii;
-      iiiii iiii = iiii ? iiiiiiiii : iiiiii;
-      iiiiiiiiiiiiiii, iiiiiiiiiiiiiiiii ?? ii + ii;
+  // ── Écran « Mes Statistiques » : taux de livraison, répartition, top communes ──
+  const cancelledCount = currentCourier?.cancellationsCount ?? 0;
+  const finishedTotal = delivered.length + cancelledCount;
+  const deliveryRatePct = finishedTotal > 0 ? (delivered.length / finishedTotal) * 100 : 0;
+  const topAreas = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of delivered) {
+      const area = nearestArea(d.dropoff);
+      const name = area ? area.name : d.city;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
     }
-    iiiiii [iiiiiiiiiiiiiiiiiii]
-      iiiiii[iiii, iiiii]i => i{ iiii, iiiii }ii
-      iiiiiiii, ii => iiiiiii i iiiiiiii
-      iiiiiiii, ii;
-  }, [iiiiiiiii]i;
+    return [...counts.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5);
+  }, [delivered]);
 
-  iiiii iiiiiiiiiiii = iiiiiiii
-    iiiiiiiiiiiiii && i
-      iiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiii &&
-      iiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiii &&
-      iiiiiiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiiiiiii
-    i,
-  i;
-  // iiiiiiiiii ii iii % iiiiiiiiiii iiiiii : iiiii iiiiiii iÃ©iiiiii iiiii
-  // iiÃ©iii iiiiiii : iiiiiiiiii iiiiiiii iiiiiii iiiiii iiiiiiÃ©i â iiiiiiiii
-  // iiiiiiiiiiii iiiiiiiiii â ii iiiiiii iiiiiii iii iiiiiiiii ; iÃ¨i
-  // iiiiiiiiiiiiiiii, iiiiiiiiiiiiiii iiiiiii iiiii iiiiii ii iiiiiÃ© iiiii,
-  // iiiiiiii ii ii iiiiiiiii iiiiii iii iÃ©iii iiiiiiii iii Ã©iii iiiiiii
-  // iiiiiiÃ© iiiÃ© iÃ©iiiii iiiiiiiii, iiiiiiiiiiiii
-  iiiii iiiiiiiiiii = iiiiiiii
-    iiiiiiiiiiiiii && iiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii >= i
-    && iiiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii
-    && iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-    && iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiiiiiiiiiii,
-  i;
-  iiiii iiiiiiiiiiiiii = iiiiiiiiiiiiii?iii ?? iiii;
-  iiiii iiiiiiiiiiiiiiiiiiiiiiiiii = iiiiiiiiiiiiii?iiiiiiiiiiiiiiiiiiiiii ?? iiii;
+  const docsComplete = Boolean(
+    currentCourier && (
+      (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+      (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+      (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl)
+    ),
+  );
+  // Validation IA 100 % automatique (Marc) : aucun bouton. Décision selon
+  // l'état SERVEUR : en_attente (dossier complet jamais tranché) → lancement
+  // automatique. a_renvoyer → le livreur renvoie ses documents ; dès
+  // l'enregistrement, registerCourier relance l'IA. Jamais si refusé admin,
+  // suspendu ou en arbitrage admin. Une série d'essais par état serveur
+  // observé (clé mémoire seulement, anti-boucle).
+  const needsAutoAi = Boolean(
+    currentCourier && docsComplete && currentCourier.plate.trim().length >= 4
+    && !currentCourier.verified && !currentCourier.suspended
+    && !currentCourier.verificationRefusedAt
+    && currentCourier.verificationStatus === 'en_attente',
+  );
+  const courierIdForAi = currentCourier?.id ?? null;
+  const verificationCheckedAtForAi = currentCourier?.verificationCheckedAt ?? null;
 
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiii || iiiiiiiiiiiiiiii iiiiii;
-    // iii iÃ©iii iiiiiiii iii iiiiiii : ii ii iiiiiii iiiiii iiiiiii
-    // iiiiiiiii iiiiiiiiii, iii iiiiiiii iÃ©iii iiii iiiiiiiii
-    iiiii iiiiiiiiii = `${iiiiiiiiiiiiii}:iiiiiiiiii:${iiiiiiiiiiiiiiiiiiiiiiiiii ?? ii}`;
-    ii iiiiiiiiiiiiiiiiiiiiiii === iiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiiiiiii = iiiiiiiiii;
-    iii iiiiiiiii = iiiii;
-    iiiii iiiiii: iiiiii[] = [];
-    iiiii iiiiiii = ii: iiiiiii => {
-      ii iiiiiiiiiii iiiiii;
-      iiiiiiiiiiiiiii;
-      iiiiiiiiiið¤ iÃ©iiiiiiiiii iiiiiiiiiii ii iiiiiâ¦ii;
-      iiiiiiiiiiiiiiiiiiiiiiiiiiiii
-        iiiiiiiiiii => {
-          ii iiiiiiiiiii iiiiii;
-          ii i/iiiiiiiiiiii/iiiiiiiiiii && i < ii {
-            iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiiii + ii, i === i ? iiiii : iiiiiiii;
-            iiiiii;
+  useEffect(() => {
+    if (!needsAutoAi || !courierIdForAi) return;
+    // Une série d'essais par dossier : si le dossier change ensuite
+    // (nouvelle empreinte), une nouvelle série peut repartir.
+    const attemptKey = `${courierIdForAi}:en_attente:${verificationCheckedAtForAi ?? ''}`;
+    if (aiAutoTriedRef.current === attemptKey) return;
+    aiAutoTriedRef.current = attemptKey;
+    let cancelled = false;
+    const timers: number[] = [];
+    const attempt = (n: number) => {
+      if (cancelled) return;
+      setAiBusy(true);
+      setAiMsg('🤖 Vérification automatique en cours…');
+      store.requestAiVerification()
+        .then((msg) => {
+          if (cancelled) return;
+          if (/indisponible/i.test(msg) && n < 3) {
+            timers.push(window.setTimeout(() => attempt(n + 1), n === 1 ? 5_000 : 15_000));
+            return;
           }
-          iiiiiiiiiiiii;
-        }i
-        iiiiiiiii => {
-          ii iiiiiiiiiii iiiiii;
-          ii ii < ii {
-            iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiiii + ii, i === i ? iiiii : iiiiiiii;
-            iiiiii;
+          setAiMsg(msg);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          if (n < 3) {
+            timers.push(window.setTimeout(() => attempt(n + 1), n === 1 ? 5_000 : 15_000));
+            return;
           }
-          iiiiiiiiiiiÃ©iiiiiiiiii iiiiiiiiiii iiiiiiiiiiii iiii ii iiiiii : iii iiiiiii iiiii iiiiiiiiiÃ©, iâiiiiiiiiiiiiii iiiiii ii iÃ©iiiiiiiii;
-        }i
-        iiiiiiiiiii => { ii iiiiiiiiiiii iiiiiiiiiiiiiiii; }i;
+          setAiMsg('Vérification automatique indisponible pour le moment : ton dossier reste enregistré, l’administration pourra le vérifier.');
+        })
+        .finally(() => { if (!cancelled) setAiBusy(false); });
     };
-    iiiiiiiiii;
-    iiiiii ii => { iiiiiiiii = iiii; iiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiii; };
-    // iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  }, [iiiiiiiiiii, iiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiiiiii]i;
+    attempt(1);
+    return () => { cancelled = true; timers.forEach((x) => window.clearTimeout(x)); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsAutoAi, courierIdForAi, verificationCheckedAtForAi]);
 
-  ii iiiiiiiiiiiiiiiii iiiiii <iiiiiiiiiiiiiii />;
+  if (!currentCourier) return <CourierRegister />;
 
-  iiiii iiii = iiiiiiiiiiiiiii => iiiiii === iiiiiiiiiiiiiiiiiiii ?? iiiiii[i];
-  iiiii iiiiiiiii = iiiiiiiii === iiiiiiii;
-  // ii : Â« ii iiiiiiii iii â Â» iiiiiiiii ii ii iii i iiiii ii ii ii
-  iiiii iiiiiii =
-    iiiiiiiii === iiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiii i iii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii <= iiiiii &&
-    iiiiiiiiii i iii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii >= iiiiii;
-  iiiii iiiiiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiii && iiiiiiiiii && iiiiii === iiiiiiiiiiiiiiiiiiii;
+  const city = CITIES.find((c) => c.name === currentCourier.city) ?? CITIES[0];
+  const gpsDenied = gpsStatus === 'denied';
+  // C9 : « Ma position GPS ✓ » seulement si le fix a moins de 60 s.
+  const gpsReal =
+    gpsStatus === 'ok' &&
+    Boolean(currentCourier.position) &&
+    Boolean(currentCourier.positionUpdatedAt) &&
+    Date.now() - new Date(currentCourier.positionUpdatedAt!).getTime() <= 60_000 &&
+    Date.now() - new Date(currentCourier.positionUpdatedAt!).getTime() >= -5_000;
+  const onlineCouriers = state.couriers.filter((c) => c.online && c.position && c.city === currentCourier.city);
 
-  // ii iiiii / iiii iiiii : ii iiiii iiiii iii iiiiiiii iii iÃ©iiii iiiii ii
-  // iiiiiiiii Â« ii iiiii Â» ii iiiiiii ii iiiiiii iiiiÃªii ii iii iâÃ©iiiii
-  iiiii iiiiiiiiiii = iiiiiiiiiiiiiiiiiiiii
-    ? iiiiiii iiii iiiiii
-    : iiiiiiiiiiiiiiiiiiiiiiii
-      ? iiiiiii iiiiiiii â ii iiiii iiiiiiiiiii
-      : iiiiiiiiiiiii || iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii < i
-        ? iiiiiiii Ã  iiiiiÃ©iii iiiii ii iiiiii ii iiiiii
-        : iiiiiiiiiiiiiiiiiiiiiiii
-          ? iiiiiiii ii iÃ©iiiiiiiiii â ii iiiii iiiÃ¨i iiiiiiiiiii
-          : iiiiiiiiii
-            ? iiiiiiiiiii iiiiii iiii iiiiii ii iiiiii
-            : iiiiiii ii iiiii iiii iiiiiiii;
-  iiiii iiiiiiiiiiii = iiiii ii => {
-    ii iiiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiiiiiii iiiiiiiii : iiiiii ii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iiiiiiiii iiii iiiiiii iiiiii ii iiiiiiii;
-      iiiiii;
+  // En ligne / hors ligne : le store exige une position GPS réelle avant de
+  // confirmer « en ligne » et renvoie un message honnête en cas d’échec.
+  const onlineLabel = currentCourier.online
+    ? 'Passer hors ligne'
+    : currentCourier.suspended
+      ? 'Compte suspendu — en ligne impossible'
+      : !docsComplete || currentCourier.plate.trim().length < 4
+        ? 'Dossier à compléter avant de passer en ligne'
+        : !currentCourier.verified
+          ? 'Dossier en vérification — en ligne après validation'
+          : !subActive
+            ? 'Abonnement requis pour passer en ligne'
+            : 'Passer en ligne (GPS requis)';
+  const toggleOnline = async () => {
+    if (onlineBusy) return;
+    setOnlineError('');
+    if (!currentCourier.online && !docsComplete) {
+      setOnlineError('Dossier incomplet : ajoute ta photo et ta pièce d’identité ci-dessus pour pouvoir passer en ligne.');
+      return;
     }
-    ii iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiii iiiiiii iâiii iii iiiiii iiiiiÃ© : ii iiiiiii iiiiii ii iiiii iÃ¨i iii ii iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iiii iiiiiiÃ©iii;
-      iiiiii;
+    if (!currentCourier.online && !currentCourier.verified) {
+      setOnlineError('Ton dossier n’est pas encore validé : tu pourras passer en ligne dès que le badge « identité vérifiée » sera accordé.');
+      return;
     }
-    ii iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiii {
-      iiiiiiiiiiiiiiiiiii iiiiiiiiii iâiii iii iiiii : iiii iii iiiiiiiiii ii iii i/iiiii iiii iâiiiiii iiiiiiiiii iiii iiiiii ii iiiiiiii;
-      iiiiii;
+    if (!currentCourier.online && !subActive) {
+      setOnlineError('Ton abonnement n’est pas actif : paie ton abonnement (2 000 F/mois) dans l’onglet Abonnement pour passer en ligne.');
+      return;
     }
-    iiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiii iii === iiiiiiii && iiii iiiiiiiiiiiiiiiiiii;
-    } iiiii {
-      iiiiiiiiiiiiiiiiii iiiiiiiiii ii iiiiii iâi iii iiiiii iiiiiiiiiiii iÃ©iiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
-    }
-  };
-  iiiii iiiiiiii = ii => { ii iiiiiiiiiiiiiiiiiiiiiiii iiii iiiiiiiiiiiiii; };
-  // iÃ©iiiiiii ii iii iÃªii iÃ©iÃ  iiiiiÃ© ii iiiii iiiiiiiii iiiiiÃ©i/iiiÃªiÃ©ii :
-  // iiiiiiiiiiiiiii iiiiiiiii iii iiiiiiii iÃ©iiii iiiii ii iiiiiiiiii
-  iiiii iiiiiiii = iiiii ii => {
-    ii iiiiiiiiiiii iiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiiiii { iiiiiiiiii; iiiiii; }
-    iiiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiii;
-      ii iiiiiii iii === iiiiiiii && iiii iiiiiiiiiiiiiiiiiii;
-    } iiiii {
-      iiiiiiiiiiiiiiiiii iiiiiii ii iiiiiiii iâi iii iiiiii iiiiiiiiiiii iÃ©iiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+    setOnlineBusy(true);
+    try {
+      const msg = await store.setOnline(!currentCourier.online);
+      if (typeof msg === 'string' && msg) setOnlineError(msg);
+    } catch {
+      setOnlineError('Le changement de statut n’a pas abouti (connexion). Réessaie.');
+    } finally {
+      setOnlineBusy(false);
     }
   };
-
-
-  // iiii Â« ii iiiiiiii iii Â» : iiiii/iiiii iiiiiiii ii iiiiiii iii iiiiiiii
-  // Ã  iiii iiii ii iiiiiii ii iiiiiiii ii iiiiii iiÃ©iii iiii iii iiiiii,
-  // iiiiiiiii, iiiiiÃ©i, iiiiiiiiiii, iiii iiiiii + iii iiiiiii iiiiiii
-  // iiiii, iiii iii iÃ©ii ii iiii iiiiiÃ§iii ii iiiiiii iiii iiii iiiiiiiiii
-  iiiii iiiiiiiiiii = ii => {
-    iiiii iiiiiii = iiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiii;
-    ii iiiiiiiii || iiiiiiiiiiiiiiiiiiiiiiiii iiiiii;
-    iiiiiiiiiiii{ iii: iiiiiiiiiiiiiiiiiiiiiii, iiiii: iiiiiiiiii }i;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-      iiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiii
-      iiiiiiiii => iiiiiiiiiiiiiiiiiii
-      iiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiiiii;
+  const goOnline = () => { if (!currentCourier.online) void toggleOnline(); };
+  // Réessayer le GPS même déjà marqué en ligne (position refusée/arrêtée) :
+  // setOnline(true) redemande une position réelle avant de confirmer.
+  const retryGps = async () => {
+    if (onlineBusy) return;
+    if (!currentCourier.online) { goOnline(); return; }
+    setOnlineBusy(true);
+    setOnlineError('');
+    try {
+      const msg = await store.setOnline(true);
+      if (typeof msg === 'string' && msg) setOnlineError(msg);
+    } catch {
+      setOnlineError('La demande de position n’a pas abouti (connexion). Réessaie.');
+    } finally {
+      setOnlineBusy(false);
+    }
   };
 
-  // iiiiiiii ii iiiiiiiiiiii iiiii iiiiiiiiiiii iii iiiiiiii / iiiiii
-  iiiii iiiiiiiiiiiiiii = iiiii ii => {
-    ii iiiiiiiiiiiiiiiiiiiiiiiiii iiiiii;
-    iiiii iiii = iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, iiiiiiiii ?? iii iiiiiiiii, iiiiiiiii;
-    // iiiiiiii iiiiiiii : ii iiii iiiiiiÃ© ii iii, ii ii iiÃ©iiii iii
-    // Ãªiii ii iiiiiiii iiiiiiiii
-    iiiii iiiii = iiiiiiii;
-    iiiii iiii = iiiii
-      ? `ð ii iiiiiÃ¨ii iiiiiiii iiiiiiiiiii i${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}, iii ii iiiiiii : ${iiii}`
-      : `ð ii iiiiiiiiiiii iiiiiiiiiii : ${iiii}`;
-    iiiiiiiiiiiiiiiiiii;
-    iii {
-      ii iiiiiiiiiiiiiiiii {
-        iiiii iiiiiiiiiiiiiiii{ iiiii: iii iiiiiiiiiiii iiiiiiiiiiii, iiii, iii: iiii }i;
-        ii iiiiiii iiiiiiiiiiiiiiiiiâ ï¸ iiii iiiiiiÃ© iiii ii iiiiiÃii iiiiiiii iiiiii iiii ii iiiiiii : ii iiiiiii ii iiÃ©iiiiiii;
-      } iiii {
-        iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiii
-          ? ið iiii iiiiÃ© â iiiiiiiii, iâiii ii iiiiiÃii iiiiiiii iiiiii iiii ii iiiiiii, ii iiiii iiiiÃ© ii iiÃ©iiiiii
-          : ið iiii ii ii iiiiiiiiiiii iiiiÃ© : iiiiiiii iiii iiiiiiiiiii;
+
+  // Clic « Ma position GPS » : ouvre/ferme TOUJOURS le panneau qui explique
+  // à quoi sert le partage de position et montre l'état vrai (en direct,
+  // recherche, refusée, introuvable, hors ligne) + les actions utiles.
+  // Avant, sans GPS réel le clic relançait la demande sans rien expliquer.
+  const onGpsButton = () => {
+    const opening = !gpsPanelOpen;
+    setGpsPanelOpen(opening);
+    if (!opening || !currentCourier.position) return;
+    setMapFocus({ pos: currentCourier.position, nonce: Date.now() });
+    setGpsStreet(null);
+    setGpsStreetBusy(true);
+    streetLabelForPoint(currentCourier.position)
+      .then((label) => setGpsStreet(label))
+      .catch(() => setGpsStreet(null))
+      .finally(() => setGpsStreetBusy(false));
+  };
+
+  // Partager ma localisation (lien SOUTRAMOTOR) via WhatsApp / copie.
+  const shareMyPosition = async () => {
+    if (!currentCourier.position) return;
+    const link = buildShareLink(currentCourier.position, gpsStreet ?? 'Ma position', 'pickup');
+    // Position ancienne : le lien partagé le dit, il ne prétend pas
+    // être ta position actuelle.
+    const stale = !gpsReal;
+    const text = stale
+      ? `📍 Ma dernière position SOUTRAMOTOR (${positionAgeLabel(currentCourier.positionUpdatedAt)}, pas en direct) : ${link}`
+      : `📍 Ma localisation SOUTRAMOTOR : ${link}`;
+    setGpsShareNote('');
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Ma localisation SOUTRAMOTOR', text, url: link });
+        if (stale) setGpsShareNote('⚠️ Lien partagé avec ta DERNIÈRE position connue (pas en direct) : le message le précise.');
+      } else {
+        await navigator.clipboard.writeText(text);
+        setGpsShareNote(stale
+          ? '🔗 Lien copié — attention, c’est ta DERNIÈRE position connue (pas en direct), le texte copié le précise.'
+          : '🔗 Lien de ta localisation copié : colle-le dans WhatsApp.');
       }
-    } iiiii iii {
-      ii iii ii { iiii?: iiiiii }i?iiiii i== iiiiiiiiiiiii {
-        iiiiiiiiiiiiiiii`iiiiiii iiiiiiiiii iii iii iiiiiiii : iiiii ii iiii iiiiiiiiiiii â ${iiii}`i;
+    } catch (e) {
+      if ((e as { name?: string })?.name !== 'AbortError') {
+        setGpsShareNote(`Partage impossible sur cet appareil : copie ce lien manuellement — ${link}`);
       }
     }
   };
 
-  iiiiii i
-    <iii iiiiiiiii="iiii">
-      {/i iiiii + iiiiii i/}
-      <iii iiiiiiiii="iiiiiiii iiiiiiiiiii iiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiii">
-        <iiiiiii
-          iiiiii={iiiiiii && iiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiii : iiiiiiiiiii}
-          iiii={iiiiiiiii}
-          iiiiiii={[
-            iiiiiiiiiiiiiiiiiiiiiiiii => i{
-              ii: iiii,
-              iii: iiiiiiiiiii,
-              iiii: iiiiiiiii ii iiiii,
-              iiiii: `${iiiiii} â ${iiiiii}`,
-              iiiiiiii: iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-              iiiii: iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-            }ii,
-            iiiiiiiiiiiiiiiiiiiiiiiiiii
+  return (
+    <div className="pb-4">
+      {/* Carte + statut */}
+      <div className="relative rounded-3xl overflow-hidden shadow-card border border-neutral-200/80 bg-white">
+        <MapView
+          center={gpsReal && currentCourier.position ? currentCourier.position : city.center}
+          zoom={city.zoom}
+          markers={[
+            ...onlineCouriers.map((c) => ({
+              id: c.id,
+              pos: c.position!,
+              kind: 'courier' as const,
+              label: `${c.name} — ${c.zone}`,
+              ageLabel: positionAgeLabel(c.positionUpdatedAt),
+              stale: isPositionStale(c.positionUpdatedAt),
+            })),
+            ...(currentCourier.position
               ? [{
-                  ii: iiii, iii: iiiiiiiiiiiiiiiiiiiiiii, iiii: iiii ii iiiii, iiiii: iii iiiiiiiii,
-                  iiiiiiii: iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-                  iiiii: iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii,
+                  id: 'me', pos: currentCourier.position, kind: 'me' as const, label: 'Ta position',
+                  ageLabel: positionAgeLabel(currentCourier.positionUpdatedAt),
+                  stale: isPositionStale(currentCourier.positionUpdatedAt),
                 }]
-              : []i,
+              : []),
           ]}
-          iiiiii={iii}
-          iiiii={iiiiiiii}
+          height={420}
+          focus={mapFocus}
         />
-        <iii iiiiiiiii="iiiiiiii iiiii iiiiii/i iiiiiiiiiiiiii/i iiiiiiii/ii iiiiiiiiiiiii iiiiiiiiiiii iiii iiiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiii iiiiiiiiiiii iiiiiii ii[iii]">
-          <iiii iiiiiiiii={`iii iii iiiiiiiiiiii ${iiiiiiiiiiiiiiiiiiiii && iiiiiii ? iiiiiiiiiiiiiiii : iiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiii : iiiiiiiiiiiiiiii}`} />
-          <iiii iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiii">
-            {iiiiiiiiiiiiiiiiiiiii
-              ? iiiiiii
-                ? iii iiiiii
-                : `ii iiiii â iii ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii : iiii iiÃ§ii}`
-              : iiiii iiiiii}
-          </iiii>
-        </iii>
-      </iii>
+        <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/95 backdrop-blur rounded-full px-5 py-2.5 shadow-lg border border-neutral-200/70 flex items-center gap-2.5 z-[500]">
+          <span className={`w-3 h-3 rounded-full ${currentCourier.online && gpsReal ? 'bg-emerald-500' : currentCourier.online ? 'bg-amber-500' : 'bg-neutral-300'}`} />
+          <span className="text-sm font-extrabold text-ink">
+            {currentCourier.online
+              ? gpsReal
+                ? 'EN LIGNE'
+                : `EN LIGNE — GPS ${currentCourier.positionUpdatedAt ? positionAgeLabel(currentCourier.positionUpdatedAt) : 'non reçu'}`
+              : 'HORS LIGNE'}
+          </span>
+        </div>
+      </div>
 
-      <iii iiiiiiiii="iiiiiiiiiiiiiiiiiiii iiii">
-        <iiiiii iiii="iiiiii" iiiiiii={ii => iiii iiiiiiiiiiiiii} iiiiiiii={iiiiiiiiii} iiiiiiiii={`iiiiiiiiiiiiiii ${iiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiii : ii}`}>
-          <iiii iiiiiiiii="iiiiiiiiiiiiiiiiiiii">
-            {iiiiiiiiiiiiiiiiiiiii ? <iiiii iiiiiiiii="iii iii" /> : <iiii iiiiiiiii="iii iii" />}
-          </iiii>
-          <iiii iiiiiiiii="iiiiiii iiiiii iiiiiiiii">
-            <iiii iiiiiiiii="iiiiiiiiiiiiiiiiiiiii">{iiiiiiiiii ? iiiii Ã  iiiiâ¦i : iiiiiiiiiiiiiiiiiiiii ? iii ii ii iiiiii : iiiiiii ii iiiiii}</iiii>
-            <iiii iiiiiiiii="iiiiiiiiiiiiiiiiiii">
-              {iiiiiiiiiiiiiiiiiiiii
-                ? iiiiiii ? iiii iiiiiii iiiiiii ii iiiiii ii iii iiiiiii iiiiiiii iiiii : iiÃ©iiiii ii iiiiiiii iii iiii iiiiiiii iii iiiiiii iiiiiiiii
-                : iiiiiiiiiii iiii iii iiiiiiiii iiiiiii iiiiii ii iiiii}
-            </iiii>
-          </iiii>
-          <iiii iiiiiiiii="iiiiiiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiii ? iii iiiiii : iiiii iiiiii}</iiii>
-        </iiiiii>
-      </iii>
+      <div className="cv-availability-wrap mt-3">
+        <button type="button" onClick={() => void toggleOnline()} disabled={onlineBusy} className={`cv-availability ${currentCourier.online ? 'is-online' : ''}`}>
+          <span className="cv-availability-icon">
+            {currentCourier.online ? <Pause className="w-6 h-6" /> : <Play className="w-6 h-6" />}
+          </span>
+          <span className="min-w-0 flex-1 text-left">
+            <span className="cv-availability-title">{onlineBusy ? 'Mise à jour…' : currentCourier.online ? 'Tu es en ligne' : 'Passer en ligne'}</span>
+            <span className="cv-availability-sub">
+              {currentCourier.online
+                ? gpsReal ? 'Les clients proches te voient et les courses arrivent ici.' : 'Vérifie ta position GPS pour recevoir les courses proches.'
+                : 'Disponible pour les nouvelles courses autour de toi.'}
+            </span>
+          </span>
+          <span className="cv-availability-pill">{currentCourier.online ? 'EN LIGNE' : 'HORS LIGNE'}</span>
+        </button>
+      </div>
 
-      {iiiiiiiiiiiii && <iiiiiiiiiiiiiiiiiii />}
+      {!docsComplete && <CompleteCourierDocs />}
 
-      <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii iiiiii">
-        <iiiiiiiiiiiiiiiiiiiiiiii iiiiiiii={iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiiii={iiiiiiiiiiii} />
-        <iiiiiiiiiiiii />
-      </iii>
-      <iiiiiiiiiiiiiii iiiiii={iiiiiiiiiiiiiiiiiiiii} />
-      {iiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii && i
-        iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? i
-          <iii iiiiiiiii="iiiiiii iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiii iiiiiiiiiiiiiii">
-            <i>
-              iii iiiiiii i Ã©iÃ© <i>iiiiiÃ©</i> iii iâiiiiiiiiiiiiiii iiii iâiiiii iiii iiiii ii iiiii : iiiiiiii ii iiiii ii ii iiÃ¨ii ii iiiiii iii ii ii iÃ©iiiiiiiiii iiiiiiiiiii ii ii iiiiiiiiÃ´iiii iiii iiiiiiii ii iiiiiiii iiiii iiiiiiii ii iâi Ã©iÃ© iiiiiiÃ©
-              ii iiiii iiiiiiii iâiii iiiiiiii iiii iii iii iiiiiii iâiii iii iiiiiÃ©i
-            </i>
-            <iiiiii
-              iiiiiii={ii => iiiiiiiiiiiiiiii}
-              iiiiiiiii="iiiiii iiiiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii"
+      <div className="flex items-center justify-between gap-2 mt-3.5">
+        <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+        <RefreshButton />
+      </div>
+      <PushAlertBanner online={currentCourier.online} />
+      {docsComplete && !currentCourier.verified && !currentCourier.suspended && (
+        currentCourier.verificationRefusedAt ? (
+          <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+            <p>
+              Ton dossier a été <b>refusé</b> par l’administration. Seul l’admin peut lever ce refus : corriger ta photo ou ta pièce ne suffit pas et la vérification automatique ne le re-contrôlera pas. Contacte le support. Aucun paiement ne t’a été demandé
+              et aucun paiement n’est possible tant que ton dossier n’est pas validé.
+            </p>
+            <button
+              onClick={() => setTab('profil')}
+              className="mt-2.5 bg-red-600 text-white text-xs font-bold px-4 py-2 rounded-full"
             >
-              iiiiii iii iiiiii / iiiiiiii iii iiiiiiiii
-            </iiiiii>
-          </iii>
-        i : i
-          <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiii iiiiiiiiiiiiiii">
-            {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiiiiiiiiiii ? i
-              <>ð¤ iii iiiiiiiii ii iiii iii iiiiiiii : iiiiiii iii <i>iiiii iiiii ii iii iiiiii</i> ii
-              ii ii <i>iiÃ¨ii iâiiiiiiiÃ©</i> iiii iii iiiiii, ii iÃ©iiiiiiiiii iiiiiiiii iiiiiiiiiiiiiii iÃ¨i iâiiiiii</>
-            i : iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiiiiiiiiiiiiiiiii ? i
-              <>iii iiiiiii iii ii iiiii ii iÃ©iiiiiiiiii iii iâiiiiiiiiiiiiii iiiiiiiiiii iiiiiiiiÃ© iiiiiiiii ; iiiiii iÃ©iiiiÃ©i, iii iÃ©iiiiÃ©iii
-              ii iiiiiii iiiii iii iiiiiiiiii iÃ¨i iiiiiiiiii â iiiii iiiiii ii iâiii iiiiiiÃ© iiiiii</>
-            i : i
-              <>ð¤ iiiiiii ii iiiii ii <i>iÃ©iiiiiiiiii iiiiiiiiiii</i> iii iiiiiiiiiiii ii iiii iiiiiiii,
-              iii iiiii iii iiiiiÃ© iiii ii iiiii ; iiiii iâiiiiiiiiiiiiii iiiiiiii ii iiiiiii iiiii
-              iii iiiiiiiiii iÃ¨i iiiiiiiiii â iiiii iiiiii ii iâiii iiiiiiÃ© iiiiii</>
-            i}
-            {iiiii && <i iiiiiiiii="iiiiii iiiiiiiiiiiii">{iiiii}</i>}
-            {iiiiii && iiiiii && <i iiiiiiiii="iiiiii iiiiiiiiiiiii">ð¤ iÃ©iiiiiiiiii iiiiiiiiiii ii iiiiiâ¦</i>}
-            <iiiiii
-              iiiiiii={ii => iiiiiiiiiiiiiiii}
-              iiiiiiiii="iiiiii iiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii"
+              Ouvrir mon profil / corriger mes documents
+            </button>
+          </div>
+        ) : (
+          <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+            {currentCourier.verificationStatus === 'a_renvoyer' ? (
+              <>🤖 Tes documents ne sont pas lisibles : renvoie une <b>photo nette de ton visage</b> et
+              de ta <b>pièce d’identité</b> dans ton profil, la vérification repartira automatiquement dès l’envoi.</>
+            ) : currentCourier.verificationStatus === 'a_verifier_admin' ? (
+              <>Ton dossier est en cours de vérification par l’administration SOUTRAMOTOR (identité seulement ; plaque déclarée, non vérifiée).
+              Tu pourras payer ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
+            ) : (
+              <>🤖 Dossier en cours de <b>vérification automatique</b> par SOUTRAMOTOR. Si tout concorde,
+              ton badge est validé tout de suite ; sinon l’administration tranche. Tu pourras payer
+              ton abonnement dès validation — aucun argent ne t’est demandé avant.</>
+            )}
+            {aiMsg && <p className="mt-1.5 font-semibold">{aiMsg}</p>}
+            {aiBusy && !aiMsg && <p className="mt-1.5 font-semibold">🤖 Vérification automatique en cours…</p>}
+            <button
+              onClick={() => setTab('profil')}
+              className="mt-2.5 bg-ink text-white text-xs font-bold px-4 py-2 rounded-full"
             >
-              {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii === iiiiiiiiiiii
-                ? iiiiiii iii iiiiii / iiiiiiii iii iiiiiiiiii
-                : iiiiiii iii iiiiii / iii iiiiiiii}
-            </iiiiii>
-          </iii>
-        i
-      i}
-      {iiiiiiiiiiiiiiiiiiiiiiii && i
-        <iii iiiiiiiii="iiiiiii iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiii iiiiiiiiiiiiiii">
-          <i>
-            iii iiiiii iiiiiii iii <i>iiiiiiii</i>i iiiiiiii iâiiiiiiiiiiiiii iiiiiiiiiii :
-            iiiii iiiiiiii iâiii iiiiiiii iiiiiii ii iiiiiiiiiii
-          </i>
-          <iiiiii
-            iiiiiii={ii => iiiiiiiiiiiiiiii}
-            iiiiiiiii="iiiiii iiiiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii"
+              {currentCourier.verificationStatus === 'a_renvoyer'
+                ? 'Ouvrir mon profil / renvoyer mes documents'
+                : 'Ouvrir mon profil / mon dossier'}
+            </button>
+          </div>
+        )
+      )}
+      {currentCourier.suspended && (
+        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-3xl px-4 py-3 mt-2.5 leading-relaxed">
+          <p>
+            Ton compte livreur est <b>suspendu</b>. Contacte l’administration SOUTRAMOTOR :
+            aucun paiement n’est possible pendant la suspension.
+          </p>
+          <button
+            onClick={() => setTab('profil')}
+            className="mt-2.5 bg-red-600 text-white text-xs font-bold px-4 py-2 rounded-full"
           >
-            iiiiii iii iiiiii / iiiiiiiiii
-          </iiiiii>
-        </iii>
-      i}
+            Ouvrir mon profil / assistance
+          </button>
+        </div>
+      )}
 
-      {/i iiiii iiiiiiiiii i/}
-      <iii iiiiiiiii={`iiii iiiiiiiiiii iii iiii iiiiiiiiiiii iiiii iiiiiiiiiii ${iiiiiiiii ? iiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiiii : iiiiiiiii iiiiii iiiiiiiiiiiiiiiiiiii}`}>
-        <iiiiiiiiii iiiiiiiii={`iii iii iiiiiiii ${iiiiiiiii ? iiiiiiiiiiiiiiiiii : iiiiiiiiiiii}`} />
-        <iii iiiiiiiii="iiiiii iiiiiii">
-          {iiiiiiiii ? i
+      {/* Badge abonnement */}
+      <div className={`mt-3 rounded-3xl p-4 flex items-center gap-3 shadow-card ${subActive ? 'bg-emerald-50 border border-emerald-200' : 'bg-peach border border-peach-border'}`}>
+        <BadgeCheck className={`w-7 h-7 shrink-0 ${subActive ? 'text-emerald-600' : 'text-brand'}`} />
+        <div className="flex-1 min-w-0">
+          {subActive ? (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiii">iiiiiiiiii iiiii</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">
-                iiiiiiii {iiiiiiiiiiiiii?iiiiiiiiiiiiiiii ?? iii?iiiiiii ?? iiiii}
-                {iii?iiiiiiiiiiiiii i== iiiiiiiii ? ` i${iiiiiiiiiiiiiiiii} iiiiiii iiiiiiiiiii` : ii}
-                {iii?iiiiiiiiiiiii ? `, iiii ${iiiiiiiiiiiiiiii} iiiiiii ii iiÃ©iii iiiiÃ©iÃ©` : ii}
-                {i i}â ii iiii iiiiiiii iii iiiiiiii
-              </iii>
+              <div className="font-display font-extrabold text-emerald-800 text-sm">Abonnement actif</div>
+              <div className="text-xs text-emerald-700">
+                Jusqu'au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}
+                {sub?.daysRemaining !== undefined ? ` (${sub.daysRemaining} jour(s) restant(s))` : ''}
+                {sub?.deferredDays ? `, dont ${sub.deferredDays} jour(s) en crédit différé` : ''}
+                {' '}— tu peux accepter des courses.
+              </div>
             </>
-          i : iii?iiiiiii ? i
+          ) : sub?.frozen ? (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiii iiiiiii">iiiiiiiiii iiiÃ©</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii">
-                iii iiiii iiiÃ©i iiii iiiiiiiÃ©i
-                {iiiiiiiiiiiiiiiiiii ? ` iiiiiâii ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}` : ii}
-                {iiiiiiiiiiiiiiii ? `, iiii ${iiiiiiiiiiiiiiii} iiiiiii ii iiÃ©iii iiiiÃ©iÃ©` : ii}i
-                ii iÃ©iiiiii iiiiiiiii iiiÃ¨i {iiiiiiiiiiiiiiii === iiiiiiiiiiii ? iii iiiÃ©i ii ii iiiiiiiiiii : iii iiiiiiiiii ii iii iiiiiiii}i
-              </iii>
+              <div className="font-display font-extrabold text-amber-800 text-sm">Abonnement gelé</div>
+              <div className="text-xs text-amber-700">
+                Tes jours payés sont conservés
+                {sub.effectiveEndsAt ? ` jusqu’au ${formatDate(sub.effectiveEndsAt)}` : ''}
+                {sub.deferredDays ? `, avec ${sub.deferredDays} jour(s) en crédit différé` : ''}.
+                Le décompte reprendra après {sub.freezeReason === 'suspension' ? 'la levée de la suspension' : 'la validation de ton dossier'}.
+              </div>
             </>
-          i : iii?iiiiiii === iiiiiiiiiiiiiiiiiiiiiii ? i
+          ) : sub?.status === 'en_attente_validation' ? (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiii iiiiiii">iiiiiiii ii iiiii ii iiiiiiiiiiii</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii">iii iiiiiiii iii ii iiiii ii iiiiiiiiiiii iii iâiiÃ©iiiiii : iâiiiiiiiiii iii iiiiiiiiiii, iiiiii iiiiiiiiii iiiiiiiii ii iiii iii iii iiiiiÃ¨ii iiiii</iii>
+              <div className="font-display font-extrabold text-amber-800 text-sm">Paiement en cours de confirmation</div>
+              <div className="text-xs text-amber-700">Ton paiement est en cours de confirmation par l’opérateur : l’activation est automatique, aucune validation manuelle. Ne paie pas une deuxième fois.</div>
             </>
-          i : iii?iiiiiii === iiiiiiiiii ? i
+          ) : sub?.status === 'suspendu' ? (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiii iiiiiii">iiiiii iiiiiiii</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiii">iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiiiiii</iii>
+              <div className="font-display font-extrabold text-red-700 text-sm">Compte suspendu</div>
+              <div className="text-xs text-red-600">Contactez l'administration SOUTRAMOTOR.</div>
             </>
-          i : iiiiiiiiiiiiiiiiiiiiiiii ? i
+          ) : !currentCourier.verified ? (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiii iiiiiii">
-                {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiii iiiiiÃ©i : iiiiiiii ii iÃ©iiiiiiiiiii}
-              </iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii">
-                {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-                  ? iiiiiiii iii iiiiiiiii : iiiii iiiiiiii iiiiiiii iiii ii iiiiiiii
-                  : iii iiiiiii iiiii iii iiiiiiiiii iÃ¨i iiiiiiiiii ii iii iiiiiiiii}
-              </iii>
+              <div className="font-display font-extrabold text-amber-900 text-sm">
+                {currentCourier.verificationRefusedAt ? 'Dossier refusé' : 'Dossier en vérification'}
+              </div>
+              <div className="text-xs text-amber-800">
+                {currentCourier.verificationRefusedAt
+                  ? 'Corrige tes documents : aucun paiement possible pour le moment.'
+                  : 'Tu pourras payer ton abonnement dès validation de ton dossier.'}
+              </div>
             </>
-          i : i
+          ) : (
             <>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiii">iiiiiiiiii iiiiiii</iii>
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiii {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiii iiiiiiii iii iiiiiiii</iii>
+              <div className="font-display font-extrabold text-ink text-sm">Abonnement inactif</div>
+              <div className="text-xs text-neutral-600">Payez {formatPrice(SUBSCRIPTION_PRICE)} pour accepter des courses.</div>
             </>
-          i}
-        </iii>
-        {iiiiiiiiii && iii?iiiiiii i== iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii && i
-          <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiiiiiii} iiiiiiiii="iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiii iiiiiiiiii">
-            iiiiiiiii
-          </iiiiii>
-        i}
-        {iiiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii && i
-          <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiii} iiiiiiiii="iiiiii iiiiiiiiii iiiiiii iiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiii">
-            iii iiiiiii
-          </iiiiii>
-        i}
-      </iii>
+          )}
+        </div>
+        {!subActive && sub?.status !== 'en_attente_validation' && currentCourier.verified && !currentCourier.suspended && (
+          <button onClick={() => setTab('abonnement')} className="bg-brand hover:bg-brand-dark text-white text-xs font-bold px-3.5 py-2 rounded-full shrink-0 transition">
+            S'abonner
+          </button>
+        )}
+        {!currentCourier.verified && !currentCourier.suspended && (
+          <button onClick={() => setTab('profil')} className="bg-ink text-white text-xs font-bold px-3.5 py-2 rounded-full shrink-0">
+            Mon dossier
+          </button>
+        )}
+      </div>
 
-      {/i iiiiiiii iii â ii iiiii iiiiii ii iiiiiiiiiiiiÃ© iii iiiii iiiiiiiii i/}
-      <iiiiii
-        iiii="iiiiii"
-        iiiiiii={iiiiiiiiiii}
-        iiiiiiiiiiiii={iiiiiiiiiiii}
-        iiiiiiiii={`iiiiii iiii iiii iiii iiiiiiiiiii iiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiiiiiiiii iiiiiiiiiiiii iiiiiiiii iiiiiiiiii ${iiiiiii ? iiiiiiiiiiii iiiiiiiiiii : iiiiiiiii || iiiiiiiii === iiiiiiiiiiiii ? iiiiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiii : iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiiiiiiiii}`}
+      {/* Position GPS — le grand bouton de disponibilité est juste au-dessus */}
+      <button
+        type="button"
+        onClick={onGpsButton}
+        aria-expanded={gpsPanelOpen}
+        className={`w-full mt-3 py-3 px-4 rounded-2xl font-bold text-xs flex items-center justify-center gap-2 text-center leading-tight shadow-sm transition ${gpsReal ? 'bg-blue-600 text-white' : gpsDenied || gpsStatus === 'unavailable' ? 'bg-red-50 text-red-700 border border-red-200' : 'bg-white border border-neutral-200 text-neutral-700'}`}
       >
-        <iiiiiiiiii iiiiiiiii="iii iii iiiiiiii" />
-        {iiiiiii
-          ? ið ii iiiiiiii iii âi
-          : iiiiiiiii === iiiiiiiiiiii
-            ? ið iiiiiiiii ii ii iiiiiiiiâ¦i
-            : iiiiiiiii
-              ? ið ii iiiiiiii iii : iiiiiÃ©ii
-              : iiiiiiiii === iiiiiiiiiiiii
-                ? ið ii iiiiiiii iii : iiiiiiiiiiii
-                : ið ii iiiiiiii iiii}
-      </iiiiii>
-      <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiii iiiiiiiiiii">
-        Â« ii iiiiiiii iii Â» : iiiiii iiii iiii Ã  iiii Ã§i iiii, ii iii iiiiiii iiiiiii ii iiiiii,
-        ii iiiiiiii ii iiiiiiii ii iiiiiiiiiiiii
-      </i>
-      {iiiiiiii && iiiiiiii && i
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii iiiiiiiiiiiiiii">{iiiiiiii}</i>
-      i}
-      {iiiiiiiiiiiiiiiiiiiii && iiiiiiii && i
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii iiiiiiiiiiiiiii">
-          ii ii iiiiiÃ© ii iiiii, iiii ii iiiiiiii iii iâiii iii iiiiiiiii ii ii iiiiii :
-          ii ii iiÃ§iii iii iii iiiiii iii iiiiiii iiiiiii ii iii iiiiiii ii iiiiii iii ii iiiiiiiii
-          iÃ©iiiii ii iiiiiiiiiiii ii iii iÃ©iÃ©iiiii, iiii iiiiii Â« ii iiiiiiii iii Â» iiii iiiiiiiii
-        </i>
-      i}
-      {iiiiiiiiiii && i
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii iiiiiiiiiiiiiii">{iiiiiiiiiii}</i>
-      i}
-      {iiiiiiiiiiiiiiiiiiiiiii ? i
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiii iiiiiiiiiii">
-          iiiiiÃ¨ii iiiiiiii iii : {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-          {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? ` Â· iiÃ©iiiiii ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}` : i Â· iiÃ©iiiiii iiiiiiiii}
-          {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? i â iiii iâiii iiii ii iiiiiiii : i â ii iiiiiiii}
-        </i>
-      i : i
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiii iiiiiiiiiii">iiiiii iiiiiiii iii iiÃ§ii iiii ii iiiiiii</i>
-      i}
-      {iiiiiiiiiiii && i
-        <iii iiiiiiiii="iiiiii iiiiiiiiiii iiiiii iiiiiiiiiiiiiii iiiiiiiiii iiii iiiiii iiiiiii iiiiiiiii">
-          <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiii">
-            ð ii iiiiiiii iii {iiiiiii ? iâ ii iiiiii âi : iiiiiiiii === iiiiiiiiiiii ? iâ iiiiiiiii ii iiiiiâ¦i : iâ iii ii iiiiiii}
-          </iii>
-          <i iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiii">
-            <i>Ã iiii Ã§i iiii ?</i> iiiii ii ii ii iiiii, iiiiiiiiiii iiiiii ii iiiiiiii iiii ii
-            iiiiiiii iâiiiii iii iiiiiiii iii <i>iiiiiii iiiiiii ii iii</i>i iiiiiii iii iiiiii,
-            ii iiiiii iiii iii iiiiiÃ©i iii ii iiiiii <i>iiii iiiiiiii iiiiiiiii, ii ii iiÃ§iii iii
-            iii iiiiii iiiiiii ii ii iiiiii ii ii iiii iiii</i> ii iiiiiiii iâiii iiiiiiiii iii
-            iiiiiii ii ii ii iiiii ii ii iiiiiii
-          </i>
-          <i iiiiiiiii="iiiiii iiiiiii iiiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiii">
-            {iiiiiii
-              ? iâ ii iiiiii : iii iiiiiii iiiiiii iiiiiii ii iiii ii iiiiiiii iii iiiiiiii
-              : iiiiiiiii === iiiiiiiiiiii
-                ? iâ³ iiiiiiiii ii ii iiiiiiii ii iiiii : iiiiiiii iiiiiiii iiiiiiii, Ã  iâiii iiiii ii iiiiiiiiii
-                : iiiiiiiii
-                  ? iâ iiiiiiiiiiii iiiiiÃ©i : iiiiiiiiiii iiiÃ´ii Ã  iiiiii ii iâiiiiiii ii iiii â iiiiiiiiiiii â iiiiiiiii ; iii iÃ©iÃ©iiiii, iÃ©iiiiii â iiiiiiiiiiiii, iiii iiiiiii iiiiiiiiiiii
-                  : iiiiiiiii === iiiiiiiiiiiii
-                    ? iâ ï¸ iiiiiiii iiiiiiiiiii : iiiiii ii iiiiiiiiiiii ii iâiiiiiiii ii iiii Ã  iâiii iiiii, iiii iiiiiii iiiiiiiiiii iii iiiiiiiiii iiii iii, iiiiiii iiiiÃ´i iii iÃ©iÃ©iiiii iiii iiiiii ii iiiiiii
-                    : ið¤ iii iiiiii iiiiiiÃ©i : iiiii ii iiiii iiiiiiiiii iiii iiiiiiiiiii ii iiiiiiii ii iiiiiiii iii iiiiii iiiiiiiii}
-          </i>
-          {iiiiiiiiiiiiiiiiiiiiiii ? i
+        <Navigation className="w-4 h-4 shrink-0" />
+        {gpsReal
+          ? '📍 Ma position GPS ✓'
+          : gpsStatus === 'requesting'
+            ? '📍 Recherche de ma position…'
+            : gpsDenied
+              ? '📍 Ma position GPS : refusée'
+              : gpsStatus === 'unavailable'
+                ? '📍 Ma position GPS : introuvable'
+                : '📍 Ma position GPS'}
+      </button>
+      <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
+        « Ma position GPS » : touche pour voir à quoi ça sert, si les clients proches te voient,
+        et relancer ou partager ta localisation.
+      </p>
+      {gpsError && !gpsReal && (
+        <p className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">{gpsError}</p>
+      )}
+      {currentCourier.online && !gpsReal && (
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">
+          Tu es marqué en ligne, mais ta position GPS n’est pas transmise en ce moment :
+          tu ne reçois pas les offres des clients proches et les clients ne voient pas ta position.
+          Vérifie la localisation de ton téléphone, puis touche « Ma position GPS » pour relancer.
+        </p>
+      )}
+      {onlineError && (
+        <p className="text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-2xl px-3.5 py-2.5 mt-2 leading-relaxed">{onlineError}</p>
+      )}
+      {currentCourier.position ? (
+        <p className="text-[11px] text-neutral-400 mt-1.5 text-center">
+          Dernière position GPS : {positionAgeLabel(currentCourier.positionUpdatedAt)}
+          {formatAccuracy(currentCourier.positionAccuracyM) ? ` · précision ${formatAccuracy(currentCourier.positionAccuracyM)}` : ' · précision inconnue'}
+          {isPositionStale(currentCourier.positionUpdatedAt) ? ' — elle n’est plus en direct.' : ' — en direct.'}
+        </p>
+      ) : (
+        <p className="text-[11px] text-neutral-400 mt-1.5 text-center">Aucune position GPS reçue pour le moment.</p>
+      )}
+      {gpsPanelOpen && (
+        <div className="mt-2.5 rounded-3xl border border-blue-200 bg-blue-50 px-4 py-3.5 text-sm shadow-sm">
+          <div className="font-display font-extrabold text-blue-900">
+            📍 Ma position GPS {gpsReal ? '— en direct ✓' : gpsStatus === 'requesting' ? '— recherche en cours…' : '— pas en direct'}
+          </div>
+          <p className="mt-1.5 text-xs text-blue-900 leading-relaxed">
+            <b>À quoi ça sert ?</b> Quand tu es en ligne, SOUTRAMOTOR envoie ta position pour te
+            proposer d’abord les demandes des <b>clients proches de toi</b>. Pendant une course,
+            le client suit ton arrivée sur la carte. <b>Sans position transmise, tu ne reçois pas
+            les offres proches et le client ne te voit pas.</b> Ta position n’est transmise que
+            lorsque tu es en ligne ou en course.
+          </p>
+          <p className="mt-1.5 text-xs font-bold text-blue-900 leading-relaxed">
+            {gpsReal
+              ? '✅ En direct : les clients proches peuvent te voir et recevoir tes offres.'
+              : gpsStatus === 'requesting'
+                ? '⏳ Recherche de ta position en cours : patiente quelques secondes, à l’air libre si possible.'
+                : gpsDenied
+                  ? '⛔ Localisation refusée : autorise-la (icône à gauche de l’adresse du site → Localisation → Autoriser ; sur téléphone, Réglages → Localisation), puis relance ci-dessous.'
+                  : gpsStatus === 'unavailable'
+                    ? '⚠️ Position introuvable : active la localisation de l’appareil et sors à l’air libre, puis relance ci-dessous. Sur ordinateur sans GPS, utilise plutôt ton téléphone pour passer en ligne.'
+                    : '💤 Pas encore partagée : passe en ligne ci-dessous pour transmettre ta position et recevoir les offres proches.'}
+          </p>
+          {currentCourier.position ? (
             <>
-              <i iiiiiiiii="iiiiii iiiiiiiiiiiii iiiiiiiiiiiii">
-                {iiiiiiiiiiiii ? iiiiiiiiii ii iii ii ii iiiâ¦i : iiiiiiiii ?? iiii iiiiiiii ii ii iiiii Ã  iii iiiiiiiii}
-              </i>
-              <i iiiiiiiii="iiii iiiiiii iiiiiiiiiiiii">
-                iiiiiiiiÃ©ii : {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}, {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-                {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? ` Â· iiÃ©iiiiii ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}` : i Â· iiÃ©iiiiii iiiiiiiii}
-                {i i}Â· {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-                {iiiiiii ? ii : i â iiiii iiiiiÃ¨ii iiiiiiii iâiii iiii ii iiiiiiii}
-              </i>
+              <p className="mt-1.5 text-blue-900 font-semibold">
+                {gpsStreetBusy ? 'Recherche du nom de ta rue…' : gpsStreet ?? 'Rue inconnue de la carte à cet endroit.'}
+              </p>
+              <p className="mt-1 text-xs text-blue-800">
+                Coordonnées : {currentCourier.position.lat.toFixed(6)}, {currentCourier.position.lng.toFixed(6)}
+                {formatAccuracy(currentCourier.positionAccuracyM) ? ` · précision ${formatAccuracy(currentCourier.positionAccuracyM)}` : ' · précision inconnue'}
+                {' '}· {positionAgeLabel(currentCourier.positionUpdatedAt)}
+                {gpsReal ? '' : ' — cette dernière position n’est plus en direct.'}
+              </p>
             </>
-          i : i
-            <i iiiiiiiii="iiiiii iiiiiii iiiiiiiiiiiii">
-              iiiiii iiiiiiii iiÃ§ii iiii ii iiiiii : Â« iiiiiiiii Â» ii Â« iiiiiiii Â» iiiiii iiiiiiiii
-              iÃ¨i ii iiiiiÃ¨ii iiiiiiii iiiiiiiiii
-            </i>
-          i}
-          <iii iiiiiiiii="iiii iiiiiiiiiii iiiii iiiiii">
-            <iiiiii
-              iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiii{ iii: iiiiiiiiiiiiiiiiiiiiiii, iiiii: iiiiiiiiii }i}
-              iiiiiiii={iiiiiiiiiiiiiiiiiiiiiiii}
-              iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiiiiii"
+          ) : (
+            <p className="mt-1.5 text-xs text-blue-800">
+              Aucune position reçue pour le moment : « Recentrer » et « Partager » seront possibles
+              dès la première position transmise.
+            </p>
+          )}
+          <div className="grid grid-cols-2 gap-2 mt-2.5">
+            <button
+              onClick={() => currentCourier.position && setMapFocus({ pos: currentCourier.position, nonce: Date.now() })}
+              disabled={!currentCourier.position}
+              className="py-2.5 px-3 rounded-full bg-blue-600 text-white font-bold text-xs disabled:opacity-40 leading-tight"
             >
-              ð¯ iiiiiiiii ii iiiii iii iii
-            </iiiiii>
-            <iiiiii
-              iiiiiii={ii => iiii iiiiiiiiii}
-              iiiiiiii={iiiiiiiiii}
-              iiiiiiiii="iiiiii iiii iiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiii iiiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiiiiii"
+              🎯 Recentrer la carte sur moi
+            </button>
+            <button
+              onClick={() => void retryGps()}
+              disabled={onlineBusy}
+              className="py-2.5 px-3 rounded-full bg-white border border-blue-200 text-blue-800 font-bold text-xs disabled:opacity-60 leading-tight"
             >
-              {iiiiiiiiii
-                ? iiiiiiiiiâ¦i
-                : iiiiiiiiiiiiiiiiiiiii
-                  ? ið iiiiiiii ii iiii
-                  : iâ¶ï¸ iiiiii ii iiiii ii iiiiiiii ii iiiiiiiii}
-            </iiiiii>
-            <iiiiii
-              iiiiiii={ii => iiii iiiiiiiiiiiiiiiii}
-              iiiiiiii={iiiiiiiiiiiiiiiiiiiiiiii}
-              iiiiiiiii="iiiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiii iiiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiiiiii"
+              {onlineBusy
+                ? 'Patiente…'
+                : currentCourier.online
+                  ? '🔄 Relancer le GPS'
+                  : '▶️ Passer en ligne et partager ma position'}
+            </button>
+            <button
+              onClick={() => void shareMyPosition()}
+              disabled={!currentCourier.position}
+              className="col-span-2 py-2.5 px-3 rounded-full bg-white border border-blue-200 text-blue-800 font-bold text-xs disabled:opacity-40 leading-tight"
             >
-              ð iiiiiiii ii iiiiiiiiiiii iiiiiiiiiâ¦i
-            </iiiiii>
-          </iii>
-          {iiiiiiiiiiii && <i iiiiiiiii="iiii iiiiiii iiiiiiiiiiiii iiiiiiiiiiiii">{iiiiiiiiiiii}</i>}
-        </iii>
-      i}
+              🔗 Partager ma localisation (WhatsApp…)
+            </button>
+          </div>
+          {gpsShareNote && <p className="mt-2 text-xs font-semibold text-blue-900">{gpsShareNote}</p>}
+        </div>
+      )}
 
-      {/i iiiiiiii ii iiiiiiii iiiiiiiiiiiiii i/}
-      {iiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiii > i && i
-        <iii iiiiiiiii="iiiiiiiii iiii">
-          {iiiiiiiiiii && i
-            <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii">
-              {iiiiiiiiiii}
-            </i>
-          i}
-          {iiiiiiiiiiiiiiiiii => i
-            <iiiiiiiii
-              iii={`${iiiiiiiiiiiiiiii}i${iiiiiiiiiiiiiii}`}
-              iiiii={iiiii}
-              iiiiiiii={iiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiiiiiiiiiiiiii}
-              iiiii={iiiii}
-              iiii={iiiiiiiiiii === iiiiiiiiiiiiiiii}
-              iiiiiiiiii={iiiiiiiiii}
-              iiiiiiiiiiiiiii={iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiii : iiii}
-              iiiiiiii={ii => iiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-              iiiiiiii={ii => iiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
+      {/* Offre(s) de dispatch prioritaire(s) */}
+      {currentCourier.online && offers.length > 0 && (
+        <div className="space-y-3 mt-4">
+          {acceptError && (
+            <p className="text-red-600 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-xs font-semibold">
+              {acceptError}
+            </p>
+          )}
+          {offers.map((offer) => (
+            <OfferCard
+              key={`${offer.deliveryId}-${offer.expiresAt}`}
+              offer={offer}
+              delivery={state.deliveries.find((d) => d.id === offer.deliveryId)}
+              nowMs={nowMs}
+              busy={offerBusyId === offer.deliveryId}
+              activeRuns={activeRuns}
+              courierPosition={!isPositionStale(currentCourier.positionUpdatedAt) ? currentCourier.position : null}
+              onAccept={() => void handleAccept(offer.deliveryId)}
+              onRefuse={() => void handleRefuse(offer.deliveryId)}
             />
-          ii}
-        </iii>
-      i}
+          ))}
+        </div>
+      )}
 
-      {/i iiiÃªiii iiiiiiii iiiii Ã©iiii i/}
-      {iiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiii > i
-        && iiiiiiiiiiiiiiiii i== `${iiiiii[i]iiiiiiiiiii}i${iiiiii[i]iiiiiiiiii}` && i
-        <iii iiiiiiiii="iiiii iiiiiii ii[iiii] iiiiiiii/ii iiii iiiiiiiii ii:iiiiiiiiiiii iiiiiiiiiiiiii iii">
-          <iii iiiiiiiii="iiiiii iiiiiiii iiiiiiiiiiiii [iiiiiiiiiiiiiiiiiiiiiiiii:i]">
-            <iiiiiiiii
-              iiiii={iiiiii[i]}
-              iiiiiiii={iiiiiiiiiiiiiiiiiiiiiiiii => iiii === iiiiii[i]iiiiiiiiiiii}
-              iiiii={iiiii}
-              iiii={iiiiiiiiiii === iiiiii[i]iiiiiiiiiii}
-              iiiiiiiiii={iiiiiiiiii}
-              iiiiiiiiiiiiiii={iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiiiiiiiiiiii : iiii}
-              iiiiiiii={ii => iiii iiiiiiiiiiiiiiiiiii[i]iiiiiiiiiiii}
-              iiiiiiii={ii => iiii iiiiiiiiiiiiiiiiiii[i]iiiiiiiiiiii}
+      {/* Fenêtre d'alerte plein écran */}
+      {currentCourier.online && offers.length > 0
+        && dismissedOfferKey !== `${offers[0].deliveryId}-${offers[0].expiresAt}` && (
+        <div className="fixed inset-0 z-[1000] bg-black/70 flex items-end sm:items-center justify-center p-3">
+          <div className="w-full max-w-md animate-pulse [animation-iteration-count:2]">
+            <OfferCard
+              offer={offers[0]}
+              delivery={state.deliveries.find((d) => d.id === offers[0].deliveryId)}
+              nowMs={nowMs}
+              busy={offerBusyId === offers[0].deliveryId}
+              activeRuns={activeRuns}
+              courierPosition={!isPositionStale(currentCourier.positionUpdatedAt) ? currentCourier.position : null}
+              onAccept={() => void handleAccept(offers[0].deliveryId)}
+              onRefuse={() => void handleRefuse(offers[0].deliveryId)}
             />
-            <iiiiii
-              iiiiiii={ii => iiiiiiiiiiiiiiiiiiiii`${iiiiii[i]iiiiiiiiiii}i${iiiiii[i]iiiiiiiiii}`i}
-              iiiiiiiii="iiiiii iiii iiiiiiii iiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiii iiiiii"
+            <button
+              onClick={() => setDismissedOfferKey(`${offers[0].deliveryId}-${offers[0].expiresAt}`)}
+              className="w-full mt-2 bg-white text-ink font-bold py-3 rounded-full text-sm shadow"
             >
-              iiii iiii iiii iiâiiiii iiiii iiiiiiÃ©i iiiiiiiiiii
-            </iiiiii>
-          </iii>
-        </iii>
-      i}
+              Voir plus tard (l’offre reste affichée ci-dessous)
+            </button>
+          </div>
+        </div>
+      )}
 
-      {/i iiiiiii ii iiiiiiii iiiii i/}
-      <iii iiiiiiiii="iiii">
-        {iii === iiiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiii">
-            {iiiiiiiiiii && iiiiiiiiiiiii === i && i
-              <i iiiiiiiii="iiiiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiii iiiiiiiiiiiii">
-                {iiiiiiiiiii}
-              </i>
-            i}
-            {iiiiiiiiii ? i
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii">
-                <i>ð iii iiiiiiii iii iiiiiii iiii iÃ©iiiiÃ©ii iii iiiiiiii iiii ii iiiiiiiiii iiiiii</i>
-                <iiiiii
-                  iiiiiii={ii => iiiiiiiiiiiiiiiiiiii}
-                  iiiiiiiii="iiiiii iiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii"
+      {/* Contenu de l'onglet actif */}
+      <div className="mt-4">
+        {tab === 'demandes' && (
+          <div className="space-y-3">
+            {acceptError && offers.length === 0 && (
+              <p className="text-red-600 bg-red-50 border border-red-200 rounded-2xl px-3.5 py-2.5 text-xs font-semibold">
+                {acceptError}
+              </p>
+            )}
+            {!subActive ? (
+              <div className="text-sm text-amber-900 bg-peach border border-peach-border rounded-3xl px-4 py-4">
+                <p>🔒 Les demandes des clients sont réservées aux livreurs avec un abonnement actif.</p>
+                <button
+                  onClick={() => setTab('abonnement')}
+                  className="mt-2.5 bg-brand text-white text-xs font-bold px-4 py-2 rounded-full"
                 >
-                  iiii iii iiiiiiiiii
-                </iiiiii>
-              </iii>
-            i : iiiiiiiiiiiiiiiiiiiiii ? i
-              <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiii iiii iiiiiiiiiii">
-                <i>ii ii iiii iiiii : iii iiiiiiii iii iiiiiii iiii iiiiiiÃ©ii iii iiiiiiii <i>ii iiiii</i> ii ii iiiiii iiiii ii iiiii iiii iii iiiiiiiii</i>
-                <iiiiii
-                  iiiiiii={iiiiiiii}
-                  iiiiiiiii="iiiiii iiiiii iiiiiiiiii iiiiiii iiiiiiiii iiii iiii iiiiiiiiiiii"
+                  Voir mon abonnement
+                </button>
+              </div>
+            ) : !currentCourier.online ? (
+              <div className="text-sm text-neutral-600 bg-white border border-neutral-200/80 rounded-3xl px-4 py-4 shadow-card">
+                <p>Tu es hors ligne : les demandes des clients sont proposées aux livreurs <b>en ligne</b> de ta ville. Passe en ligne pour les recevoir.</p>
+                <button
+                  onClick={goOnline}
+                  className="mt-2.5 bg-ink text-white text-xs font-bold px-4 py-2 rounded-full"
                 >
-                  {iiiiiiiiiii}
-                </iiiiii>
-              </iii>
-            i : iiiiiiiiiiiiiiii === i ? i
+                  {onlineLabel}
+                </button>
+              </div>
+            ) : available.length === 0 ? (
               <>
-                <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiii iiiiiiiiiiiiiii">
-                  iii iiiiiiiii iiiiiiii iiii iâiiiii <i>iiiiiiÃ©ii ii iiiiiiiÃ© iii iiiiiiii ii iiiii
-                  iii iiii iiiiiii</i> iiiiii ii ii i, iiiii iiiiiiiii iiiii iiiii ii iiiiiiii iii iii
-                  iiiiiiii <i>iiiiiiii Ã  iiii</i> iiiÃ¨i iii iiiiiii
-                </i>
-                <iiiiiiiiii iiii={`iiiiii iiiiiii iiiiiii Ã  iiii Ã  ${iiiiiiiiiiiiiiiiiii} iiii ii iiiiiii iiiii ii iiiii : iÃ¨i iiâiii iiiiiii iiiiii ii iii iiiiiiii, iiii ii iiii iiiiiiÃ©i ii iiiii iiiiiiiiiiii`} />
+                <p className="text-xs text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 leading-relaxed">
+                  Les nouvelles demandes sont d’abord <b>proposées en priorité aux livreurs en ligne
+                  les plus proches</b> (offre de 30 s, refus gratuit). Cette liste ne contient que les
+                  demandes <b>ouvertes à tous</b> après ces vagues.
+                </p>
+                <EmptyState text={`Aucune demande ouverte à tous à ${currentCourier.city} pour le moment. Reste en ligne : dès qu’une demande proche de toi arrivera, elle te sera proposée en offre prioritaire.`} />
               </>
-            i : i
+            ) : (
               <>
-                <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiii iiiiiiiiiiiiiii">
-                  ð <i>iiiiiiii iiiiiiii Ã  iiii iii iiiiiiii ii iiiii</i> iiiiÃ¨i iii iiiiii iâiiiiii
-                  iii iiii iiiiiiiii ii iiiiiii iii iiiiiii iiiiiiii ii iiiiiii
-                </i>
-                {iiiiiiiiiiiiiii{ iiiiiiii: i, iiiiiiiii, iiiiii }i => i
-                <iii iii={iiii} iiiiiiiii={`iiiiiiii iiiiii iiiiiiiiiii iii iiiiiiiiiii ${iiiiiiiiii ? iiiiiiiiiiiii iiiiii iiiiiiiiii/iii : iiiiiiiiiiiiiiiiiii/iii}`}>
-                  <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiii">
-                    <iiii iiiiiiiii="iiii iiiiiiiiiiii iiiii">
-                      <iiii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiii}</iiii>
-                      <iiiiiiiiii iiiii={iiiiiii} />
-                    </iiii>
-                    {iiiiiiiiii ? i
-                      <iiii iiiiiiiii="iiiii[iiii] iiiiiiiiii iiiiiiii iiiiiiiiii iiiiii iiiiii iiiiiiiiiiii">â¡ iiiiiiiiiii</iiii>
-                    i : i
-                      <iiii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii}</iiii>
-                    i}
-                  </iii>
-                  <iii iiiiiiiii="iiiiiiiiiii">
-                    <iiiiiiiiiii iiii="iiiiii" iiiii={iiiiiiiiiiiii} />
-                    <iiiiiiiiiii iiii="iiiiiii" iiiii={iiiiiiiiiiiiii} />
-                  </iii>
-                  <iii iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiii">
-                    {iiiiiiiiiiiiiiii && <iii iii={iiiiiiiiiiiiiiii} iii="iiiii ii iiiii" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiii" />}
-                    <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiii iiiiii">{iiiiiiiiiiiiiiiiiii}</i>
-                  </iii>
-                  {iiiiiiiiii || iiiiii i== iiiii && i
-                    <iii iiiiiiiii="iiii iiiiiiiii iiiiiii iiii">
-                      {iiiiiiiii && i
-                        <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii">ð ii iiii</iiii>
-                      i}
-                      {iiiiii i== iiii && i
-                        <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiii iiiiiiiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii">
-                          iiiiiii Ã  i{iiiiii < i ? `${iiiiiiiiiiiiiiiii i iiiii} i` : `${iiiiiiiiiiiiiiiiiiiiiiiiiiiii, i,ii} ii`} ii iii
-                        </iiii>
-                      i}
-                    </iii>
-                  i}
-                  <iiiiii
-                    iiiiiiii={iiiiiiiiiii i== iiii}
-                    iiiiiii={ii => iiii iiiiiiiiiiiiiiiiii}
-                    iiiiiiiii="iiiiii iiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii"
+                <p className="text-xs text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-3 leading-relaxed">
+                  📋 <b>Demandes ouvertes à tous les livreurs en ligne</b> (après les vagues d’offres
+                  aux plus proches). Le premier qui accepte remporte la course.
+                </p>
+                {available.map(({ delivery: d, zoneMatch, distKm }) => (
+                <div key={d.id} className={`bg-white border rounded-3xl p-4 shadow-card ${d.priority ? 'border-brand ring-1 ring-brand/30' : 'border-neutral-200/80'}`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="flex items-center gap-2">
+                      <span className="font-display font-extrabold text-lg text-ink tabular-nums">{formatPrice(d.price)}</span>
+                      <SpeedBadge speed={d.speed} />
+                    </span>
+                    {d.priority ? (
+                      <span className="text-[11px] font-black bg-brand text-white px-2.5 py-0.5 rounded-full">⚡ PRIORITAIRE</span>
+                    ) : (
+                      <span className="text-xs text-neutral-500">{formatDateTime(d.createdAt)}</span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    <AddressLine icon="pickup" label={d.pickupLabel} />
+                    <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {d.parcelPhotoUrl && <img src={d.parcelPhotoUrl} alt="Photo du colis" className="w-12 h-12 rounded-xl object-cover border border-neutral-200 shrink-0" />}
+                    <p className="text-xs text-neutral-500 min-w-0 flex-1">{d.parcelDescription}</p>
+                  </div>
+                  {(zoneMatch || distKm !== null) && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {zoneMatch && (
+                        <span className="text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 px-2.5 py-0.5 rounded-full">📍 Ta zone</span>
+                      )}
+                      {distKm !== null && (
+                        <span className="text-[11px] font-bold bg-canvas text-neutral-600 px-2.5 py-0.5 rounded-full">
+                          Retrait à ~{distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm.toFixed(1).replace('.', ',')} km`} de toi
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  <button
+                    disabled={acceptingId !== null}
+                    onClick={() => void handleAccept(d.id)}
+                    className="w-full mt-3 bg-brand hover:bg-brand-dark text-white font-bold py-3 rounded-full disabled:bg-neutral-300 transition shadow-sm"
                   >
-                    {iiiiiiiiiii === iiii ? iiiiiiiiiiiiâ¦i : iiiiiiiii iiiii iiiiiii}
-                  </iiiiii>
-                </iii>
-                ii}
+                    {acceptingId === d.id ? 'Acceptation…' : 'Accepter cette course'}
+                  </button>
+                </div>
+                ))}
               </>
-            i}
-          </iii>
-        i}
+            )}
+          </div>
+        )}
 
-        {iii === iiiiiiiii && i
-          <iii iiiiiiiii="iiiiiiiii">
-            {iiiiiiiiiiiiiiiii >= i && i
-              <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii">
-                <i iiiiiiiii="iiiiiiiiii iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii">
-                  ð§­ iiiii iii iiiiii â {iiiiiiiiiiiiiiiii} iiiiiii iiiiiiiÃ©ii
-                </i>
-                <i iiiiiiiii="iiiiiiiiiiiiiiii iiiii[iiii] iiiiii">
-                  iiiii iiiiiiiiÃ© iiiiii ii iiiiiiii iiiiiiii iiiii iiiiiiiii iiii iiiiii iiiiiii
-                  iiiiii ii iiiii iiii iiiiii ii iiiiiii
-                </i>
-                <iii iiiiiiiii="iiiiiiiii iiii">
-                  {iiiiiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiii : iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii, ii => i
-                    <iiiiii
-                      iii={`${iiiiiiiiiiiiiiii}i${iiiiiiiii}`}
-                      iiiiiii={ii => iiiiiiiiiiiiiiiiiiiiiiiiiii}
-                      iiiiiiiii="iiiiii iiiiiiiii iiiiiiiiiiiiii iiiii:iiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii iiiiiiiiiiii iiiii iiiiiiiiii"
+        {tab === 'courses' && (
+          <div className="space-y-3">
+            {activeRuns.length >= 2 && (
+              <div className="bg-ink rounded-3xl p-4 shadow-card">
+                <p className="text-white font-display font-extrabold text-sm">
+                  🧭 Ordre des points — {activeRuns.length} courses regroupées
+                </p>
+                <p className="text-neutral-400 text-[11px] mt-0.5">
+                  Ordre conseillé depuis ta position (retrait avant livraison pour chaque colis).
+                  Touche un point pour ouvrir la course.
+                </p>
+                <div className="space-y-2 mt-3">
+                  {orderedStops(activeRuns, isPositionStale(currentCourier.positionUpdatedAt) ? null : currentCourier.position).map((stop, i) => (
+                    <button
+                      key={`${stop.delivery.id}-${stop.kind}`}
+                      onClick={() => openDelivery(stop.delivery)}
+                      className="w-full text-left bg-neutral-900 hover:bg-neutral-800 rounded-2xl px-3.5 py-2.5 flex items-center gap-3 transition"
                     >
-                      <iiii iiiiiiiii="iii iii iiiiiiii iiiiiiiiiiii iiiiiiii iiiiiiiiii iiiiiiiiii iiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii">
-                        {i + i}
-                      </iiii>
-                      <iiii iiiiiiiii="iiiiiii iiiiii">
-                        <iiii iiiiiiiii="iiiii iiiiiiiiii iiiiiii iiiiiiiii iiiiiiii">
-                          {iiiiiiiii === iiiiiiii ? ið¦ iiiiiiii : ið iiiiiiiiii} â {iiiiiiiiii}
-                        </iiii>
-                        <iiii iiiiiiiii="iiiii iiiiiiiiiiiiiiii iiiii[iiii]">
-                          {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} Â· {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-                        </iiii>
-                      </iiii>
-                      <iiiiiiiiii iiiii={iiiiiiiiiiiiiiiiiii} />
-                    </iiiiii>
-                  ii}
-                </iii>
-              </iii>
-            i}
-            {iiiiiiiiiiiii === i ? i
-              <iiiiiiiiii iiii="ii iâii iii iiiiii ii iiiiiii iiiiiii iii iiiiiii iiii iiiiiiiii i" />
-            i : i
-              iiiiiiiiiiiiii => i
-                <iiiiii
-                  iii={iiii}
-                  iiiiiii={ii => iiiiiiiiiiiiiii}
-                  iiiiiiiii="iiiiii iiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii"
+                      <span className="w-7 h-7 shrink-0 rounded-full bg-brand text-white font-black text-sm flex items-center justify-center">
+                        {i + 1}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-white text-sm font-bold truncate">
+                          {stop.kind === 'pickup' ? '📦 Retrait' : '📍 Livraison'} — {stop.label}
+                        </span>
+                        <span className="block text-neutral-400 text-[11px]">
+                          {formatPrice(stop.delivery.price)} · {stop.delivery.parcelDescription}
+                        </span>
+                      </span>
+                      <SpeedBadge speed={stop.delivery.speed} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {myRuns.length === 0 ? (
+              <EmptyState text="Tu n’as pas encore de course. Accepte une demande pour commencer !" />
+            ) : (
+              myRuns.map((d) => (
+                <button
+                  key={d.id}
+                  onClick={() => openDelivery(d)}
+                  className="w-full text-left bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card hover:border-brand transition"
                 >
-                  <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiii">
-                    <iiii iiiiiiiii="iiii iiiiiiiiiiii iiiii">
-                      <iiii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiii}</iiii>
-                      <iiiiiiiiii iiiii={iiiiiii} />
-                    </iiii>
-                    <iiiiiiiiiii iiiiii={iiiiiiii} />
-                  </iii>
-                  <iii iiiiiiiii="iiiiiiiiiii">
-                    <iiiiiiiiiii iiii="iiiiii" iiiii={iiiiiiiiiiiii} />
-                    <iiiiiiiiiii iiii="iiiiiii" iiiii={iiiiiiiiiiiiii} />
-                  </iii>
-                  <iii iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiii">
-                    {iiiiiiiiiiiiiiii && <iii iii={iiiiiiiiiiiiiiii} iii="iiiii ii iiiii" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiii" />}
-                    <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiiii iiiiii"><i iiiiiiiii="iiiiiiii">iiiii :</i> {iiiiiiiiiiiiiiiiiii}</i>
-                  </iii>
-                  <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiiii iiiiiii iiiiiiiiiiiiiiii">
-                    <iiii iiiiiiiii="iiii iiiiiiiiiiii iiiii"><iiiiiii iiiiiiiii="iiiii iiiii" /> {iiiiii}</iiii>
-                    <iiii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiiiiiiii iiiiiiii">iÃ©iiii <iiiiiiiiiiii iiiiiiiii="iiiii iiiii" /></iiii>
-                  </iii>
-                </iiiiii>
-              ii
-            i}
-          </iii>
-        i}
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="flex items-center gap-2">
+                      <span className="font-display font-extrabold text-ink tabular-nums">{formatPrice(d.price)}</span>
+                      <SpeedBadge speed={d.speed} />
+                    </span>
+                    <StatusBadge status={d.status} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <AddressLine icon="pickup" label={d.pickupLabel} />
+                    <AddressLine icon="dropoff" label={d.dropoffLabel} />
+                  </div>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    {d.parcelPhotoUrl && <img src={d.parcelPhotoUrl} alt="Photo du colis" className="w-11 h-11 rounded-xl object-cover border border-neutral-200 shrink-0" />}
+                    <p className="text-xs text-neutral-500 min-w-0 flex-1"><b className="text-ink">Colis :</b> {d.parcelDescription}</p>
+                  </div>
+                  <div className="flex items-center justify-between mt-2.5 text-xs text-neutral-500">
+                    <span className="flex items-center gap-1"><MapIcon className="w-3.5 h-3.5" /> {d.city}</span>
+                    <span className="flex items-center gap-1 font-bold text-ink">Détail <ChevronRight className="w-3.5 h-3.5" /></span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+        )}
 
-        {iii === iiiiiii && i
-          <iii>
-            <iii iiiiiiiii="iiiiiiiii">
-              <iii iiiiiiiii="iiiiiiiiiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiiiiiiiiiii"><iiiiii iiiiiiiii="iii iii iiiii[#iiiiii]" /> iii iiiiiiiiiiii</iii>
-                <iiii iiiiiiiii="iiiiiiiiiiiiii">i % iiiiiiiiii</iiii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiiiiiiiiii">iiiii iiiiiiiâiii</iii>
-              <iii iiiiiiiii="iiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiii}</iii>
-              <iii iiiiiiiii="iiiiiiiiiiiii">
-                {iiiiiiiiiiiiiiiiiii} iiiiii{iiiiiiiiiiiiiiiiiii > i ? iii : ii} iiiiiiÃ©i{iiiiiiiiiiiiiiiiiii > i ? iii : ii} iiiiiiiâiii
-              </iii>
-              <iii iiiiiiiii="iiiiiiiiiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>i iiiii</iiii><i>{iiiiiiiiiiiiiiiiiiiiii}</i></iii>
-                <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>ii iiii</iiii><i>{iiiiiiiiiiiiiiiiiiiiiii}</i></iii>
-                <iii iiiiiiiii="iiiiiiiiiiiiii"><iiii>iiiii</iiii><i>{iiiiiiiiiiiiiiiiiiiiiii}</i></iii>
-              </iii>
-              <i iiiiiiiii="iiiiiiiiiiiiii">
-                ðµ ii iiiiii ii iiii iiiiiiiiiii, ii iiiÃ¨iii ii iii iii iiii : iiiiiiiiiii iiiii <i>i %</i> ii ii iiiiii iiiiii iii iiiiiii
-                ii iiiiiiiiiiii iiiiii iii iiiiiii iiiiiiÃ©ii iiii iâiiiiiiiiiii iiii iiiiiÃ¨iii iiiiiÃ©iii iiii ii iiiiiii ii iii ii iiiiii iii iiii ii iii iiiii
-              </i>
-            </iii>
+        {tab === 'gains' && (
+          <div>
+            <div className="mk-wallet">
+              <div className="mk-wallet-head">
+                <div className="mk-wallet-head-title"><Wallet className="w-5 h-5 text-[#FFB673]" /> Mon portefeuille</div>
+                <span className="mk-wallet-zero">0 % commission</span>
+              </div>
+              <div className="mk-wallet-label">Gains aujourd’hui</div>
+              <div className="mk-wallet-amount">{formatPrice(gainsToday)}</div>
+              <div className="mk-wallet-sub">
+                {deliveredTodayCount} course{deliveredTodayCount > 1 ? 's' : ''} terminée{deliveredTodayCount > 1 ? 's' : ''} aujourd’hui
+              </div>
+              <div className="mk-wallet-grid">
+                <div className="mk-wallet-cell"><span>7 jours</span><b>{formatPrice(gainsWeek)}</b></div>
+                <div className="mk-wallet-cell"><span>Ce mois</span><b>{formatPrice(gainsMonth)}</b></div>
+                <div className="mk-wallet-cell"><span>Total</span><b>{formatPrice(gainsTotal)}</b></div>
+              </div>
+              <p className="mk-wallet-note">
+                💵 Le client te paie directement, en espèces ou par son Wave : SOUTRAMOTOR prend <b>0 %</b> et ne touche jamais cet argent.
+                Ce portefeuille compte les courses terminées dans l’application (100 dernières chargées) pour te montrer ce que tu gagnes par jour et par mois.
+              </p>
+            </div>
 
-            {/i iiiiiiiiiiii ii iiiiiii i/}
-            <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii iiii iiiiiiiiiiii iiiii">
-              iii iiiiiiiiiiii
-              <iiiiiiiiiiiiiiiiiiiiiiii iiiiiiii={iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiiii={iiiiiiiiiiii} />
-            </ii>
-            <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiiiiiiii iiiiiiÃ©ii iiii iiiiiÃ¨iii iiiiiii iiiiiÃ©iii</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiii">{iiiiiiiiiiiiiiiiiiiiiiiii} ii iiiiiii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiiiii iii iiiiiii iiiiiiÃ©ii iiii iiiiiÃ¨iii iiiiiÃ©ii, iii ii iiiii iiiiii iâiiiiiiiiiiii</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiii">{iiiiiiiiiiiiiiiiiiiiiii} ii iiiiiii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiii > i ? `${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}/i` : iâi}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiii iiiiiii i{iiiiiiiiiiiiiiiiiiiiiiiiii} iiiii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii={`iiiiiiiiiiii iiiiiiiiiiiiii iiiiiii iiiiiiiiiiii ${iiiiiiiiiiiii >= ii ? iiiiiiiiiiiiii : iiiiiiiiii}`}>{iiiiiiiiiiiii} %</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">
-                  iiii iâiiiiiiiiii i{iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiii{iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii > i ? iii : ii} ii iiiii ii iiiiii, iiiiÃ©ii iii iii iiiiiÃ¨iii iiiiiÃ©iii
-                </iii>
-              </iii>
-            </iii>
-            <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">
-              ii iiii iâiiiiiiiiii iii iiiiiii iiiiiiiii iii iiiiiii ii Ã  iâiiiiiiiiiiiiii : iâiiiiiii iii iiiiii iiiiiiÃ©i iiâii iii iâiiiÃªiiiiiii iÃ©iii
-              iii iiiiiiii ii iiiiiiiii iiiiiiiii iiiiiii iii iii iii iiiiiÃ¨iii iiiiiii iiiiiÃ©ii iiii iâiiiiiiiiiii, iii iii iiii iâiiiiiiiiii iiiiii iâiiiiiiiiiiii
-            </i>
-            <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii">iiiiiiiiii iii iiiiiii iiiiiiÃ©ii</ii>
-            {iiiiiiiiiiiiiiii === i ? i
-              <iiiiiiiiii iiii="iiiiii iiiiiiiii iiiiiiÃ©i iiii ii iiiiiii" />
-            i : i
-              <iii iiiiiiiii="iiiiiiiii">
-                {iiiiiiiiiiiiiiiii => i
-                  <iii iii={iiii} iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiii iiii iiiiiiiii">
-                    <iii iiiiiiiii="iiiiiii">
-                      <iii iiiiiiiii="iiiiiii iiiiiiiii iiiiiiii iiiiiiii">{iiiiiiiiiiiiii}</iii>
-                      <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiiiii}</iii>
-                    </iii>
-                    <iiii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii">+{iiiiiiiiiiiiiiiiiiii}</iiii>
-                  </iii>
-                ii}
-              </iii>
-            i}
-            <iii iiiiiiiii="iiii iiiiiiiiiiii iiiii iiii iiiiiiiiiiiiii">
-              <iiiii iiiii={iiiiiiiiiiiiiiiiiiiiiiii} iiii={ii} />
-              <iiii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiii iiiiiii : {iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}/i i{iiiiiiiiiiiiiiiiiiiiiiiiii} iiiii</iiii>
-            </iii>
-          </iii>
-        i}
+            {/* Statistiques du livreur */}
+            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5 flex items-center gap-2">
+              Mes statistiques
+              <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+            </h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{delivered.length}</div>
+                <div className="text-xs text-neutral-500">Livraisons terminées (100 dernières courses chargées)</div>
+                <div className="text-xs font-semibold text-neutral-600 mt-1">{deliveredThisMonth.length} ce mois-ci</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{formatPrice(gainsTotal)}</div>
+                <div className="text-xs text-neutral-500">Montant des courses terminées (100 dernières chargées, pas un total depuis l’inscription)</div>
+                <div className="text-xs font-semibold text-neutral-600 mt-1">{formatPrice(gainsMonth)} ce mois-ci</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="font-display font-extrabold text-lg text-ink tabular-nums">{currentCourier.ratingCount > 0 ? `${currentCourier.ratingAvg.toFixed(1)}/5` : '—'}</div>
+                <div className="text-xs text-neutral-500">Note moyenne ({currentCourier.ratingCount} avis)</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className={`font-display font-extrabold text-lg tabular-nums ${cancelRatePct >= 20 ? 'text-red-600' : 'text-ink'}`}>{cancelRatePct} %</div>
+                <div className="text-xs text-neutral-500">
+                  Taux d’annulation ({currentCourier.cancellationsCount} annulation{currentCourier.cancellationsCount > 1 ? 's' : ''} au total du compte, livrées des 100 dernières chargées)
+                </div>
+              </div>
+            </div>
+            <p className="text-[11px] text-neutral-400 mt-2">
+              Un taux d’annulation bas inspire confiance aux clients et à l’administration : n’annulez une course acceptée qu’en cas d’empêchement réel.
+              Les montants et compteurs ci-dessus portent sur les 100 dernières courses chargées dans l’application, pas sur tout l’historique depuis l’inscription.
+            </p>
+            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Historique des courses terminées</h3>
+            {delivered.length === 0 ? (
+              <EmptyState text="Aucune livraison terminée pour le moment." />
+            ) : (
+              <div className="space-y-2">
+                {delivered.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between bg-white border border-neutral-200/80 rounded-2xl px-4 py-3 shadow-sm">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-ink truncate">{d.dropoffLabel}</div>
+                      <div className="text-xs text-neutral-500">{formatDateTime(d.deliveredAt)}</div>
+                    </div>
+                    <span className="font-display font-extrabold text-emerald-700 shrink-0 ml-2 tabular-nums">+{formatPrice(d.price)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex items-center gap-2 mt-4 justify-center">
+              <Stars value={currentCourier.ratingAvg} size={15} />
+              <span className="text-xs text-neutral-500">Note moyenne : {currentCourier.ratingAvg.toFixed(1)}/5 ({currentCourier.ratingCount} avis)</span>
+            </div>
+          </div>
+        )}
 
-        {iii === iiiiiii && i
-          <iii>
-            <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiiiii iiii iiiiiiiiiiiiiii">
-              iÃ©iiiÃ¨iii iiiiÃªii : iii iiiiÃ©ii, ii iiii ii iii iiiiiiii iiiiiii iii iii <i>iii iiiiiÃ¨iii iiiiiii iiiiiÃ©ii</i> ;
-              iii iiiiiiiiiii iiii ii <i>iiiiiiii iiiii ii iiiiii</i>i ii iiii iÃ©iiiii iiii iii iiii iÃ©iiiÃ¨iiii : ii iii iiiiiiiii, iii ii iiiii iiiiii iâiiiiiiiiiiii
-            </i>
-            {/i iiii ii iiiiiiiii i/}
-            <iii iiiiiiiii="iiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiiiiiiiii">
-              <iii>
-                <iii iiiiiiiii="iiiiiiiiii/ii iiiiiii iiiiiiiiiiiii">iiii ii iiiiiiiii</iii>
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii">
-                  {iiiiiiiiiiiiiiiiiiiiiiiiiii i iii / iiiiiiiiiiiiiiiiiiiiiiiiii, i,ii} %
-                </iii>
-                <iii iiiiiiiii="iiiiiiiiii/ii iiiiiii iiiiii">
-                  {iiiiiiiiiiiiiiii} iiiiÃ©i{iiiiiiiiiiiiiiii > i ? iii : ii} iii {iiiiiiiiiiiii} ii iiiii
-                </iii>
-              </iii>
-              <iii iiiii="ii" iiiiii="ii" iiiiiii="i i ii ii" iiiiiiiii="iiiiiiii" iiiiiiiiiii="iiii">
-                <iiiiii ii="ii" ii="ii" i="ii" iiii="iiii" iiiiii="iiiiiiii,iii,iii,iiii" iiiiiiiiiii="i" />
-                <iiiiii
-                  ii="ii" ii="ii" i="ii" iiii="iiii" iiiiii="#iiiiii" iiiiiiiiiii="i" iiiiiiiiiiiii="iiiii"
-                  iiiiiiiiiiiiiii={i i iiiiiii i ii}
-                  iiiiiiiiiiiiiiii={i i iiiiiii i ii i ii i iiiiiiiiiiiiiii / iiii}
-                  iiiiiiiii="iiiiiiiiii ii iii"
+        {tab === 'stats' && (
+          <div>
+            <p className="text-[11px] text-neutral-500 bg-white border border-neutral-200/80 rounded-2xl px-3.5 py-2.5 mb-3 leading-relaxed">
+              Périmètre honnête : les livrées, le mois et les communes portent sur les <b>100 dernières courses chargées</b> ;
+              les annulations sont le <b>compteur total du compte</b>. Le taux mélange donc ces deux périmètres : il est indicatif, pas un total depuis l’inscription.
+            </p>
+            {/* Taux de livraison */}
+            <div className="bg-brand rounded-3xl p-5 flex items-center justify-between shadow-card">
+              <div>
+                <div className="text-white/85 text-sm font-semibold">Taux de livraison</div>
+                <div className="font-display text-white font-extrabold text-5xl mt-1 tabular-nums">
+                  {(Math.round(deliveryRatePct * 10) / 10).toFixed(1).replace('.', ',')} %
+                </div>
+                <div className="text-white/85 text-sm mt-1.5">
+                  {delivered.length} livrée{delivered.length > 1 ? 's' : ''} sur {finishedTotal} au total
+                </div>
+              </div>
+              <svg width="86" height="86" viewBox="0 0 86 86" className="shrink-0" aria-hidden="true">
+                <circle cx="43" cy="43" r="34" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="8" />
+                <circle
+                  cx="43" cy="43" r="34" fill="none" stroke="#ffffff" strokeWidth="8" strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 34}
+                  strokeDashoffset={2 * Math.PI * 34 * (1 - deliveryRatePct / 100)}
+                  transform="rotate(-90 43 43)"
                 />
-                <iiii i="ii" i="ii" iiiiiiiiii="iiiiii" iiii="#iiiiii" iiiiiiii="ii" iiiiiiiiii="iii">
-                  {iiiiiiiiiiiiiiiiiiiiiiiiiii} %
-                </iiii>
-              </iii>
-            </iii>
+                <text x="43" y="48" textAnchor="middle" fill="#ffffff" fontSize="15" fontWeight="800">
+                  {Math.round(deliveryRatePct)} %
+                </text>
+              </svg>
+            </div>
 
-            {/i iÃ©iiiiiiiii iii iiiiiiiiii i/}
-            <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii">iÃ©iiiiiiiii iii iiiiiiiiii</ii>
-            <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iii iii iiiiiiiiiii iiiiiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii">
-                  <iiiii iiiiiiiii="iii iii iiiiiiiiiiiiiii" />
-                </iii>
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiii iiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">ii iiiii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iii iii iiiiiiiiiii iiiiiiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii">
-                  <iiiiiiiiiiii iiiiiiiii="iii iii iiiiiiiiiiiiiiii" />
-                </iii>
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiii">{iiiiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiiÃ©ii iiii iiiiiÃ¨iii iiiiiii iiiiiÃ©iii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iii iii iiiiiiiiiii iiiiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii">
-                  <iiiii iiiiiiiii="iii iii iiiiiiiiiiiiii" />
-                </iii>
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiii iiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiiÃ©ii ii iiiiiii iiii iiiiiÃ¨iii iiiiiÃ©iii</iii>
-              </iii>
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-                <iii iiiiiiiii="iii iii iiiiiiiiiii iiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii">
-                  <iiiiiii iiiiiiiii="iii iii iiiiiiiiiiii" />
-                </iii>
-                <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiiiiiiiii iiii iiiiiiiiiiii">{iiiiiiiiiiiiii}</iii>
-                <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii">iiiiiÃ©ii iiiiiiiii iiiii ii iiiiiii</iii>
-              </iii>
-            </iii>
+            {/* Répartition des livraisons */}
+            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Répartition des livraisons</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="w-9 h-9 rounded-2xl bg-violet-100 flex items-center justify-center">
+                  <Truck className="w-5 h-5 text-violet-600" />
+                </div>
+                <div className="font-display font-extrabold text-2xl text-ink mt-2 tabular-nums">{activeRuns.length}</div>
+                <div className="text-xs text-neutral-500">En cours</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="w-9 h-9 rounded-2xl bg-emerald-100 flex items-center justify-center">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div className="font-display font-extrabold text-2xl text-emerald-600 mt-2 tabular-nums">{delivered.length}</div>
+                <div className="text-xs text-neutral-500">Livrées (100 dernières courses chargées)</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="w-9 h-9 rounded-2xl bg-amber-100 flex items-center justify-center">
+                  <Clock className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="font-display font-extrabold text-2xl text-ink mt-2 tabular-nums">{deliveredThisMonth.length}</div>
+                <div className="text-xs text-neutral-500">Livrées ce mois-ci (100 dernières chargées)</div>
+              </div>
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card">
+                <div className="w-9 h-9 rounded-2xl bg-red-100 flex items-center justify-center">
+                  <XCircle className="w-5 h-5 text-red-500" />
+                </div>
+                <div className="font-display font-extrabold text-2xl text-red-500 mt-2 tabular-nums">{cancelledCount}</div>
+                <div className="text-xs text-neutral-500">Annulées (compteur total du compte)</div>
+              </div>
+            </div>
 
-            {/i iii iiiiiiii ii iiiiiiiii i/}
-            <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiii">iii iiiiiiii ii iiiiiiiii iiii iiiiiÃ¨iii iiiiiii iiiiiÃ©iii</ii>
-            {iiiiiiiiiiiiiii === i ? i
-              <iiiiiiiiii iiii="iiiiii iiiiiiiii iiiiiiÃ©i iiii ii iiiiii : iii iiiiiiii iiiiiiÃ®iiiii iii iiiÃ¨i iii iiiiiÃ¨iii iiiiiiiiiii" />
-            i : i
-              <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii iiiiiiiiiii">
-                {iiiiiiiiiiiiiiii => i
-                  <iii iii={iiiiii}>
-                    <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiiiii">
-                      <iiii iiiiiiiii="iiiiiiiii iiiiiiii">{iiiiii}</iiii>
-                      <iiii iiiiiiiii="iiiiiiiiiiiiiiii iiiiiiiiiiii">
-                        {iiiiiii} i{iiiiiiiiiiiiiiii > i ? iiiiiiiiiiiiiiiiiii / iiiiiiiiiiiiiiiii i iiii : i} %i
-                      </iiii>
-                    </iii>
-                    <iii iiiiiiiii="iii iiiiiiiiiiiiii iiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-                      <iii
-                        iiiiiiiii="iiiiii iiiiiiii iiiiiiiiiiii"
-                        iiiii={{ iiiii: `${iiiiiiii[i]iiiiii > i ? iiiiiiii / iiiiiiii[i]iiiiiii i iii : i}%` }}
+            {/* Top communes de livraison */}
+            <h3 className="font-display font-extrabold text-ink mt-5 mb-2.5">Top communes de livraison (100 dernières courses chargées)</h3>
+            {topAreas.length === 0 ? (
+              <EmptyState text="Aucune livraison terminée pour le moment : tes communes apparaîtront ici après tes premières livraisons." />
+            ) : (
+              <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 shadow-card space-y-3.5">
+                {topAreas.map((a) => (
+                  <div key={a.name}>
+                    <div className="flex items-center justify-between text-sm">
+                      <span className="font-bold text-ink">{a.name}</span>
+                      <span className="text-neutral-500 tabular-nums">
+                        {a.count} ({delivered.length > 0 ? Math.round((a.count / delivered.length) * 100) : 0} %)
+                      </span>
+                    </div>
+                    <div className="h-2 bg-neutral-100 rounded-full mt-1.5 overflow-hidden">
+                      <div
+                        className="h-full bg-brand rounded-full"
+                        style={{ width: `${topAreas[0].count > 0 ? (a.count / topAreas[0].count) * 100 : 0}%` }}
                       />
-                    </iii>
-                  </iii>
-                ii}
-              </iii>
-            i}
-            <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">
-              ii iiii ii iiiiiiiii = iiiiÃ©ii iiii iiiiiÃ¨iii iiiiiÃ©iii Ã· iiiiiÃ©ii iiiiiÃ©ii + iiiiiiiiiii iiiiiii ii iiiiiii : iÃ©iiiÃ¨iiii iiiiÃ©iiiii, iiii iiiiiiiiii
-              iii iiiiiiii iiii iÃ©iiiiii ii iiiii ii iiiiiiiii iii ii iiiiii iiiiii iiiiiiÃ©i iiiiiÃ©ii
-            </i>
-          </iii>
-        i}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] text-neutral-400 mt-3">
+              Le taux de livraison = livrées (100 dernières chargées) ÷ (livrées chargées + annulations totales du compte) : périmètres différents, taux indicatif.
+              Les communes sont déduites du point de livraison GPS de chaque course terminée chargée.
+            </p>
+          </div>
+        )}
 
-        {iii === iiiiiiiiiiii && <iiiiiiiiiiiiiiiii iiiiiiiiiiii={iiiiiiiiiiii} />}
-        {iii === iiiiiiii && <iiiiiiiiiiiiiiiiiii />}
-      </iii>
+        {tab === 'abonnement' && <SubscriptionPanel saspayReturn={saspayReturn} />}
+        {tab === 'profil' && <CourierProfilePanel />}
+      </div>
 
-      {/i iiii iiiiiiii iiiiii iiÃ§ii iiiiii i i/}
-      <iii iiiiiiiii="iiiii iiiiiiii iiiiiiiii iiii iiiiiiiiiiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiiii iiiiiii iiii">
-          <iii
-            iii={iiiiiii}
-            iiiiiiiii="iiiiii iiiiiiiiiiii iiiii iiiiiiiiiii iiii iiiiiiiiiiii iiiii iiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiiiiiiiiiii iiiiii iiiiiiiiiiii/ii"
-            iiii="iiiiiii"
-            iiiiiiiiii="iiiiiiii iiiiiii"
+      {/* Dock flottant sombre façon Screen 2 */}
+      <div className="fixed bottom-3 inset-x-0 z-40 pointer-events-none">
+        <div className="max-w-md mx-auto px-3">
+          <div
+            ref={tabsRef}
+            className="bg-ink rounded-full p-1.5 shadow-dock flex items-center gap-1 overflow-x-auto soutra-no-scrollbar pointer-events-auto border border-white/10"
+            role="tablist"
+            aria-label="Sections livreur"
           >
-            {i
+            {(
               [
-                { iii: iiiiiiiiii, iiiii: iiiiiiiiiiiii ? `â¡ iiiii i${iiiiiiiiiiiii}i` : `iiiiiiii${iiiiiiiiiiiiiiii ? ` i${iiiiiiiiiiiiiiii}i` : ii}` },
-                { iii: iiiiiiiii, iiiii: `iiiiiii${iiiiiiiiiiiiiiiii ? ` i${iiiiiiiiiiiiiiiii}i` : ii}` },
-                { iii: iiiiiii, iiiii: iiiiiii },
-                { iii: iiiiiii, iiiii: iiiiiiiiiiiiii },
-                { iii: iiiiiiiiiiii, iiiii: iiiiiiiiiiii },
-                { iii: iiiiiiii, iiiii: iiiiiiii },
-              ] ii { iii: iii; iiiii: iiiiii }[]
-            iiiiiiiii => i
-              <iiiiii
-                iii={iiiii}
-                iiiiiiiiiii={iii === iiiii}
-                iiiiiii={ii => iiiiiiiiiiiii}
-                iiiiiiiii={`iiiiiiii iiiiiiiiiiiiiiiii iiii iiiiii iiiiiiiiiiii iiiiiiiii iiiiiii iiiiiiiiii ${
-                  iii === iiiii
-                    ? iiiiiiiii iiiiiiiiii iiiiiiiiii
-                    : iiiiiiiiiiiiiiiii iiiii:iiiiiiiiiii
+                { key: 'demandes', label: offers.length ? `⚡ Offre (${offers.length})` : `Demandes${available.length ? ` (${available.length})` : ''}` },
+                { key: 'courses', label: `Courses${activeRuns.length ? ` (${activeRuns.length})` : ''}` },
+                { key: 'gains', label: 'Gains' },
+                { key: 'stats', label: 'Statistiques' },
+                { key: 'abonnement', label: 'Abonnement' },
+                { key: 'profil', label: 'Profil' },
+              ] as { key: Tab; label: string }[]
+            ).map((t) => (
+              <button
+                key={t.key}
+                data-active={tab === t.key}
+                onClick={() => setTab(t.key)}
+                className={`shrink-0 whitespace-nowrap px-4 py-2.5 rounded-full font-bold text-xs transition ${
+                  tab === t.key
+                    ? 'bg-brand text-white shadow-sm'
+                    : 'text-neutral-400 hover:text-white'
                 }`}
               >
-                {iiiiiii}
-              </iiiiii>
-            ii}
-          </iii>
-        </iii>
-      </iii>
-    </iii>
-  i;
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
-// âââ Ãiiii iiiiiiiiii âââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
+// ─── Écran Abonnement ─────────────────────────────────────────────────────────
 
-iiiiiiii iiiiiiiiiiiiiiiiii{ iiiiiiiiiiii = iiiii }: { iiiiiiiiiiii?: iiiiiii }i {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiii;
-  // iii ii : iiii iiiii + iiiiiiiiii
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiiii;
-    iiiii iiiiiii = iiiiiiiiii;
-    iiiii ii = iiiiiiiiiiiiiiiiiiiii => {
-      iiiii iii = iiiiiiiiiiiiiiiiiiiiii i iiiiiiii / iiiii;
-      iiiiiiiiiiiiiiiiiiiii;
-      ii iiii >= iii iiiiiiiiiiiiiiiiiiiiiiii;
-    }, iiiii;
-    iiiiii ii => iiiiiiiiiiiiiiiiiiiiiiii;
-  }, [iiiiiiiiiiii]i;
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
+function SubscriptionPanel({ saspayReturn = false }: { saspayReturn?: boolean }) {
+  const store = useStore();
+  const { state, currentCourier } = store;
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+  // Lot V4 : code promo + parrainage
+  const [promoInput, setPromoInput] = useState('');
+  const [promoMsg, setPromoMsg] = useState('');
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [returnElapsed, setReturnElapsed] = useState(0);
+  const [rechecking, setRechecking] = useState(false);
+  useEffect(() => {
+    if (!saspayReturn) return;
+    setReturnElapsed(0);
+    const started = Date.now();
+    const id = window.setInterval(() => {
+      const sec = Math.floor((Date.now() - started) / 1000);
+      setReturnElapsed(sec);
+      if (sec >= 90) window.clearInterval(id);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [saspayReturn]);
+  if (!currentCourier) return null;
 
-  iiiii iiiiiiiiiii = iiiii ii => {
-    ii iiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      iiiiiiiiiiiiiiii;
-      ii iiiiiiiiiiiiiiiiiâiii iiiiiiiiiiiiiiiii;
-    } iiiii {
-      iiiiiiiiiiiiiii iiii iiiii iâi iii ii Ãªiii iÃ©iiiiÃ© iiiiiiiiiiii iÃ©iiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiii;
+  const submitPromo = async () => {
+    if (promoBusy) return;
+    setPromoBusy(true);
+    setPromoMsg('');
+    try {
+      const msg = await store.redeemPromoCode(promoInput);
+      setPromoMsg(msg);
+      if (msg.startsWith('✅')) setPromoInput('');
+    } catch {
+      setPromoMsg('Le code promo n’a pas pu être vérifié (connexion). Réessaie.');
+    } finally {
+      setPromoBusy(false);
     }
   };
 
-  iiiii iiiiiiiiiii = iiiiiiiiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiii === iiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiii = ii => {
-    ii iiiiiiiiiiiiiiiiiiiiiiiiiiiiii iiiiii;
-    iiiii iiii = iiiiiiiiiiiiiiiiiii
-      `ðï¸ ii ii iiiiiii iiii Ã  iiiiiii ? iiiiiii iiiiiiiiiii : i % ii iiiiiiiiii, ii iiiiii iii % ii iii iiiiiii iiii i iii i/iiiii iiiiiiiiiii iii iiiii://iiiiiiiiiiiiiiiiiii ii iiiiiii iii iiii iiiiiii : ${iiiiiiiiiiiiiiiiiiiiiiiiiii}`,
-    i;
-    iiiiiiiiiiii`iiiii://iiiii/?iiii=${iiii}`, iiiiiiiii;
+  const myReferrals = state.referrals.filter((r) => r.referrerCourierId === currentCourier.id);
+  const shareReferral = () => {
+    if (!currentCourier.referralCode) return;
+    const text = encodeURIComponent(
+      `🏍️ Tu es livreur moto à Abidjan ? Rejoins SOUTRAMOTOR : 0 % de commission, tu gardes 100 % de tes courses pour 2 000 F/mois. Inscris-toi sur https://www.soutramotor.com et utilise mon code parrain : ${currentCourier.referralCode}`,
+    );
+    window.open(`https://wa.me/?text=${text}`, '_blank');
   };
 
-  iiiii iiiiiiiiiii = iiiii ii => {
-    ii iiiiiiii iiiiii;
-    iiiiiiiiiiiiiii;
-    iiiiiiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiiii {
-        iiiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiii;
-      } iiii {
-        iiiiiiiiiiiiiiiiiiii => {
-          iiiiiiiiiiiiiiii;
-          iiiiiiiiiiiiiii iiiiiiiiiii iiii ii iiiiiiii iâiii iii iiiiii : iÃ©iiiii ii iiiiiiiii, iiii iÃ©iiiiiii ii iiii iii iiii iiii ii iii iiii ii iiiiiiii iâiii iiiiiiiiii;
-        }, iiiiiii;
+  const startSaspay = async () => {
+    if (paying) return;
+    setPayError('');
+    setPaying(true);
+    try {
+      const err = await store.startSaspaySubscription();
+      if (err) {
+        setPayError(err);
+        setPaying(false);
+      } else {
+        window.setTimeout(() => {
+          setPaying(false);
+          setPayError('La redirection vers le paiement n’est pas partie : vérifie ta connexion, puis réessaie. Ne paie pas deux fois si une page de paiement s’est ouverte.');
+        }, 15_000);
       }
-    } iiiii {
-      iiiiiiiiiiiiiii iiiiiiii iâi iii ii iÃ©iiiiii iiiiiiiiiiii iÃ©iiiii iii iiiiiiii ii iÃ©iiiiiiiii;
-      iiiiiiiiiiiiiiii;
+    } catch {
+      setPayError('Le paiement n’a pas pu démarrer (connexion). Vérifie ton internet et réessaie.');
+      setPaying(false);
     }
   };
 
-  // iiiiii ii iiiiiiii : iÃ©iiiiiiiiii iiiiÃ©i Ã  ii i, iiiiii ii iiiiiii Ã©iiiiiii
-  iiiii iiiiiiiiiiiiii = iiiii ii => {
-    ii iiiiiiiiiiii iiiiii;
-    iiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iiiiiiii = iiiii ii iiiiiii ii iiiiii<iiiiii, iiiiiii>;
-      iiiii ii = iiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiii ii iii => iiiiiii<iiii>i | iiiiiiiii;
-      ii iiii iiiii iiiiiiiiiiiiiiiii;
-    } iiiii {
-      /i ii iiiiiii iiiiÃ© iiiii iiiiiiÃ© i/
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+  // Retour de paiement : vérification bornée à 90 s, jamais de spinner éternel.
+  const recheckPayment = async () => {
+    if (rechecking) return;
+    setRechecking(true);
+    try {
+      const anyStore = store as unknown as Record<string, unknown>;
+      const fn = (anyStore.refresh ?? anyStore.refreshData) as (() => Promise<void>) | undefined;
+      if (fn) await fn.call(anyStore);
+    } catch {
+      /* le message borné reste affiché */
+    } finally {
+      setRechecking(false);
     }
   };
-  iiiii iii = iiiiiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii;
-  iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiiiiii;
-  // iiiiiiiiii iiiii iiiiiiii iiiii, ii iÃ©iii : iii ii iiiiii iiiiiiii iiii
-  // iii iiiiiii iii iii iiiiiÃ© ii iiiiiiii iiiii = iiiii iiiiii iiiii
-  iiiii iiiiiiiiiiii = iiiiiiii
-    iiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-  i;
-  iiiii iiiiii = iiiiiiiiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiiiiiiiiiiii;
-  iiiii iiiiiiiiiiiii = iiiiii ii iiiiiii ii iiiiii<iiiiii, iiiiiii>iiiiiiiiiiiiiiiiiiiii ii iiiiii | iiiiiiiii;
-  iiiii iiiiiiiiiiiiiii = iiiiiiiiiiii && iiiiiiiiiiiii === iiiiiiiiiii;
-  iiiii iiiiiiiiiiiiiii = iiiiiiiiiiii && iiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiii === iiiiiiiiiii || iiiiiiiiiiiiii i== iiiiiiiiiiiii && iiiiiiiiiiiii < iiii;
-  iiiii iiiiiiiiiiiiiiiii = iiiiiiiiiiii && iiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiii === iiiiiiiiiiiii || iiiiiiiiiiiii >= iii;
+  const sub = subscriptionOf(state, currentCourier.id);
+  const active = isSubscriptionActive(sub);
+  // Validation AVANT paiement (Marc, 14 déc.) : pas de bouton paiement tant
+  // que l'admin n'a pas validé le dossier. Refus = aucun argent pris.
+  const docsComplete = Boolean(
+    (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+    (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
+  );
+  const canPay = currentCourier.verified && !currentCourier.suspended;
+  const paymentStatus = (store as unknown as Record<string, unknown>).paymentReturnStatus as string | undefined;
+  const returnConfirmed = saspayReturn && paymentStatus === 'confirmed';
+  const returnVerifying = saspayReturn && !returnConfirmed &&
+    (paymentStatus === 'verifying' || (paymentStatus !== 'unconfirmed' && returnElapsed < 90));
+  const returnUnconfirmed = saspayReturn && !returnConfirmed &&
+    (paymentStatus === 'unconfirmed' || returnElapsed >= 90);
 
-  iiiiii i
-    <iii>
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiiiiiiiiii iiiiiiiiiii">
-        <iii iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiiiiii iiiiiiiii iiiiiiiiiiiiiii">iiiiiiiiii iiiiiii</iii>
-        <iii iiiiiiiii="iiiiiiiiiiii iiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}<iiii iiiiiiiii="iiiiiiiii iiiiiiiiiiiiiiii"> / iiii</iiii></iii>
-        <ii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiii">
-          <ii>â iiiÃ¨i iiiiiiiÃ© iii iiiiiiii iii iiiiiii</ii>
-          <ii>â i % ii iiiiiiiiii â iii % ii iiii iiii iii</ii>
-          <ii>â iiiii Â« iiiiiiiÃ© iÃ©iiiiÃ©i Â» iiiÃ¨i iÃ©iiiiiiiiii iiiiiiiiiii iiiii/iiÃ¨ii iii ii iiiiiiiiiiiiiii ii iii ii iiiiii â iiiiii iÃ©iiiiÃ©i iii iÃ©iiiiÃ©i, iiiiiiiiii iiii ii iiiii iii ii iiiii</ii>
-        </ii>
-      </iii>
+  return (
+    <div>
+      <div className="bg-ink rounded-3xl p-5 text-center shadow-card">
+        <div className="text-neutral-400 text-xs font-bold uppercase tracking-widest">Abonnement livreur</div>
+        <div className="font-display text-white font-extrabold text-4xl mt-2 tabular-nums">{formatPrice(SUBSCRIPTION_PRICE)}<span className="text-base text-neutral-400"> / mois</span></div>
+        <ul className="text-left text-sm text-neutral-300 mt-4 space-y-1.5">
+          <li>✅ Accès illimité aux demandes des clients</li>
+          <li>✅ 0 % de commission — 100 % du prix pour toi</li>
+          <li>✅ Badge « identité vérifiée » après vérification automatique photo/pièce par IA (administration en cas de doute) — plaque déclarée non vérifiée, abonnement seul ne donne pas le badge</li>
+        </ul>
+      </div>
 
-      {iiiiii && i
-        <iii iiiiiiiii="iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <iiiiiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiiiiii" />
-          <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiiiiiiiiiii iiii">iii iiiiiiiiii iii iiiii iiiiiâii {iiiiiiiiiiiiii?iiiiiiiiiiiiiiii ?? iii?iiiiiii ?? iiiii}</i>
-          {iiii?iiiiiiiiiiiiii i== iiiiiiiii || iiiiiiiiiii?iiiiiiiiiiiiiii && i
-            <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-              {iii?iiiiiiiiiiiiii i== iiiiiiiii ? `${iiiiiiiiiiiiiiiii} iiiiiii iiiiiiiiiii ` : ii}
-              {iii?iiiiiiiiiiiii ? `${iiiiiiiiiiiiiiii} iiiiiii ii iiÃ©iii iiiiÃ©iÃ© iiii iiiiii iiii iiiii iiiii` : ii}
-            </i>
-          i}
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-            {iiiiii
-              ? iii iiii iiiiiiiiii Ã  iiii iiiiii : ii iiiiiiiiiiiiii iiiiiiii ii iiiii iiiÃ¨i iiiiiiiiiiii ii iiiiiiiiii
-              : iiii iiiii iÃ©iÃ  iiiÃ©i iiii iiiiiiiÃ©i : ii iÃ©iiiiii iii iiiÃ© iiiiiâÃ  ii iiiiiiiiii ii iii iiiiiiiii}
-          </i>
-        </iii>
-      i}
+      {active && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-3xl p-4 mt-4 text-center">
+          <BadgeCheck className="w-8 h-8 mx-auto text-emerald-600" />
+          <p className="font-extrabold text-emerald-800 mt-1">Ton abonnement est actif jusqu’au {formatDate(sub?.effectiveEndsAt ?? sub?.endsAt ?? null)}</p>
+          {(sub?.daysRemaining !== undefined || Boolean(sub?.deferredDays)) && (
+            <p className="text-xs text-emerald-700 mt-1">
+              {sub?.daysRemaining !== undefined ? `${sub.daysRemaining} jour(s) restant(s). ` : ''}
+              {sub?.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé sont inclus dans cette date.` : ''}
+            </p>
+          )}
+          <p className="text-xs text-emerald-700 mt-1">
+            {canPay
+              ? 'Tu peux renouveler à tout moment : le renouvellement ajoutera 30 jours après confirmation du paiement.'
+              : 'Tes jours déjà payés sont conservés : le décompte est gelé jusqu’à la validation de ton dossier.'}
+          </p>
+        </div>
+      )}
 
-      {iiiiiii && iii?iiiiiii && i
-        <iii iiiiiiiii="iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiiiiiiiii">iiiiiiiiii iiiÃ© â iiiii iiiiiiiÃ©i</i>
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-            {iiiiiiiiiiiiiiiiiii ? `iii iiiiiiiii : ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}i ` : ii}
-            {iiiiiiiiiiiiiiii ? `${iiiiiiiiiiiiiiii} iiiiiii ii iiÃ©iii iiiiÃ©iÃ©i ` : ii}
-            ii iÃ©iiiiii iiiiiiiii iiiÃ¨i {iiiiiiiiiiiiiiii === iiiiiiiiiiii ? iii iiiÃ©i ii ii iiiiiiiiiii : iii iiiiiiiiii ii iii iiiiiiii}i
-          </i>
-        </iii>
-      i}
+      {!active && sub?.frozen && (
+        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-4 text-center">
+          <p className="font-extrabold text-amber-900">Abonnement gelé — jours conservés</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            {sub.effectiveEndsAt ? `Fin effective : ${formatDate(sub.effectiveEndsAt)}. ` : ''}
+            {sub.deferredDays ? `${sub.deferredDays} jour(s) en crédit différé. ` : ''}
+            Le décompte reprendra après {sub.freezeReason === 'suspension' ? 'la levée de la suspension' : 'la validation de ton dossier'}.
+          </p>
+        </div>
+      )}
 
-      {/i iiiiii ii ii iiii ii iiiiiiii iiiiii i?iiiiii=iiiiiii i/}
-      {iiiiiiiiiiiiiii && i
-        <iii iiiiiiiii="iiiiiiiiii iiiiii iiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <iiiiiii iiiiiiiii="iii iii iiiiiii iiiiiiiiiiiii iiiiiiiiiiii" />
-          <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiiiiiiii iiii">iiiiii ii iiiiiiii : iÃ©iiiiiiiiii ii iiiiiâ¦</i>
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-            iii iiiiiiii iâiii iii iiiiii iiiiiiiÃ© iii iâiiÃ©iiiiiii ii ii ii iiiiiÃ© ii iiiiiiii,
-            iâiiiiiiiiii iii iiiiiiiiiii iÃ¨i ii iiiiiiiiiiii iiÃ©iiiiiiiiii iiiiiii ii iiiiiiii iiiiiiiii
-            ii iiii iii iii iiiiiÃ¨ii iiii iiiiiii iiiii iÃ©iiiiiiiiiii
-          </i>
-        </iii>
-      i}
-      {iiiiiiiiiiiiiiiii && iiiiiiiiiiiiiiii && i
-        <iii iiiiiiiii="iiiiiiiiiii iiiiii iiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiiiiiiiii">iiiiiiiiii iii iiiiiiiÃ©i iiiÃ¨i ii iiiiiiii</i>
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-            ii iiiiiiii i ii Ãªiii iiiiiÃ©, iiiiiiiiÃ©, ii ii iiiiiiiiiiii iiii iiiiii iiiiiiii
-            iÃ©iiiii iâiiiii ii iii iiiiii iiiiii iiiii i Ã©iÃ© iÃ©iiiÃ© : ii iii, ii iiiiiii iii ii
-            iiiiiiii ii iiiiiii iiii iâiiiii ii iiiiiiii ; ii iii, ii iiii iÃ©iiiiiii ii iiiiiiiii
-          </i>
-          <iiiiii
-            iiiiiii={ii => iiii iiiiiiiiiiiiiiii}
-            iiiiiiii={iiiiiiiiii}
-            iiiiiiiii="iiii iiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiii iiiiiiiiiiii iiiiiii"
+      {/* Retour de la page de paiement SasPay (?saspay=retour) */}
+      {returnVerifying && (
+        <div className="bg-blue-50 border border-blue-200 rounded-3xl p-4 mt-4 text-center">
+          <Loader2 className="w-7 h-7 mx-auto text-blue-600 animate-spin" />
+          <p className="font-extrabold text-blue-800 mt-1">Retour du paiement : vérification en cours…</p>
+          <p className="text-xs text-blue-700 mt-1 leading-relaxed">
+            Ton paiement n’est pas encore confirmé par l’opérateur. Si tu as validé le paiement,
+            l’activation est automatique dès la confirmation (vérification pendant 90 secondes maximum).
+            Ne paie pas une deuxième fois pendant cette vérification.
+          </p>
+        </div>
+      )}
+      {returnUnconfirmed && !returnVerifying && (
+        <div className="bg-amber-50 border border-amber-300 rounded-3xl p-4 mt-4 text-center">
+          <p className="font-extrabold text-amber-900">Activation non confirmée après 90 secondes</p>
+          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+            Le paiement a pu être refusé, abandonné, ou la confirmation peut encore arriver.
+            Vérifie d’abord si ton compte Mobile Money a été débité : si oui, ne repayes pas et
+            contacte le support avec l’heure du paiement ; si non, tu peux réessayer le paiement.
+          </p>
+          <button
+            onClick={() => void recheckPayment()}
+            disabled={rechecking}
+            className="mt-3 bg-ink disabled:bg-neutral-400 text-white font-bold px-5 py-2.5 rounded-full text-sm"
           >
-            {iiiiiiiiii ? iiÃ©iiiiiiiiiiâ¦i : iiÃ©iiiiiii ii iÃ©iiiiiiiiiii}
-          </iiiiii>
-          <iiiiiiiiiiiiiiiiiiiii
-            iiiiiiiii="iiii"
-            iiiiiii="iiiiiii iiiiiiiiiii, iâii iiiÃ© iii iiiiiiiiii iiiiiii iiii ii iâiii iiiiiiii iii iiiiiÃ©i iiiiiiiiiii iÃ©iiiiii ?"
+            {rechecking ? 'Vérification…' : 'Réessayer la vérification'}
+          </button>
+          <SupportWhatsAppButton
+            className="mt-2"
+            message="Bonjour SOUTRAMOTOR, j’ai payé mon abonnement livreur mais il n’est toujours pas activé. Pouvez-vous vérifier ?"
           />
-        </iii>
-      i}
-      {iiiiiiiiiiiiiii && i
-        <iii iiiiiiiii="iiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-          <i iiiiiiiii="iiiiiiiiiiiiii iiiiiiiiiiiiiiii">â iiiiiiii iiiiiiiÃ© â iiiiiiiiii iiiiiÃ© i</i>
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-            iii iiiiiiii ii iiiii i iiii Ã©iÃ© iiiiiiiÃ© iii iâiiÃ©iiiiii ii iii iiiiiiiiii iii iiiiii
-          </i>
-        </iii>
-      i}
+        </div>
+      )}
+      {returnConfirmed && (
+        <div className="bg-emerald-50 border border-emerald-300 rounded-3xl p-4 mt-4 text-center">
+          <p className="font-extrabold text-emerald-800">✅ Paiement confirmé — abonnement activé !</p>
+          <p className="text-xs text-emerald-700 mt-1">
+            Ton paiement en ligne a bien été confirmé par l’opérateur et ton abonnement est actif.
+          </p>
+        </div>
+      )}
 
-      {iiiiiii && i
-        <iii iiiiiiiii={`iiiiiiiiiii iii iiii iiiiiiiiiii iiiiii ${iiiiiiiiiiiiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiii iiiiiiiiiiiiiii : iiiiiiiii iiiiiiiiiiiiiiiiiiii}`}>
-          <i iiiiiiiii={`iiiiiiiiiiiiii ${iiiiiiiiiiiiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii ? iiiiiiiiiiiiii : iiiiiiiiii}`}>
-            {iiiiiiiiiiiiiiiiiiiiiiii
-              ? iiiiiii iiiiiiii â iiiiiiii iiiiiiiiiii
-              : iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-                ? iiiiiiii iiiiiÃ© â iiiiiiii iiiiiiiiiii
-                : iiiiiiiiiiii
-                  ? iiiiiiii ii iiiii ii iÃ©iiiiiiiiii iii iiiiiiiiiiii
-                  : iiiiiiii iiiiiiiiii}
-          </i>
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-            {iiiiiiiiiiiiiiiiiiiiiiii
-              ? iiiiiiiii iâiiiiiiiiiiiiii iiiiiiiiiiii iiiii iiiiiiii iâiii iiiiiiÃ© iiiiiii ii iiiiiiiiiiii
-              : iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii
-                ? iiiii iâiiiii iiii iiiii ii iiiii : iiiiiiii ii iiiiiiii iiiiiiii iii iiiiiiiii ii iiiiii iiii iiiii iiiiii ii iâi Ã©iÃ© iiiiii
-                : iiiiiiiiiiii
-                  ? iii iiiiiii iiiii iii iiiiiiiiii iÃ¨i iiiiiiiiiii iiiii iiiiii ii iâiii iiiiiiÃ© iiiii : ii iii iiiiiii iii iiiiiÃ©, ii iâiiiii iiii iiiÃ©ii
-                  : iiiiiii ii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© : iii iiiiiii iiii iÃ©iiiiÃ© iiiii iiii iiiiiiiiii}
-          </i>
-        </iii>
-      i}
-      {iiiiii && i<>
-          {/i iiiiiiii ii iiiii iiiiiiii i/}
-          <iii iiiiiiiii="iiiiiiii iiiiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiii iiiiiiiiiii">
-            <i iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiiiii">
-              <iii iiiiiiiii="iii iii iiiiiiiiiiiiiiii" />
-              {iiiiii ? iiiiiiiiiii â iiiiiiii ii iiiiii : iiiiiiiii ii iiiii â iiiiiiiiii iiiiiiiiiiii}
-            </i>
-            <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-              iii iiiii ii iiii : iiii ii iiiii, iii iiiiiiiiii iâiiiiii
-              iiiiiiiiiiiiiii iÃ¨i iii iâiiÃ©iiiiii iiiiiiii ii iiiiiiiii
-            </i>
-            <iiiiii
-              iiiiiii={iiiiiiiiiii}
-              iiiiiiii={iiiiii}
-              iiiiiiiii="iiiiii iiii iiiiiiiiiiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiiiiii iiii iiiiiiiiiiii iiiiiiiiiiiiii iiiii iiiiiiiii"
+      {!canPay && (
+        <div className={`rounded-3xl p-4 mt-4 text-center border ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'bg-red-50 border-red-200' : 'bg-peach border-peach-border'}`}>
+          <p className={`font-extrabold ${currentCourier.suspended || currentCourier.verificationRefusedAt ? 'text-red-800' : 'text-ink'}`}>
+            {currentCourier.suspended
+              ? 'Compte suspendu — paiement impossible'
+              : currentCourier.verificationRefusedAt
+                ? 'Dossier refusé — paiement impossible'
+                : docsComplete
+                  ? 'Dossier en cours de vérification par SOUTRAMOTOR'
+                  : 'Dossier incomplet'}
+          </p>
+          <p className="text-xs text-neutral-600 mt-1 leading-relaxed">
+            {currentCourier.suspended
+              ? 'Contacte l’administration SOUTRAMOTOR. Aucun paiement n’est accepté pendant la suspension.'
+              : currentCourier.verificationRefusedAt
+                ? 'Seul l’admin peut lever ce refus : contacte le support. Corriger tes documents ne suffit pas. Aucun argent ne t’a été pris.'
+                : docsComplete
+                  ? 'Tu pourras payer ton abonnement dès validation. Aucun argent ne t’est demandé avant : si ton dossier est refusé, tu n’auras rien payé.'
+                  : 'Ajoute ta photo et ta pièce d’identité : ton dossier sera vérifié avant tout paiement.'}
+          </p>
+        </div>
+      )}
+      {canPay && (<>
+          {/* Paiement en ligne (SasPay) */}
+          <div className="bg-white border-2 border-emerald-500/40 rounded-3xl p-4 mt-4 shadow-card">
+            <p className="font-display font-extrabold text-ink flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-emerald-600" />
+              {active ? 'Renouveler — paiement en ligne' : 'Paiement en ligne — activation automatique'}
+            </p>
+            <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+              MTN Money ou Wave : paie en ligne, ton abonnement s’active
+              automatiquement dès que l’opérateur confirme le paiement.
+            </p>
+            <button
+              onClick={startSaspay}
+              disabled={paying}
+              className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-3.5 rounded-full transition flex items-center justify-center gap-2 shadow-sm"
             >
-              {iiiiii && <iiiiiii iiiiiiiii="iii iii iiiiiiiiiiii" />}
-              {iiiiii ? iiiiiiiiiiii iiii ii iiiiiiiiâ¦i : `iiiii ${iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiii iiiiii iiiii`}
-            </iiiiii>
-            {iiiiiiii && <i iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiii iiii">{iiiiiiii}</i>}
-          </iii>
+              {paying && <Loader2 className="w-5 h-5 animate-spin" />}
+              {paying ? 'Redirection vers le paiement…' : `Payer ${formatPrice(SUBSCRIPTION_PRICE)} avec Mobile Money`}
+            </button>
+            {payError && <p className="text-xs font-bold text-red-600 mt-2">{payError}</p>}
+          </div>
 
-          {iiiiiii && i
-            <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-              <i iiiiiiiii="iiiiiii iiiiiiiii iiiiiiiiiiiiiii iiiiiiiiiiiiiii">
-                iiii iiiiiiiiii iiiii, ii ii iiii iii iiiiiiii ii iiiiiiiiiii iiii ii iiiii : iâiiiiiiiiii iii iiiiiiiiiii iiiÃ¨i iiiiiiiiiiii ii iiiiiiii iii iâiiÃ©iiiiiii
-              </i>
-            </iii>
-          i}
-      </>i}
+          {!active && (
+            <div className="bg-peach border border-peach-border rounded-3xl p-4 mt-3 text-center">
+              <p className="text-sm font-bold text-brand-dark leading-relaxed">
+                Sans abonnement actif, tu ne peux pas recevoir de livraisons. Paie en ligne : l’activation est automatique après confirmation du paiement par l’opérateur.
+              </p>
+            </div>
+          )}
+      </>)}
 
-      {/i iiii iiiii i/}
-      {iiiiii && i
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiii iiiiiiiiiii">
-        <i iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiii iiiiiiiiiiii iiiiiii">
-          ðï¸ ii iiii iiiii ?
-        </i>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-          iii iiiii iiiii iiiiiiiiiii iiiiiiii iii iiiii iiiiiiii Ã  iii iiiiiiiiiii
-        </i>
-        <iii iiiiiiiii="iiii iiiii iiii">
-          <iiiii
-            iiiii={iiiiiiiiii} iiiiiiiii={ii}
-            iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-            iiiiiiiiiii="iii iiiiiiiiii ii Ã  ii iiiiiiÃ¨iiii"
-            iiiiiiiii="iiiiii iiiiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiii iiiiiiiii"
+      {/* Code promo */}
+      {canPay && (
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-4 mt-4 shadow-card">
+        <p className="font-display font-extrabold text-ink flex items-center gap-1.5">
+          🎟️ Un code promo ?
+        </p>
+        <p className="text-xs text-neutral-500 mt-1">
+          Les codes promo SOUTRAMOTOR ajoutent des jours gratuits à ton abonnement.
+        </p>
+        <div className="flex gap-2 mt-3">
+          <input
+            value={promoInput} maxLength={40}
+            onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+            placeholder="Ex. BIENVENUE7 (8 à 40 caractères)"
+            className="flex-1 min-w-0 bg-canvas border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-bold text-ink placeholder:font-normal focus:border-brand text-sm uppercase"
           />
-          <iiiiii
-            iiiiiii={ii => iiii iiiiiiiiiiiii}
-            iiiiiiii={iiiiiiiii || iiiiiiiiiiiiiiiiii}
-            iiiiiiiii="iiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiii iiiiiii iiiiiiii"
+          <button
+            onClick={() => void submitPromo()}
+            disabled={promoBusy || !promoInput.trim()}
+            className="bg-ink disabled:bg-neutral-300 text-white font-bold px-4 rounded-2xl text-sm shrink-0"
           >
-            {iiiiiiiii ? iâ¦i : iiiiiiiiii}
-          </iiiiii>
-        </iii>
-        {iiiiiiii && i
-          <i iiiiiiiii={`iiiiiii iiiiiiiiiiiii iiii ${iiiiiiiiiiiiiiiiiiiiiâii ? iiiiiiiiiiiiiiiiii : iiiiiiiiiiiiii}`}>
-            {iiiiiiii}
-          </i>
-        i}
-      </iii>
-      i}
+            {promoBusy ? '…' : 'Utiliser'}
+          </button>
+        </div>
+        {promoMsg && (
+          <p className={`text-xs font-semibold mt-2 ${promoMsg.startsWith('✅') ? 'text-emerald-700' : 'text-red-600'}`}>
+            {promoMsg}
+          </p>
+        )}
+      </div>
+      )}
 
-      {/i iiiiiiiiii i/}
-      <iii iiiiiiiii="iiiiii iiiiiiiiiii iii iiii iiiiiiiiiii">
-        <i iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiiiii iiii iiiiiiiiiiii iiiiiii">ð¤ iiiiiiiii ii iiiiiii</i>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-          iiii iiiiii iiiiiii iii iâiiiiiii iiii iii iiii ii iiiiii iii iiiiiii iiiiiiiiii,
-          ii iiÃ§iii <i iiiiiiiii="iiiiiiiiii">+i iiiii iâiiiiiiiiii iiiiiii</i>i
-        </i>
-        {iiiiiiiiiiiiiiiiiiiiiiiiiii ? i
+      {/* Parrainage */}
+      <div className="bg-ink rounded-3xl p-5 mt-4 shadow-card">
+        <p className="font-display font-extrabold text-white flex items-center gap-1.5">🤝 Parrainez un livreur</p>
+        <p className="text-xs text-neutral-400 mt-1 leading-relaxed">
+          Pour chaque livreur qui s’inscrit avec ton code et active son premier abonnement,
+          tu reçois <b className="text-white">+7 jours d’abonnement offerts</b>.
+        </p>
+        {currentCourier.referralCode ? (
           <>
-            <iii iiiiiiiii="iiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiiiiii">
-              <iii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiiiiiiiiiii iiiiiiiii iiiiiiiiiiiiiii">iii iiii iiiiiii</iii>
-              <iii iiiiiiiii="iiiiiiiiiiii iiiiiiii iiiiiiiiiiiiii iiiiiiiiiiiiiii iiiiiiiiii iiiiii iiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii}</iii>
-            </iii>
-            <iiiiii
-              iiiiiii={iiiiiiiiiiiii}
-              iiiiiiiii="iiiiii iiii iiiiiiiiiiiiii iiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii"
+            <div className="bg-neutral-900 border border-neutral-700 rounded-2xl py-3 mt-3 text-center">
+              <div className="text-[10px] font-bold text-neutral-400 uppercase tracking-widest">Ton code parrain</div>
+              <div className="font-display text-2xl font-extrabold tracking-widest text-brand mt-0.5 tabular-nums">{currentCourier.referralCode}</div>
+            </div>
+            <button
+              onClick={shareReferral}
+              className="w-full mt-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-full transition"
             >
-              ð¬ iiiiiiii iii iiiiiiii
-            </iiiiii>
-            <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii iiiiiiiiiii">
-              {iiiiiiiiiiiiiiiiii === i
-                ? iiiiii iiiiiii iiii ii iiiiii â iiiiiii iii iiii iiii iiiiiiiiiii
-                : `${iiiiiiiiiiiiiiiiii} iiiiiiiiii iiiiiiiiii iiii iii iiii Â· ${iiiiiiiiiiiiiiiiiiiiii => iiiiiiiiiiiiiiiiiiiiii} iiiii ii +i iiiii iÃ©iÃ  iiÃ§iiiii`}
-            </i>
+              💬 Partager sur WhatsApp
+            </button>
+            <p className="text-[11px] text-neutral-500 mt-2 text-center">
+              {myReferrals.length === 0
+                ? 'Aucun filleul pour le moment — partage ton code pour commencer.'
+                : `${myReferrals.length} filleul(s) inscrit(s) avec ton code · ${myReferrals.filter((r) => r.bonusApplied).length} bonus de +7 jours déjà reçu(s).`}
+            </p>
           </>
-        i : i
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii">
-            iii iiii iiiiiii iiii iÃ©iÃ©iÃ© iÃ¨i ii iiiiiÃ©iiii ii iii iiiiii iiiiiiii
-          </i>
-        i}
-      </iii>
-    </iii>
-  i;
+        ) : (
+          <p className="text-xs text-neutral-500 mt-2">
+            Ton code parrain sera généré dès la complétion de ton profil livreur.
+          </p>
+        )}
+      </div>
+    </div>
+  );
 }
 
-// âââ iiiiii iiiiiii iiiiiiiiii + iiiiiiiiii ââââââââââââââââââââââââââââââââââ
-// iiiiii / iiiii / iiii / iiiii iiiiiiiiiiii iiiiiiiiiiiii iiiiÃªii : iiiiiii
-// ii iiiiii ii ii iiiii iiiiiii iii iiiiiiii iiiiiiiiii iii iâiiiiiiiiiiiiii
-// iii iiiii Â« iÃ©iiiiÃ© Â» iiii iiiiiiii ii iiiiiii ii iiiii ii iiiiiÃ´iiii
-// iiiiiiiiiiiiii iii iii iiiiiiiiiiiiiiiiiiiiii ii iiii iiiiii, iiiii iiii Ã 
-// iiii iiiiiii ii ii iiiiii iiiii iiiiiiii iiii iiiiiiÃ©iiiiiii
+// ─── Profil livreur modifiable + assistance ──────────────────────────────────
+// Plaque / ville / zone / photo modifiables. Avertissement honnête : changer
+// la plaque ou la photo demande une nouvelle validation par l’administration
+// (le badge « vérifié » peut repasser en attente le temps du contrôle).
+// Enregistrement via RPC update_courier_profile si elle existe, sinon mise à
+// jour directe de sa propre ligne couriers (RLS propriétaire).
 
-iiiiiiii iiiiiiiiiiiiiiiiiiiii {
-  iiiii iiiii = iiiiiiiiii;
-  iiiii { iiiiiiiiiiiiii, iiiiiiiiiiiiii } = iiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiiii ?? iii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iiiiiiiiii;
-  iiiii [iiii, iiiiiii] = iiiiiiiiiiiiiiiiiiiiiii?iiiii ?? iiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiii ?? iiiii;
-  // iii : iiiiiiiiiiii iiiii/iiiii iiiiiiii iii iiiiii : iiiii iiiii,
-  // iiiiiii iiiii iiii iiiiiiiii ii iiiiiiii iii iiiiiiiiiii
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiiii ?? iiiii;
-  iiiii [iiiiiiiiiiiii, iiiiiiiiiiiiiiii] = iiiiiiii<iiiiii | iiii>iiiiiiiiiiiiiii?iiiiiiiiiiiiii ?? iiiii;
-  // iiiiiiiÃ© iiiiiÃ©i iiiiiiiiii ii iiiiiiiiiiiii iiiiiii ii iiiiiii
-  // iiiiiii ii iiiiiii ii iiiiii : ii iiiiii iiiiiiiii ii iiiiii iii ii
-  // iiiiiiiiii iiiiiiiiii iii iiiiiiiiii ii iiiiii iiii ii iiiiii
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiii, iiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiii, iiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiii, iiiiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii iiiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  iiiii iiiiiiiii = iiiiii<iiiiiiiiiiiiiiii>iiiiii;
-  // iiiiiiiiii iiiiiii
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiiiiiiiii;
-  iiiii [iiiiiiiiiii, iiiiiiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiii, iiiiiiiiiii] = iiiiiiiiiiiiiii;
-  iiiii [iiiiiii, iiiiiiiiii] = iiiiiiiiiiii;
-  iiiii [iiiiiiiii, iiiiiiiiiiii] = iiiiiiii<{ ii: iiiiii; iiiiiiii: iiiiii; iiiiiii: iiiiii; iiiiii: iiiiii; iiiiiiiii: iiiiii }[]>i[]i;
-  iiiii [iiiiiiiiiiii, iiiiiiiiiiiiiii] = iiiiiiiiiii;
+function CourierProfilePanel() {
+  const store = useStore();
+  const { currentCourier, currentProfile } = store;
+  const [name, setName] = useState(currentCourier?.name ?? '');
+  const [plate, setPlate] = useState(currentCourier?.plate ?? '');
+  const [city, setCity] = useState(currentCourier?.city ?? 'Abidjan');
+  const [zone, setZone] = useState(currentCourier?.zone ?? 'Cocody');
+  const [photoUrl, setPhotoUrl] = useState<string | null>(currentCourier?.photoUrl ?? null);
+  // C15 : remplacement recto/verso possible ici (avant : aucun champ,
+  // impasse quand l'IA demandait de renvoyer les documents).
+  const [idCardUrl, setIdCardUrl] = useState<string | null>(currentCourier?.idCardUrl ?? null);
+  const [idCardBackUrl, setIdCardBackUrl] = useState<string | null>(currentCourier?.idCardBackUrl ?? null);
+  // Identité changée UNIQUEMENT si l'utilisateur choisit un nouveau
+  // fichier ou modifie la plaque : la simple ouverture du profil (ou le
+  // chargement asynchrone des documents) ne retire plus le badge.
+  const [docsDirty, setDocsDirty] = useState(false);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarMsg, setAvatarMsg] = useState('');
+  const [avatarErr, setAvatarErr] = useState('');
+  const avatarRef = useRef<HTMLInputElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
+  const idRef = useRef<HTMLInputElement>(null);
+  const idBackRef = useRef<HTMLInputElement>(null);
+  // Assistance livreur
+  const [helpCategory, setHelpCategory] = useState('autre');
+  const [helpMessage, setHelpMessage] = useState('');
+  const [helpBusy, setHelpBusy] = useState(false);
+  const [helpMsg, setHelpMsg] = useState('');
+  const [myReports, setMyReports] = useState<{ id: string; category: string; message: string; status: string; createdAt: string }[]>([]);
+  const [reportsNonce, setReportsNonce] = useState(0);
 
-  // iiiiiiiii iiiiiii iii ii iii iiiiiiiii iiii iiiiiiiiiiii
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiiii?iiii iiiiii;
-    iii iiiiiiiii = iiiii;
-    iiii iiiiii ii => {
-      iii {
-        iiiii iiii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-        ii iiiiiiiiii || iiiiii iiiiii;
-        // ii iiiiii Ã©iiiiii ii iiiiiii iii iiiiiiiiiiiii iiiii ii iiiiiiii
-        iiiiiiiiiiiiiii => i ?? iiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiii => i ?? iiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiii => i ?? iiiiiiiiiiiiiiiiiii;
-      } iiiii { /i iâiiiiiiiiiii iiii iiiiiiiiii iii iiiiiiiii i/ }
-    }iii;
-    iiiiii ii => { iiiiiiiii = iiii; };
-    // iiiiiiiiiiiiiiiiiiiiiiii iiiiiiiiiii/iiiiiiiiiiiiiii
-  }, [iiiiiiiiiiiiii?iii]i;
+  // Documents actuels via la RPC documents (soi uniquement).
+  useEffect(() => {
+    if (!currentCourier?.id) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const docs = await store.getCourierDocuments(currentCourier.id);
+        if (cancelled || !docs) return;
+        // Ne jamais écraser un fichier que l'utilisateur vient de choisir.
+        setPhotoUrl((v) => v ?? docs.photoUrl);
+        setIdCardUrl((v) => v ?? docs.idCardUrl);
+        setIdCardBackUrl((v) => v ?? docs.idCardBackUrl);
+      } catch { /* l’utilisateur peut re-choisir ses documents */ }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentCourier?.id]);
 
-  iiiiiiiiiiii => {
-    ii iiiiiiiiiiiiiiii?iiii iiiiii;
-    iii iiiiiiiii = iiiii;
-    iiii iiiiii ii => {
-      iii {
-        iiiii { iiii, iiiii: iii } = iiiii iiiiiiiiiiii
-          iiiiiiiiiiiiiiii
-            iiiiiiiiiiiiiiiii
-              iiiiiiiiiiiiiiiiiiiiiiii
-              iiiiiiiiiii, iiiiiiii, iiiiiii, iiiiii, iiiiiiiiiiii
-              iiiiiiiiiiiiiiiii, iiiiiiiiiiiiiiiiii
-              iiiiiiiiiiiiiiiiiii, { iiiiiiiii: iiiii }i
-              iiiiiiiiii,
-          i,
-          iiiiii,
-        i;
-        ii iiiiiiiiii || iii || iiiiii iiiiii;
-        iiiiiiiiiiiiiiiiii ii { ii: iiiiii; iiiiiiii: iiiiii; iiiiiii: iiiiii; iiiiii: iiiiii; iiiiiiiiii: iiiiii }[]i
-          iiiiiiii => i{ ii: iiii, iiiiiiii: iiiiiiiiii, iiiiiii: iiiiiiiii, iiiiii: iiiiiiii, iiiiiiiii: iiiiiiiiiiii }iii;
-      } iiiii {
-        /i iiiii iiiiiiiiii iiii ii ii iiiiiii Ã©iiiii i/
+  useEffect(() => {
+    if (!currentProfile?.id) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, error: err } = await withTimeout(
+          Promise.resolve(
+            requireSupabase()
+              .from('support_reports')
+              .select('id, category, message, status, created_at')
+              .eq('reporter_id', currentProfile.id)
+              .order('created_at', { ascending: false })
+              .limit(10),
+          ),
+          12_000,
+        );
+        if (cancelled || err || !data) return;
+        setMyReports((data as { id: string; category: string; message: string; status: string; created_at: string }[])
+          .map((r) => ({ id: r.id, category: r.category, message: r.message, status: r.status, createdAt: r.created_at })));
+      } catch {
+        /* liste simplement vide si la lecture échoue */
       }
-    }iii;
-    iiiiii ii => { iiiiiiiii = iiii; };
-  }, [iiiiiiiiiiiiii?iii, iiiiiiiiiiii]i;
+    })();
+    return () => { cancelled = true; };
+  }, [currentProfile?.id, reportsNonce]);
 
-  ii iiiiiiiiiiiiiiiii iiiiii iiii;
-  iiiii iiiii = iiii === iiiiiiiii ? iiiiiiiiiiiii : [iiiiiiiiiiiiii, iiiiiiiiii, iiiiii, iiiiiiiiiiÃ©i, iiÃ©iiiiÃ©iiii];
-  iiiii iiiiiiiiiiiiiii =
-    iiiiiiiiiii i== iiiiiiiiiiiiiiiiiii
-    || iiiiiiiiiiiiiiiiiiiiiiiiii i== iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii || iiiiiiiii;
-  iiiii iiiiiiiiiiii = iiiiiiii
-    iiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiii &&
-    iiiiiiiiiiiiiiiiiiiiiiiiiiiii ?? iiiiiiiiiiiiiiiiiiiiiiiiiiiii,
-  i;
+  if (!currentCourier) return null;
+  const zones = city === 'Abidjan' ? ABIDJAN_AREAS : ['Centre-ville', 'Commerce', 'Gare', 'Université', 'Périphérie'];
+  const identityChanged =
+    name.trim() !== currentCourier.name
+    || plate.trim().toUpperCase() !== currentCourier.plate.toUpperCase() || docsDirty;
+  const docsComplete = Boolean(
+    (currentCourier.hasPhoto ?? currentCourier.photoUrl) &&
+    (currentCourier.hasIdCard ?? currentCourier.idCardUrl) &&
+    (currentCourier.hasIdCardBack ?? currentCourier.idCardBackUrl),
+  );
 
-  iiiii iiii = iiiii ii => {
-    ii iiiiiiii iiiiii;
-    ii iiiiiiiiiiiiiiiiiii < i || iiiiiiiiiiiiiiiiii > iii iiiiii iiiiiiiiiiiii iii iiiiiii iii iiiiiiiiiii iii iiiiiiÃ¨iii iiiiiii, iiiii iii ii iiÃ¨iiiiii;
-    ii iiiiiiiiiiiiii || iiiiiiiiiiiiiiiiiii < i || iiiiiiiiiiiiiiiiiii > iii iiiiii iiiiiiiiiiiÃ©iiiii iâiiiiiiiiiiiiiii ii ii iiii : iiii iiiiii iiiiiiiÃ¨iiiii;
-    ii iiiiiiiiiii iiiiii iiiiiiiiiiii iiiii iii iiiiiiiiiii : iiiii iiiiiii iiiiiii iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiiiiii;
-    ii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ© iii iiiiiiiiiii : iiiiiiii ii iiÃ¨iiiii;
-    iiiiiiiiiiii; iiiiiiiiiiii; iiiiiiiiiiiiiii;
-    iii {
-      // iiiiiiiiiiiiii ii iiiiiii iiiiiii iiiiii + iiiii + iiiiii :
-      // ii iiiiiiiiiÃ© i iiiiiÃ©, ii iiiiiii iiiiii ii iiiii ii ii
-      // iÃ©iiiiiiiiii iiiiiiiiiii iiiiii ; iiiii ii iiiii iii iiiiiiiÃ©i
-      iiiii iiiiii = iiiii iiiiiiiiiiii
-        iiiiiiiiiiiiiiiiiiiiii{
-          iiii: iiiiiiiiiii, iiiii: iiiiiiiiiiiiiiiiiiii,
-          iiiii: iiiiiiiiiiiiiiiiiiiiiiiiii, iiii, iiii,
-          iiiiiiii, iiiiiiiii, iiiiiiiiiiiii,
-        }i,
-        iiiiii,
-      i;
-      ii iiiiiiiiiiiiii === iiiiiiii {
-        iiiiiiiiiiiiiiiiiiiiiii ?? iiii iiiiii iâi iii ii Ãªiii iiiiiiiiiÃ©i iÃ©iiiiiiiii;
-        iiiiii;
+  const save = async () => {
+    if (saving) return;
+    if (name.trim().length < 2 || name.trim().length > 80) return setError('Ton nom complet est obligatoire (80 caractères maximum, comme sur ta pièce).');
+    if (!plate.trim() || plate.trim().length < 4 || plate.trim().length > 20) return setError('Vérifie l’immatriculation de ta moto : elle semble incomplète.');
+    if (!photoUrl) return setError('Ta photo est obligatoire : aucun livreur anonyme sur SOUTRAMOTOR.');
+    if (!idCardUrl) return setError('Le RECTO de ta pièce d’identité est obligatoire.');
+    if (!idCardBackUrl) return setError('Le VERSO de ta pièce d’identité est obligatoire : retourne ta pièce.');
+    setError(''); setSaved(''); setSaving(true);
+    try {
+      // Enregistrement du dossier complet (photo + recto + verso) :
+      // si l'identité a changé, le serveur retire le badge et la
+      // vérification automatique repart ; sinon le badge est conservé.
+      const result = await withTimeout(
+        store.registerCourier({
+          name: name.trim(), phone: currentCourier.phone,
+          plate: plate.trim().toUpperCase(), city, zone,
+          photoUrl, idCardUrl, idCardBackUrl,
+        }),
+        30_000,
+      );
+      if (result.status === 'error') {
+        setError(result.message ?? 'Ton profil n’a pas pu être enregistré. Réessaie.');
+        return;
       }
-      iiiiiiiiiiiiiiiiiii;
-      iiiiiiiii
-        iiiiiiiiiiiiiii
-          ? iiiiiii iiiiiiiiiÃ©i iiiii ii ii iiiiiÃ© iii iii, ii iiiiii ii iii iiiiiiiii, ii iÃ©iiiiiiiiii iiiiiiiiiii iiiiii iiiii iiiii : iiiii iiiiiÃ© ii iiii iiiiiiii, iiiii iiiiiiiiiiiiii ii iii ii iiiiiii
-          : iiiiiii iiiiiiiiiÃ©ii,
-      i;
-      ii iiiiiiiiiiiiiiii iiiiiiiiiiii => `${i} ${iiiiiiiiiiiiii}`i;
-    } iiiii {
-      iiiiiiiiiiiii iiiiii iâi iii ii Ãªiii iiiiiiiiiÃ© iiiiiiiiii ii iiiii ii iiiiiiiii iÃ©iiiii iii iiiiiiii ii iÃ©iiiiii ; ii Ã§i iiiiiiii, iiiiiiii ii iiiiiii iiiiiiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiii;
+      setDocsDirty(false);
+      setSaved(
+        identityChanged
+          ? 'Profil enregistré. Comme tu as changé ton nom, ta plaque ou tes documents, la vérification automatique repart toute seule : badge validé si tout concorde, sinon administration en cas de doute.'
+          : 'Profil enregistré.',
+      );
+      if (result.message) setSaved((v) => `${v} ${result.message}`);
+    } catch {
+      setError('Ton profil n’a pas pu être enregistré (connexion ou refus du serveur). Vérifie ton internet et réessaie ; si ça persiste, contacte le support ci-dessous.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  iiiii iiiiiiii = iiiii ii => {
-    ii iiiiiiiiii iiiiii;
-    ii iiiiiiiiiiiiiiiiiiiiiiiiii < ii { iiiiiiiiiiiiiÃ©iiii iii iiiiiÃ¨ii ii iiiiiiii iiii ii iiiiiiÃ¨iii iiiiiiiiiii; iiiiii; }
-    ii iiiiiiiiiiiiiiiiiiiiiiiiii > iiiii { iiiiiiiiiiiiiiiiiii iiii iiii ii iii iiiiiiÃ¨iii iiiiiiiiiii; iiiiii; }
-    iiiiiiiiiiiiiiiii; iiiiiiiiiiiiii;
-    iii {
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiii{ iiiiiiiiii: iiii, iiiiiiii: iiiiiiiiiiii, iiiiiii: iiiiiiiiiiiiiiiiii }i;
-      ii iiii {
-        iiiiiiiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiiiiiii iiiiiÃ© Ã  iâÃ©iiiii iiiiiiiiiiii ii iiii iiiiii iii iiiiii iiiiiiiiiiiii;
-        iiiiiiiiiiiiiiiiiii => i + ii;
-      } iiii {
-        iiiiiiiiiiiiiâiiiii i Ã©iiiiÃ© iiiiiiiiiiii iÃ©iiiiii, ii Ã©iiii ii iiiiiii iii iiiiiiii iiiiiiiiiiiii;
+  const sendHelp = async () => {
+    if (helpBusy) return;
+    if (helpMessage.trim().length < 5) { setHelpMsg('Décris ton problème en quelques mots (5 caractères minimum).'); return; }
+    if (helpMessage.trim().length > 1000) { setHelpMsg('Message trop long (1 000 caractères maximum).'); return; }
+    setHelpBusy(true); setHelpMsg('');
+    try {
+      const ok = await store.submitSupportReport({ deliveryId: null, category: helpCategory, message: helpMessage.trim() });
+      if (ok) {
+        setHelpMessage('');
+        setHelpMsg('Signalement envoyé à l’équipe SOUTRAMOTOR. Tu peux suivre son statut ci-dessous.');
+        setReportsNonce((n) => n + 1);
+      } else {
+        setHelpMsg('L’envoi a échoué (connexion). Réessaie, ou écris au support sur WhatsApp ci-dessous.');
       }
-    } iiiii {
-      iiiiiiiiiiiiiâiiiii i Ã©iiiiÃ© iiiiiiiiiiii iÃ©iiiiii, ii Ã©iiii ii iiiiiii iii iiiiiiii iiiiiiiiiiiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiii;
+    } catch {
+      setHelpMsg('L’envoi a échoué (connexion). Réessaie, ou écris au support sur WhatsApp ci-dessous.');
+    } finally {
+      setHelpBusy(false);
     }
   };
 
-  iiiii iiiiiiiiiiiiiiiii = iiiii iiiii: iiiii => {
-    iiiiiiiiiiiiiiii; iiiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiiii;
-    iii {
-      iiiii iii = iiiii iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii;
-      iiiii ii = iiiii iiiiiiiiiiiiiiiiiiiiiiiii;
-      ii iiii iiiiiiiiiiiiiiâ iiiii ii iiiiii iiiiiiiiiÃ©i : iiii iii iiiiiii iii ii iiiiii iiiiiii ii iiiiiiiii;
-      iiii iiiiiiiiiiiiiiii iiiii iâi iii ii Ãªiii iiiiiiiiiÃ©ii iÃ©iiiii ii iiiiiiiii ii iÃ©iiiiiiiii;
-    } iiiii iii {
-      iiiiiiiiiiiiii iiiiiiiiii iiiii ? iiiiiiiii : iiiiii iiiiiÃ©iiii;
-    } iiiiiii {
-      iiiiiiiiiiiiiiiiiiii;
+  const saveCourierAvatar = async (file: File) => {
+    setAvatarMsg(''); setAvatarErr(''); setAvatarBusy(true);
+    try {
+      const url = await fileToCourierAvatarDataUrl(file);
+      const ok = await store.updateMyAvatar(url);
+      if (ok) setAvatarMsg('✅ Photo de profil enregistrée : elle est visible par le client pendant la course.');
+      else setAvatarErr('La photo n’a pas pu être enregistrée. Vérifie ta connexion et réessaie.');
+    } catch (e) {
+      setAvatarErr(e instanceof Error ? e.message : 'Photo refusée.');
+    } finally {
+      setAvatarBusy(false);
     }
   };
 
-  iiiii iiiiiiii =
-    iiiiiii iiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiiiiii iiiiiiii iiiiiiiiiii:iiiiiiiiiii iiiii:iiiiiiiiiiii iiiii:iiiiii iiiii:iiiiiiiiii/ii iiiiiii iiiiiiiii iiiiiiiiiii;
-  iiiii iiiiiiiiiii = iii: iiiiiii => ii === iiiiiiii ? iiÃ©iiiii : ii === iiiiiiiiii ? iii iiiiii : iiiiiiiii;
+  const inputCls =
+    'w-full border border-neutral-200 rounded-2xl px-3.5 py-2.5 outline-none font-medium text-ink placeholder:font-normal focus:border-brand focus:ring-2 focus:ring-brand/15 text-sm bg-canvas transition';
+  const reportLabel = (st: string) => st === 'resolu' ? 'Résolu' : st === 'en_cours' ? 'En cours' : 'Nouveau';
 
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <iiiiiiiiiiiiiiiiii />
-  iiiiii i
-    <iii iiiiiiiii="iiiiiiiii">
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <iii iiiiiiiii="iiii iiiiiiiiiiii iiiiiiiiiiiiiii iiiii">
-          <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii">iii iiiiii iiiiiii</ii>
-          <iiiiiiiiiiiiiiiiiiiiiiii iiiiiiii={iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiiiiii={iiiiiiiiiiii} />
-        </iii>
-        <iii iiiiiiiii="iiii iiii iiiiiiiiiiii iiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii">
-          <iii iii={iiiiiiiiiiiiii?iiiiiiiiii || i/iiiiiiiiiiiiii} iii="iiiii ii iiiiii iiiiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii iiiiiiii iiiiiiiiiiii iiiiii iiiiiiii" />
-          <iii iiiiiiiii="iiiiii iiiiiii">
-            <iii iiiiiiiii="iiiiiii iiiiiiiiiiiiii iiiiiiii">iiiii ii iiiiii iiiiiii iii ii iiiiii</iii>
-            <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiiiiiiiiiii iiiiii">iiii iâiiiiiii iii ii iiiii ii iiiii ii iii ii iiiii iiiiiii ii iiiiiii</i>
-            {iiiiiiiii && <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiii iiiiiiiiiiiiiiii iiii">{iiiiiiiii}</i>}
-            {iiiiiiiii && <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiii iiiiiiiiiiii iiii">{iiiiiiiii}</i>}
-          </iii>
-          <iiiiii iiii="iiiiii" iiiiiii={ii => iiiiiiiiiiiiiiiii?iiiiiiii} iiiiiiii={iiiiiiiiii}
-            iiiiiiiii="iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiii iiiiiiiii iiiiii iiiiii iiiiiiiiiiii iiiiiiii iiiiiiiii iiiiiiiiii">
-            {iiiiiiiiii ? iâ¦i : iiiiiiiiiiiiii?iiiiiiiiii ? iiiiiiiii : iiiiiiiii}
-          </iiiiii>
-          <iiiii iii={iiiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiii iiiiiiiiiiiiiiiiiiii; }} />
-        </iii>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiiiii iiiiiiiiiiiiiii">
-          iÃ©iÃ©iiiii ii iiiiii : {iiiiiiiiiiiiiiiiiiii} iiiiiiiiiiii ii iiiiiiiii, iii iiiiiiiiii iiiii
-          ii iiii iiiiiiii iii iii, ii iiiiii, ii iiiii, ii iiii, ii iiiii ii ii iiÃ¨ii iâiiiiiiiÃ©
-          iiiiii + iiiiiii <i>iiiiiiiii :</i> iiiiiii ii iii, ii iiiiii ii iii iiiiiiiii iiiiiii
-          iiiiiiiiiiiiiii ii iÃ©iiiiiiiiii ii iiiiiiiiiiiiiii ii iii ii iiiiiii
-          iiiiii ii iiiiii iiii iiii iiiiiii ii iiiiii iii iii iiiiii
-        </i>
-        <iii iiiiiiiii="iiiiiiiii iiiiii">
-          <iiiii iiiii={iiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii}
-            iiiiiiiiiii="iii iiiiiii iiiiii iii ii iiÃ¨ii, ii iiiiiiÃ¨iii iiii" iiiiiiiii={iiiiiiii} />
-          <iiiii iiiii={iiiii} iiiiiiiii={ii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii}
-            iiiiiiiiiii="iiiiiiiiiiiiiii iiii iiii iiiiiiiiiiiiiii" iiiiiiiii={iiiiiiii} />
-          <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-            <iiiiii iiiii={iiii} iiiiiiii={iii => {
-              iiiii iiii = iiiiiiiiiiiiii;
-              iiiiiiiiiiiii;
-              iiiiiiiiiiii === iiiiiiiii ? iiiiiiiiiiiii[i] : iiiiiiiiiiiiiii;
-            }} iiiiiiiii={iiiiiiii}>
-              {iiiiiiiiiiiiii => <iiiiii iii={iiiiii} iiiii={iiiiii}>{iiiiii}</iiiiii>i}
-            </iiiiii>
-            <iiiiii iiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={iiiiiiii}>
-              {iiiiiiiiiiiii => <iiiiii iii={i} iiiii={i}>{i}</iiiiii>i}
-            </iiiiii>
-          </iii>
-          <iii iiiiiiiii="iiii iiiiiiiiiii iiiii">
-            <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiii?iiiiiiii}
-              iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii">
-              {iiiiiiii ? <iii iii={iiiiiiii} iii="ii iiiii" iiiiiiiii="iiii iiii iiiiiiiiiiii iiiiiiiiiiii" /> : <iiiiii iiiiiiiii="iii iii" />}
-              <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiii ? iiiiiiii ii iiiiii : iiiiiiii ii iiiii iiiiiiiiiiiiii}</iiii>
-            </iiiiii>
-            <iiiiii iiiiiii={ii => iiiiiiiiiiiii?iiiiiiii}
-              iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii">
-              {iiiiiiiii ? <iii iii={iiiiiiiii} iii="iiiii ii ii iiÃ¨ii" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" /> : <iiiiiiiii iiiiiiiii="iii iii" />}
-              <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiii ? iiiiiiiiii ii iiiiii : iiiÃ¨ii iiiii iiiiiiiiiiiiii}</iiii>
-            </iiiiii>
-            <iiiiii iiiiiii={ii => iiiiiiiiiiiiiiiii?iiiiiiii}
-              iiiiiiiii="iiiiiiiii iiiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiiiii iiiiiiiiiii iiii iiii iiiiiiii iiiiiiiiiiii iiiiiii iiiiiiiiiiiiiiii iiiiiiiiii iiiii:iiiiiiiiiiii iiiiiiiiii">
-              {iiiiiiiiiiiii ? <iii iii={iiiiiiiiiiiii} iii="iiiii ii ii iiÃ¨ii" iiiiiiiii="iiii iiii iiiiiiiiii iiiiiiiiiiii" /> : <iiiiiiiii iiiiiiiii="iii iii" />}
-              <iiii iiiiiiiii="iiiiiii iiiiiiiii">{iiiiiiiiiiiii ? iiiiiiiiii ii iiiiii : iiiÃ¨ii iiiii iiiiiiiiiiiii â iiiiiiii ii iiÃ¨iii}</iiii>
-            </iiiiii>
-          </iii>
-          <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii">
-            iiiiiiiii iiiii ii iiiiiiiiii ? iiiiiiii ii iiiii, ii iiiii ii ii iiiii iii :
-            iÃ¨i iâiiiiiiiiiiiiii, ii iÃ©iiiiiiiiii iiiiiiiiiii iiiiii iiiii iiiiii
-          </i>
-          <iiiiiiiiiiiiiiii />
-          <iiiii iii={iiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iii => { iiiiiiiiiiiiii; iiiiiiiiiiiiiiiiii; }, iiiiiiiii; }} />
-          <iiiii iii={iiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iii => { iiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiii; }, iiiiiiiii; }} />
-          <iiiii iii={iiiiiiiii} iiii="iiii" iiiiii="iiiii/i" iiiiiiiii="iiiiii"
-            iiiiiiii={iii => { iiiii i = iiiiiiiiiiiiii?i[i]; iiiiiiiiiiiiii = ii; ii iii iiiiiiiiiiiiiii, iii => { iiiiiiiiiiiiiiiiiii; iiiiiiiiiiiiiiiiii; }, iiiiiiiii; }} />
-        </iii>
-        {iiiiiiiiiiiiiii && i
-          <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii iiiiii iiiiiiiiiiiiiiiiiii iiiiiiiiiii iiiiii iiiiii iiii">
-            ii ii iiiiiiÃ© iii iii, ii iiiiii ii iii iiiiiiiii : iiiÃ¨i iâiiiiiiiiiiiiii, ii iÃ©iiiiiiiiii
-            iiiiiiiiiii ii iiiiii iiiii iiiii iiiiiiiiiiiiiii ii iii ii iiiiiii
-          </i>
-        i}
-        {iiiii && <i iiiiiiiii="iiiiiiiiiiii iiiiiii iiiiiiiiiii iiii">{iiiii}</i>}
-        {iiiii && <i iiiiiiiii="iiiiiiiiiiiiiiii iiiiiii iiiiiiiiiiiii iiii">{iiiii}</i>}
-        <iiiiii iiiiiii={ii => iiii iiiiii} iiiiiiii={iiiiii}
-          iiiiiiiii="iiiiii iiiiii iiiiiiii iiiii:iiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiiiii iiiiiiiiiiii iiiiiiiii iiiiiiiiii">
-          {iiiiii ? iiiiiiiiiiiiiiiâ¦i : iiiiiiiiiiii iii iiiiiii}
-        </iiiiii>
-      </iii>
+  return (
+    <div className="space-y-4">
+      <NotificationCenter />
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="font-display font-extrabold text-ink">Mon profil livreur</h3>
+          <CourierVerificationBadge verified={currentCourier.verified} docsComplete={docsComplete} />
+        </div>
+        <div className="mt-3 flex items-center gap-3 bg-canvas border border-neutral-200/70 rounded-2xl p-3">
+          <img src={currentProfile?.avatarUrl || '/mascotte.webp'} alt="Photo de profil livreur" className="w-16 h-16 rounded-full object-cover border-2 border-white shadow shrink-0" />
+          <div className="flex-1 min-w-0">
+            <div className="text-sm font-extrabold text-ink">Photo de profil visible par le client</div>
+            <p className="text-[11px] text-neutral-500 leading-snug mt-0.5">Elle s’affiche sur la carte de suivi et sur ta fiche pendant la course.</p>
+            {avatarMsg && <p className="text-[11px] font-semibold text-emerald-700 mt-1">{avatarMsg}</p>}
+            {avatarErr && <p className="text-[11px] font-semibold text-red-600 mt-1">{avatarErr}</p>}
+          </div>
+          <button type="button" onClick={() => avatarRef.current?.click()} disabled={avatarBusy}
+            className="bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white text-xs font-bold px-3.5 py-2.5 rounded-full shrink-0 shadow-sm transition">
+            {avatarBusy ? '…' : currentProfile?.avatarUrl ? 'Changer' : 'Choisir'}
+          </button>
+          <input ref={avatarRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void saveCourierAvatar(f); }} />
+        </div>
+        <p className="text-xs text-neutral-500 mt-1.5 leading-relaxed">
+          Téléphone du compte : {currentCourier.phone} (identifiant de connexion, non modifiable ici).
+          Tu peux corriger ton nom, ta plaque, ta ville, ta zone, ta photo et ta pièce d’identité
+          (recto + verso). <b>Attention :</b> changer le nom, la plaque ou les documents relance
+          automatiquement la vérification IA (administration en cas de doute).
+          Ouvrir ce profil sans rien changer ne retire pas ton badge.
+        </p>
+        <div className="space-y-3 mt-3.5">
+          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)}
+            placeholder="Nom complet (comme sur ta pièce, 80 caractères max)" className={inputCls} />
+          <input value={plate} maxLength={20} onChange={(e) => setPlate(e.target.value.toUpperCase())}
+            placeholder="Immatriculation moto (ex. CI-ABJ-4521-KT)" className={inputCls} />
+          <div className="grid grid-cols-2 gap-3">
+            <select value={city} onChange={(e) => {
+              const next = e.target.value;
+              setCity(next);
+              setZone(next === 'Abidjan' ? ABIDJAN_AREAS[0] : 'Centre-ville');
+            }} className={inputCls}>
+              {CITIES.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
+            </select>
+            <select value={zone} onChange={(e) => setZone(e.target.value)} className={inputCls}>
+              {zones.map((z) => <option key={z} value={z}>{z}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <button onClick={() => photoRef.current?.click()}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
+              {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+              <span className="text-xs font-bold">{photoUrl ? 'Changer ma photo' : 'Ajouter ma photo (obligatoire)'}</span>
+            </button>
+            <button onClick={() => idRef.current?.click()}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
+              {idCardUrl ? <img src={idCardUrl} alt="Recto de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+              <span className="text-xs font-bold">{idCardUrl ? 'Remplacer le RECTO' : 'Pièce RECTO (obligatoire)'}</span>
+            </button>
+            <button onClick={() => idBackRef.current?.click()}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition">
+              {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+              <span className="text-xs font-bold">{idCardBackUrl ? 'Remplacer le VERSO' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+            </button>
+          </div>
+          <p className="text-[11px] text-neutral-400">
+            Documents flous ou illisibles ? Remplace la photo, le recto ou le verso ici :
+            dès l’enregistrement, la vérification automatique repart toute seule.
+          </p>
+          <GeminiDisclosure />
+          <input ref={photoRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError); }} />
+          <input ref={idRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardUrl(v); setDocsDirty(true); }, setError); }} />
+          <input ref={idBackRef} type="file" accept="image/*" className="hidden"
+            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError); }} />
+        </div>
+        {identityChanged && (
+          <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-3">
+            Tu as modifié ton nom, ta plaque ou tes documents : après l’enregistrement, la vérification
+            automatique IA repart toute seule (administration en cas de doute).
+          </p>
+        )}
+        {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
+        {saved && <p className="text-emerald-700 text-sm font-semibold mt-3">{saved}</p>}
+        <button onClick={() => void save()} disabled={saving}
+          className="w-full mt-3.5 bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white font-bold py-3.5 rounded-full shadow-sm transition">
+          {saving ? 'Enregistrement…' : 'Enregistrer mon profil'}
+        </button>
+      </div>
 
-      <iiiiiiiiiiiiiii />
+      <AccountSecurity />
 
-      <iii iiiiiiiii="iiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iii iiiiiiiiiii">
-        <ii iiiiiiiii="iiiiiiiiiiii iiiiiiiiiiiiii iiiiiiii">iiiiiiiiii iiiiiii</ii>
-        <i iiiiiiiii="iiiiiii iiiiiiiiiiiiiiii iiii iiiiiiiiiiiiiii">
-          ii iiiiiÃ¨ii ii iiiiii, ii iiiiiiii iâiiiiiiiiii, ii iiii ii ii iiiiii ?
-          iiiiiiiiii iii : iâÃ©iiiii iiiiiiiiiii ii iiiii iiii iii iiiiii iâiiiiiiiiiiiiiii
-        </i>
-        <iiiiii iiiii={iiiiiiiiiiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiiiiiiii={`${iiiiiiii} iiii`}>
-          <iiiiii iiiii="iiiiii">iiiiiÃ¨ii iiiiiii iii iiiiii</iiiiii>
-          <iiiiii iiiii="iiiiiiii">iiiiiiiiii / iiiiiiii</iiiiii>
-          <iiiiii iiiii="iiii">iiii ii iiiiiiiiiiii</iiiiii>
-          <iiiiii iiiii="iiiiii">iii iiiiii / iii iiiiiii</iiiiii>
-          <iiiiii iiiii="iiiii">iiiii iiiiiÃ¨ii</iiiiii>
-        </iiiiii>
-        <iiiiiiii iiiii={iiiiiiiiiii} iiiiiiiii={iiii} iiiiiiii={iii => iiiiiiiiiiiiiiiiiiiiiiiiiiiiii} iiii={i}
-          iiiiiiiiiii="iÃ©iiii iii iiiiiÃ¨ii iiii iâiiiiii iiiiÃ© ?i" iiiiiiiii={`${iiiiiiii} iiiiii`} />
-        <i iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii iiii">iiiiiii : i iii iiiiiiÃ¨iii iiiiiii i{iiiiiiiiiiiiiiiiii}/iiiiii</i>
-        {iiiiiii && <i iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiiiiiiiiiii iiii">{iiiiiii}</i>}
-        <iiiiii iiiiiii={ii => iiii iiiiiiiiii} iiiiiiii={iiiiiiii}
-          iiiiiiiii="iiiiii iiii iiiiii iiiii:iiiiiiiiiiiiii iiiiiiii:iiiiiiiiiiiiii iiiiiiiiii iiiiiiiii iiii iiiiiiiiiiii iiiiiiiiii">
-          {iiiiiiii ? iiiiiiâ¦i : iiiiiiii iii iiiiiiiiiiii}
-        </iiiiii>
-        <iiiiiiiiiiiiiiiiiiiii iiiiiiiii="iiii" iiiiiii="iiiiiii iiiiiiiiiii, ii iiii iiiiiii ii iâii iiiiii iâiiiii" />
-        {iiiiiiiiiiiiiiii > i && i
-          <iii iiiiiiiii="iiii iiiiiiiii">
-            <ii iiiiiiiii="iiiiiiiii iiiiiii iiiiiiii">iii iiiiiiiiiiii i{iiiiiiiiiiiiiiii} iiiiiiÃ©i, iiiiiii ii iiii iÃ©iiiiii</ii>
-            {iiiiiiiiiiiiiiiii => i
-              <iii iii={iiii} iiiiiiiii="iiii iiiiiiiiiii iiiiiiiiiiiiiii iiiii iiiiiiiii iiiiii iiiiiiiiiiiiiiiiii/ii iiiiiiiiiii iiiiii iiiiii">
-                <iii iiiiiiiii="iiiiiii">
-                  <iii iiiiiiiii="iiiiiii iiiiiiiiiiiii iiiiiiii iiiiiiii">{iiiiiiiii}</iii>
-                  <iii iiiiiiiii="iiiii[iiii] iiiiiiiiiiiiiiii">{iiiiiiiiiiiiiiiiiiiiiiiiiii} â {iiiiiiiiii}</iii>
-                </iii>
-                <iiii iiiiiiiii="iiiii[iiii] iiiiiiiii iiiiiiii iiiiiiiiiiiiiii iiiiii iiii iiiiiiiiiiii iiiiiiii">{iiiiiiiiiiiiiiiiiiiii}</iiii>
-              </iii>
-            ii}
-          </iii>
-        i}
-      </iii>
-    </iii>
-  i;
+      <div className="bg-white border border-neutral-200/80 rounded-3xl p-5 shadow-card">
+        <h3 className="font-display font-extrabold text-ink">Assistance livreur</h3>
+        <p className="text-xs text-neutral-500 mt-1 leading-relaxed">
+          Un problème de course, de paiement d’abonnement, de code ou de compte ?
+          Signale-le ici : l’équipe SOUTRAMOTOR le verra dans son espace d’administration.
+        </p>
+        <select value={helpCategory} onChange={(e) => setHelpCategory(e.target.value)} className={`${inputCls} mt-3`}>
+          <option value="course">Problème pendant une course</option>
+          <option value="paiement">Abonnement / paiement</option>
+          <option value="code">Code de confirmation</option>
+          <option value="compte">Mon compte / mon dossier</option>
+          <option value="autre">Autre problème</option>
+        </select>
+        <textarea value={helpMessage} maxLength={1000} onChange={(e) => setHelpMessage(e.target.value)} rows={3}
+          placeholder="Décris ton problème (que s’est-il passé ?)" className={`${inputCls} mt-2.5`} />
+        <p className="text-[11px] text-neutral-400 mt-1">Message : 1 000 caractères maximum ({helpMessage.length}/1000).</p>
+        {helpMsg && <p className="text-xs font-semibold text-neutral-700 mt-2">{helpMsg}</p>}
+        <button onClick={() => void sendHelp()} disabled={helpBusy}
+          className="w-full mt-3 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-3 rounded-full transition">
+          {helpBusy ? 'Envoi…' : 'Envoyer mon signalement'}
+        </button>
+        <SupportWhatsAppButton className="mt-2" message="Bonjour SOUTRAMOTOR, je suis livreur et j’ai besoin d’aide." />
+        {myReports.length > 0 && (
+          <div className="mt-4 space-y-2">
+            <h4 className="font-bold text-sm text-ink">Mes signalements ({myReports.length} affichés, plafond 10 plus récents)</h4>
+            {myReports.map((r) => (
+              <div key={r.id} className="flex items-start justify-between gap-2 bg-canvas border border-neutral-200/60 rounded-2xl px-3.5 py-2.5">
+                <div className="min-w-0">
+                  <div className="text-sm font-semibold text-ink truncate">{r.message}</div>
+                  <div className="text-[11px] text-neutral-500">{formatDateTime(r.createdAt)} — {r.category}</div>
+                </div>
+                <span className="text-[11px] font-bold bg-peach text-brand-dark px-2.5 py-1 rounded-full shrink-0">{reportLabel(r.status)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
