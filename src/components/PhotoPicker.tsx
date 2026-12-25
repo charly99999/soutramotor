@@ -26,6 +26,7 @@ function CameraCapture({
   facing,
   title,
   hint,
+  onUnavailable,
   onCapture,
   onClose,
   onFallback,
@@ -34,6 +35,7 @@ function CameraCapture({
   facing: PhotoFacing;
   title: string;
   hint?: string;
+  onUnavailable?: () => void;
   onCapture: (file: File) => void;
   onClose: () => void;
   onFallback: () => void;
@@ -45,6 +47,7 @@ function CameraCapture({
   const [shot, setShot] = useState<string>('');
   const [error, setError] = useState<string>('');
   const [attempt, setAttempt] = useState(0);
+  const triedFallback = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,7 +73,13 @@ function CameraCapture({
         }
         if (!cancelled) setReady(true);
       } catch {
-        if (!cancelled) setError("L'appareil photo n'a pas pu s'ouvrir.");
+        if (!cancelled) {
+          setError("L'appareil photo intégré n'est pas disponible ici.");
+          if (!triedFallback.current) {
+            triedFallback.current = true;
+            onUnavailable?.();
+          }
+        }
       }
     };
     void start();
@@ -175,7 +184,7 @@ function CameraCapture({
             <Camera className="w-9 h-9 text-white/70" />
             <p className="text-sm font-semibold">{error}</p>
             <p className="text-xs text-white/70 leading-relaxed">
-              Autorise l’accès à la caméra dans les réglages du téléphone, ou utilise une photo déjà enregistrée.
+              Utilise l’appareil photo du téléphone ou choisis une photo déjà enregistrée.
             </p>
             <div className="w-full max-w-xs flex flex-col gap-2 mt-2">
               <button type="button" onClick={() => setAttempt((a) => a + 1)} className="w-full bg-white text-ink font-bold text-sm py-3 rounded-full">
@@ -259,10 +268,19 @@ export default function PhotoPicker({
     galleryRef.current?.click();
   };
 
+  const triggerNativeCamera = () => {
+    try {
+      captureRef.current?.click();
+    } catch {
+      /* le bouton « Ouvrir l’appareil photo du téléphone » reste disponible */
+    }
+  };
+
+  // Ouvre l’appareil photo du téléphone SANS fermer l’écran au préalable :
+  // l’appel reste ainsi dans le geste de l’utilisateur et n’est pas bloqué.
   const openNativeCamera = () => {
     setSheet(false);
-    setCamera(false);
-    window.setTimeout(() => captureRef.current?.click(), 80);
+    triggerNativeCamera();
   };
 
   const openCamera = () => {
@@ -274,7 +292,7 @@ export default function PhotoPicker({
       canUseApi = false;
     }
     if (canUseApi) setCamera(true);
-    else window.setTimeout(() => captureRef.current?.click(), 60);
+    else triggerNativeCamera();
   };
 
   return (
@@ -350,6 +368,7 @@ export default function PhotoPicker({
           facing={facing}
           title={title}
           hint={hint}
+          onUnavailable={openNativeCamera}
           onCapture={(file) => { setCamera(false); onPhoto(file); }}
           onClose={() => setCamera(false)}
           onFallback={openNativeCamera}
@@ -370,7 +389,7 @@ export default function PhotoPicker({
         accept="image/*"
         capture={facing}
         className="hidden"
-        onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; deliver(f); }}
+        onChange={(e) => { const f = e.target.files?.[0] ?? null; e.target.value = ''; if (f) setCamera(false); deliver(f); }}
       />
     </>
   );
