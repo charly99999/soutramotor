@@ -4,6 +4,7 @@ import { useStore } from '../store';
 import { CITIES } from '../data';
 import { requireSupabase } from '../lib/supabase';
 import { uploadCourierDocument } from '../lib/documents';
+import PhotoPicker from '../components/PhotoPicker';
 
 // Inscription livreur guidée, comme dans les applications de livraison
 // ivoiriennes : le compte se crée à l'étape 1 (LoginView), puis ce parcours
@@ -68,15 +69,12 @@ export default function CourierOnboarding() {
 
   const docsReady = Boolean(docs.photo && docs['cnie-recto'] && docs['cnie-verso']);
 
-  const pick = async (key: DocKey, file: File | null) => {
+  const pick = (key: DocKey, file: File | null) => {
     if (!file) return;
     setError('');
-    try {
-      const dataUrl = await readFileAsDataUrl(file);
-      setDocs((d) => ({ ...d, [key]: dataUrl }));
-    } catch {
-      setError('Impossible de lire cette image : choisis une autre photo.');
-    }
+    readFileAsDataUrl(file)
+      .then((dataUrl) => setDocs((d) => ({ ...d, [key]: dataUrl })))
+      .catch(() => setError('Impossible de lire cette image : choisis une autre photo.'));
   };
 
   const submitDossier = async () => {
@@ -187,7 +185,7 @@ export default function CourierOnboarding() {
           {(Object.keys(DOC_LABELS) as Array<Exclude<DocKey, 'vehicule'>>).map((key) => {
             const filled = Boolean(docs[key]);
             return (
-              <label key={key} className={card}>
+              <div key={key} className={card}>
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-extrabold text-ink">{DOC_LABELS[key].title}</p>
@@ -206,14 +204,13 @@ export default function CourierOnboarding() {
                 {filled && (
                   <img src={docs[key]} alt="" className="mt-3 w-20 h-20 object-cover rounded-2xl border border-neutral-200" />
                 )}
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={(e) => void pick(key, e.target.files?.[0] ?? null)}
+                <PhotoPicker
+                  facing={key === 'photo' ? 'user' : 'environment'}
+                  title={DOC_LABELS[key].title}
+                  hint={DOC_LABELS[key].hint}
+                  onPhoto={(file) => pick(key, file)}
                 />
-              </label>
+              </div>
             );
           })}
           <p className="text-[11px] text-neutral-500 leading-relaxed px-1">
@@ -299,7 +296,7 @@ export default function CourierOnboarding() {
             </div>
           </div>
 
-          <label className={card}>
+          <div className={card}>
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-extrabold text-ink">Photo de la moto</p>
@@ -312,14 +309,13 @@ export default function CourierOnboarding() {
             {docs.vehicule && (
               <img src={docs.vehicule} alt="" className="mt-3 w-24 h-20 object-cover rounded-2xl border border-neutral-200" />
             )}
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => void pick('vehicule', e.target.files?.[0] ?? null)}
+            <PhotoPicker
+              facing="environment"
+              title="Photo de la moto"
+              hint="Plaque et moto visibles"
+              onPhoto={(file) => pick('vehicule', file)}
             />
-          </label>
+          </div>
 
           {error && <p className="text-sm font-semibold text-red-600">{error}</p>}
 
