@@ -3,6 +3,7 @@ import {
   BadgeCheck, Banknote, Bell, Camera, CheckCircle2, ChevronLeft, ChevronRight, Clock, FileBadge, Loader2, Map as MapIcon,
   Navigation, Pause, Play, Truck, Wallet, XCircle, Zap,
 } from 'lucide-react';
+import PhotoPicker from '../components/PhotoPicker';
 import {
   useStore, cancellationRate, formatPrice, formatDate, formatDateTime, isSubscriptionActive,
   isStalePending, isThisMonth, isToday, isThisWeek, subscriptionOf,
@@ -196,46 +197,52 @@ export function CourierRegister() {
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={() => photoRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
-          >
-            {photoUrl ? (
-              <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" />
-            ) : (
-              <Camera className="w-6 h-6" />
-            )}
-            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
-          </button>
-          <button
-            onClick={() => idRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
-          >
-            {idCardUrl ? (
-              <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
-            ) : (
-              <FileBadge className="w-6 h-6" />
-            )}
-            <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
-          </button>
-          <button
-            onClick={() => idBackRef.current?.click()}
-            className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition"
-          >
-            {idCardBackUrl ? (
-              <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
-            ) : (
-              <FileBadge className="w-6 h-6" />
-            )}
-            <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
-          </button>
-          <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
-          <input ref={idRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
-          <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
-        </div>
+          <PhotoPicker facing="user" title="Ta photo" onPhoto={(f) => fileToDataUrl(f, setPhotoUrl, setError)}>
+  {(open) => (
+  <button
+              onClick={open}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
+            >
+              {photoUrl ? (
+                <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" />
+              ) : (
+                <Camera className="w-6 h-6" />
+              )}
+              <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
+            </button>
+  )}
+</PhotoPicker>
+          <PhotoPicker facing="environment" title="Pièce d’identité — recto" onPhoto={(f) => fileToDataUrl(f, setIdCardUrl, setError)}>
+  {(open) => (
+  <button
+              onClick={open}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition"
+            >
+              {idCardUrl ? (
+                <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+              ) : (
+                <FileBadge className="w-6 h-6" />
+              )}
+              <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+            </button>
+  )}
+</PhotoPicker>
+          <PhotoPicker facing="environment" title="Pièce d’identité — verso" onPhoto={(f) => fileToDataUrl(f, setIdCardBackUrl, setError)}>
+  {(open) => (
+  <button
+              onClick={open}
+              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition"
+            >
+              {idCardBackUrl ? (
+                <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" />
+              ) : (
+                <FileBadge className="w-6 h-6" />
+              )}
+              <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+            </button>
+  )}
+</PhotoPicker>
+                                      </div>
         <GeminiDisclosure />
 
         <input
@@ -328,25 +335,31 @@ function CompleteCourierDocs() {
         Ajoute ta photo et ta pièce d’identité : tu pourras ensuite passer en ligne et recevoir des courses.
       </p>
       <div className="grid grid-cols-2 gap-3 mt-3">
-        <button onClick={() => photoRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
-          {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
-          <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
-        </button>
-        <button onClick={() => idRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
-          {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
-          <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
-        </button>
-        <button onClick={() => idBackRef.current?.click()} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
-          {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
-          <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
-        </button>
-        <input ref={photoRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setPhotoUrl, setError); }} />
-        <input ref={idRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardUrl, setError); }} />
-        <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, setIdCardBackUrl, setError); }} />
-      </div>
+        <PhotoPicker facing="user" title="Ta photo" onPhoto={(f) => fileToDataUrl(f, setPhotoUrl, setError)}>
+  {(open) => (
+  <button onClick={open} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+            {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+            <span className="text-xs font-bold">{photoUrl ? 'Photo ajoutée ✓' : 'Ta photo (obligatoire)'}</span>
+          </button>
+  )}
+</PhotoPicker>
+        <PhotoPicker facing="environment" title="Pièce d’identité — recto" onPhoto={(f) => fileToDataUrl(f, setIdCardUrl, setError)}>
+  {(open) => (
+  <button onClick={open} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600">
+            {idCardUrl ? <img src={idCardUrl} alt="Pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+            <span className="text-xs font-bold">{idCardUrl ? 'Recto ajouté ✓' : 'Pièce RECTO (obligatoire)'}</span>
+          </button>
+  )}
+</PhotoPicker>
+        <PhotoPicker facing="environment" title="Pièce d’identité — verso" onPhoto={(f) => fileToDataUrl(f, setIdCardBackUrl, setError)}>
+  {(open) => (
+  <button onClick={open} className="bg-white border-2 border-dashed border-red-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-600 col-span-2">
+            {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de la pièce d'identité" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+            <span className="text-xs font-bold">{idCardBackUrl ? 'Verso ajouté ✓' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+          </button>
+  )}
+</PhotoPicker>
+                              </div>
       <div className="mt-3"><GeminiDisclosure /></div>
       {notice && <p className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-2xl px-3.5 py-2.5 text-sm font-semibold mt-3">{notice}</p>}
       {error && <p className="text-red-600 text-sm font-medium mt-3">{error}</p>}
@@ -2356,13 +2369,15 @@ function CourierProfilePanel() {
             {avatarMsg && <p className="text-[11px] font-semibold text-emerald-700 mt-1">{avatarMsg}</p>}
             {avatarErr && <p className="text-[11px] font-semibold text-red-600 mt-1">{avatarErr}</p>}
           </div>
-          <button type="button" onClick={() => avatarRef.current?.click()} disabled={avatarBusy}
-            className="bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white text-xs font-bold px-3.5 py-2.5 rounded-full shrink-0 shadow-sm transition">
-            {avatarBusy ? '…' : currentProfile?.avatarUrl ? 'Changer' : 'Choisir'}
-          </button>
-          <input ref={avatarRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void saveCourierAvatar(f); }} />
-        </div>
+          <PhotoPicker facing="user" title="Photo de profil" onPhoto={(f) => void saveCourierAvatar(f)}>
+  {(open) => (
+  <button type="button" onClick={open} disabled={avatarBusy}
+              className="bg-brand hover:bg-brand-dark disabled:bg-neutral-300 text-white text-xs font-bold px-3.5 py-2.5 rounded-full shrink-0 shadow-sm transition">
+              {avatarBusy ? '…' : currentProfile?.avatarUrl ? 'Changer' : 'Choisir'}
+            </button>
+  )}
+</PhotoPicker>
+                  </div>
         <p className="text-xs text-neutral-500 mt-1.5 leading-relaxed">
           Téléphone du compte : {currentCourier.phone} (identifiant de connexion, non modifiable ici).
           Tu peux corriger ton nom, ta plaque, ta ville, ta zone, ta photo et ta pièce d’identité
@@ -2388,34 +2403,40 @@ function CourierProfilePanel() {
             </select>
           </div>
           <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => photoRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
-              {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
-              <span className="text-xs font-bold">{photoUrl ? 'Changer ma photo' : 'Ajouter ma photo (obligatoire)'}</span>
-            </button>
-            <button onClick={() => idRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
-              {idCardUrl ? <img src={idCardUrl} alt="Recto de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
-              <span className="text-xs font-bold">{idCardUrl ? 'Remplacer le RECTO' : 'Pièce RECTO (obligatoire)'}</span>
-            </button>
-            <button onClick={() => idBackRef.current?.click()}
-              className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition">
-              {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
-              <span className="text-xs font-bold">{idCardBackUrl ? 'Remplacer le VERSO' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
-            </button>
+            <PhotoPicker facing="user" title="Ma photo" onPhoto={(f) => fileToDataUrl(f, (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError)}>
+  {(open) => (
+  <button onClick={open}
+                className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
+                {photoUrl ? <img src={photoUrl} alt="Ta photo" className="w-14 h-14 rounded-full object-cover" /> : <Camera className="w-6 h-6" />}
+                <span className="text-xs font-bold">{photoUrl ? 'Changer ma photo' : 'Ajouter ma photo (obligatoire)'}</span>
+              </button>
+  )}
+</PhotoPicker>
+            <PhotoPicker facing="environment" title="Pièce d’identité — recto" onPhoto={(f) => fileToDataUrl(f, (v) => { setIdCardUrl(v); setDocsDirty(true); }, setError)}>
+  {(open) => (
+  <button onClick={open}
+                className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 hover:border-brand transition">
+                {idCardUrl ? <img src={idCardUrl} alt="Recto de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+                <span className="text-xs font-bold">{idCardUrl ? 'Remplacer le RECTO' : 'Pièce RECTO (obligatoire)'}</span>
+              </button>
+  )}
+</PhotoPicker>
+            <PhotoPicker facing="environment" title="Pièce d’identité — verso" onPhoto={(f) => fileToDataUrl(f, (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError)}>
+  {(open) => (
+  <button onClick={open}
+                className="bg-canvas border-2 border-dashed border-neutral-300 rounded-2xl py-4 flex flex-col items-center gap-1.5 text-neutral-500 col-span-2 hover:border-brand transition">
+                {idCardBackUrl ? <img src={idCardBackUrl} alt="Verso de ta pièce" className="w-14 h-14 rounded-xl object-cover" /> : <FileBadge className="w-6 h-6" />}
+                <span className="text-xs font-bold">{idCardBackUrl ? 'Remplacer le VERSO' : 'Pièce VERSO (obligatoire) — retourne ta pièce'}</span>
+              </button>
+  )}
+</PhotoPicker>
           </div>
           <p className="text-[11px] text-neutral-400">
             Documents flous ou illisibles ? Remplace la photo, le recto ou le verso ici :
             dès l’enregistrement, la vérification automatique repart toute seule.
           </p>
           <GeminiDisclosure />
-          <input ref={photoRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setPhotoUrl(v); setDocsDirty(true); }, setError); }} />
-          <input ref={idRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardUrl(v); setDocsDirty(true); }, setError); }} />
-          <input ref={idBackRef} type="file" accept="image/*" className="hidden"
-            onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) fileToDataUrl(f, (v) => { setIdCardBackUrl(v); setDocsDirty(true); }, setError); }} />
-        </div>
+                                      </div>
         {identityChanged && (
           <p className="text-xs font-semibold text-amber-800 bg-peach border border-peach-border rounded-2xl px-3.5 py-2.5 mt-3">
             Tu as modifié ton nom, ta plaque ou tes documents : après l’enregistrement, la vérification
