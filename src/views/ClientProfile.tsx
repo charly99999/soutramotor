@@ -12,6 +12,7 @@ import AssistantChat from '../components/AssistantChat';
 import { STATUS_LABELS, SUPPORT_WHATSAPP_INTL } from '../types';
 import { geocodeAddressDetailed } from '../lib/geo';
 import { GeminiDisclosure, fileToDataUrl } from './CourierHome';
+import PhotoPicker from '../components/PhotoPicker';
 import { frenchServerError, supabase, syntheticEmail } from '../lib/supabase';
 import { CITIES } from '../data';
 import { AddressLine, EmptyState, Stars, StatusBadge } from '../components/ui';
@@ -1007,7 +1008,6 @@ export function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () 
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarMsg, setAvatarMsg] = useState('');
   const [avatarErr, setAvatarErr] = useState('');
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
   const native = pushPlatform() === 'android';
   const supported = notificationsSupported();
   const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() => {
@@ -1132,14 +1132,18 @@ export function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () 
             </div>
           )}
           <div className="flex-1 min-w-0 space-y-2">
-            <button
-              type="button"
-              onClick={() => avatarInputRef.current?.click()}
-              disabled={avatarBusy}
-              className="w-full inline-flex items-center justify-center gap-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 px-3 rounded-full text-sm transition"
-            >
-              <Camera className="w-4 h-4" /> {avatarBusy ? 'Enregistrement…' : currentProfile?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo'}
-            </button>
+            <PhotoPicker facing="user" title="Photo de profil" hint="Recadrée en carré pour votre profil" onPhoto={(file) => void saveAvatarFile(file)}>
+              {(open) => (
+              <button
+                type="button"
+                onClick={open}
+                disabled={avatarBusy}
+                className="w-full inline-flex items-center justify-center gap-2 bg-ink hover:bg-neutral-800 disabled:bg-neutral-300 text-white font-bold py-2.5 px-3 rounded-full text-sm transition"
+              >
+                <Camera className="w-4 h-4" /> {avatarBusy ? 'Enregistrement…' : currentProfile?.avatarUrl ? 'Changer la photo' : 'Ajouter une photo'}
+              </button>
+              )}
+            </PhotoPicker>
             {currentProfile?.avatarUrl && (
               <button
                 type="button"
@@ -1152,17 +1156,6 @@ export function SettingsSection({ onLogout, notifOnly = false }: { onLogout: () 
             )}
           </div>
         </div>
-        <input
-          ref={avatarInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = '';
-            if (f) void saveAvatarFile(f);
-          }}
-        />
         {avatarMsg && <p className="text-emerald-600 text-xs font-semibold mt-2">{avatarMsg}</p>}
         {avatarErr && <p className="text-red-600 text-xs font-semibold mt-2">{avatarErr}</p>}
         <p className="text-[11px] text-neutral-400 mt-2">La photo est recadrée en carré et compressée. Elle s’affiche dans votre profil et le menu.</p>
@@ -1512,24 +1505,21 @@ function BecomeCourierSection() {
         <input value={zone} maxLength={80} onChange={(e) => setZone(e.target.value)}
           placeholder="Zone / quartier d’activité (ex. Yopougon, Cocody…, 80 caractères max)" className={inputCls} />
         <div className="grid grid-cols-2 gap-3">
-          <label className="block">
+          <div className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Ma photo *</span>
             {photo && <img src={photo} alt="Ma photo" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
-            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setPhoto, 'Photo'); }} />
-          </label>
-          <label className="block">
+            <PhotoPicker facing="user" title="Ma photo" hint="Visage bien visible, de face" onPhoto={(file) => void pick(file, setPhoto, 'Photo')} />
+          </div>
+          <div className="block">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce RECTO *</span>
             {idCard && <img src={idCard} alt="Ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
-            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCard, 'Pièce recto'); }} />
-          </label>
-          <label className="block col-span-2">
+            <PhotoPicker facing="environment" title="Pièce d’identité — recto" hint="La face avec votre photo" onPhoto={(file) => void pick(file, setIdCard, 'Pièce recto')} />
+          </div>
+          <div className="block col-span-2">
             <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wide">Pièce VERSO * (retournez votre pièce)</span>
             {idCardBack && <img src={idCardBack} alt="Verso de ma pièce d’identité" className="w-full h-28 object-cover rounded-2xl border border-neutral-200 mt-1" />}
-            <input type="file" accept="image/*" className="mt-1.5 w-full text-xs"
-              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void pick(f, setIdCardBack, 'Pièce verso'); }} />
-          </label>
+            <PhotoPicker facing="environment" title="Pièce d’identité — verso" hint="La face avec la bande de lecture" onPhoto={(file) => void pick(file, setIdCardBack, 'Pièce verso')} />
+          </div>
         </div>
         <p className="text-[11px] text-neutral-400 leading-relaxed">
           Photo et pièce d’identité obligatoires : aucun livreur n’est anonyme sur SOUTRAMOTOR.
